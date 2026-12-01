@@ -1,0 +1,899 @@
+@page "/properties"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Properties</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Properties" Subtitle="Developments, plot inventory and reservation holds.">
+        <Actions>
+            @if (State.Can("properties.developments.create"))
+            {
+                <button class="btn btn-ghost" @onclick="OpenDevelopmentModal"><AppIcon Name="buildings" Size="16" /> New development</button>
+            }
+            @if (State.Can("properties.plots.create"))
+            {
+                <button class="btn btn-ghost" @onclick="OpenPlotModal"><AppIcon Name="grid" Size="16" /> New plot</button>
+            }
+            @if (State.Can("properties.reservations.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenReservationPicker"><AppIcon Name="calendar" Size="16" /> Reserve a plot</button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger">@_error</div>
+    }
+
+    <div class="tabs">
+        <button class="tab @(Tab == "plots" ? "active" : "")" @onclick='() => SwitchTab("plots")'>Plot inventory</button>
+        <button class="tab @(Tab == "developments" ? "active" : "")" @onclick='() => SwitchTab("developments")'>Developments</button>
+        <button class="tab @(Tab == "reservations" ? "active" : "")" @onclick='() => SwitchTab("reservations")'>Reservations</button>
+    </div>
+
+    @if (Tab == "plots")
+    {
+        <section class="card">
+            <div class="table-toolbar">
+                <input class="search" type="search" placeholder="Search plot number…" @bind="_plotSearch" @bind:event="oninput" @onkeyup="OnPlotSearchKey" />
+                <select @bind="_plotDevelopmentId" @bind:after="() => LoadPlots(1)">
+                    <option value="">All developments</option>
+                    @foreach (var development in _allDevelopments)
+                    {
+                        <option value="@development.Id">@development.Name</option>
+                    }
+                </select>
+                <select @bind="_plotStatus" @bind:after="() => LoadPlots(1)">
+                    <option value="">Any status</option>
+                    @foreach (var status in PlotStatuses)
+                    {
+                        <option value="@status">@status</option>
+                    }
+                </select>
+                <button class="btn btn-ghost btn-sm" @onclick="() => LoadPlots(1)">Apply</button>
+                <span class="muted small" style="margin-left:auto;">@(_plots?.TotalCount ?? 0) plots</span>
+            </div>
+
+            @if (_plotsLoading)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading plots…</div>
+            }
+            else if (_plots is null || _plots.Items.Count == 0)
+            {
+                <div class="table-empty">No plots match the current filters.</div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Plot</th>
+                                <th>Development</th>
+                                <th>Type</th>
+                                <th>Area</th>
+                                <th>Price</th>
+                                <th>Status</th>
+                                <th class="actions-cell">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var plot in _plots.Items)
+                            {
+                                <tr>
+                                    <td class="primary-cell">@plot.PlotNumber</td>
+                                    <td>@plot.DevelopmentName</td>
+                                    <td>@plot.PlotType</td>
+                                    <td class="nowrap">@plot.AreaSqm.ToString("N0") m²</td>
+                                    <td class="nowrap">@plot.Price.ToString("N0") @plot.Currency</td>
+                                    <td><StatusBadge Status="@plot.Status" /></td>
+                                    <td class="actions-cell">
+                                        @if (plot.Status == "Available" && State.Can("properties.reservations.create"))
+                                        {
+                                            <button class="btn btn-subtle btn-sm" @onclick="() => OpenReserve(plot)">Reserve</button>
+                                        }
+                                        else if (plot.Status == "Reserved")
+                                        {
+                                            <span class="muted small">Held until @(plot.ReservationExpiresAt?.ToLocalTime().ToString("dd MMM HH:mm") ?? "—")</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <Pager Page="_plots.Page" TotalPages="_plots.TotalPages" TotalCount="_plots.TotalCount" OnChange="LoadPlots" />
+            }
+        </section>
+    }
+    else if (Tab == "developments")
+    {
+        <section class="card">
+            <div class="table-toolbar">
+                <input class="search" type="search" placeholder="Search development, code or city…" @bind="_developmentSearch" @bind:event="oninput" @onkeyup="OnDevelopmentSearchKey" />
+                <button class="btn btn-ghost btn-sm" @onclick="() => LoadDevelopments(1)">Search</button>
+            </div>
+
+            @if (_developmentsLoading)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading developments…</div>
+            }
+            else if (_developments is null || _developments.Items.Count == 0)
+            {
+                <div class="table-empty">No developments yet. Create the first one to start adding plots.</div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Development</th>
+                                <th>City</th>
+                                <th>Status</th>
+                                <th>Plots</th>
+                                <th>Available</th>
+                                <th class="actions-cell">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var development in _developments.Items)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="primary-cell">@development.Name</div>
+                                        <div class="muted small mono">@development.Code</div>
+                                    </td>
+                                    <td>@development.City@(string.IsNullOrWhiteSpace(development.Region) ? "" : $", {development.Region}")</td>
+                                    <td><StatusBadge Status="@development.Status" /></td>
+                                    <td>@development.PlotCount</td>
+                                    <td><span class="badge badge-success">@development.AvailablePlots</span></td>
+                                    <td class="actions-cell">
+                                        <button class="btn btn-ghost btn-sm" @onclick="() => FilterByDevelopment(development.Id)">View plots</button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <Pager Page="_developments.Page" TotalPages="_developments.TotalPages" TotalCount="_developments.TotalCount" OnChange="LoadDevelopments" />
+            }
+        </section>
+    }
+    else
+    {
+        <section class="card">
+            <div class="table-toolbar">
+                <input class="search" type="search" placeholder="Search reference, customer or email…" @bind="_reservationSearch" @bind:event="oninput" @onkeyup="OnReservationSearchKey" />
+                <select @bind="_reservationStatus" @bind:after="() => LoadReservations(1)">
+                    <option value="">Any status</option>
+                    @foreach (var status in ReservationStatuses)
+                    {
+                        <option value="@status">@status</option>
+                    }
+                </select>
+                <button class="btn btn-ghost btn-sm" @onclick="() => LoadReservations(1)">Apply</button>
+            </div>
+
+            @if (_reservationsLoading)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading reservations…</div>
+            }
+            else if (_reservations is null || _reservations.Items.Count == 0)
+            {
+                <div class="table-empty">No reservations match the current filters.</div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Reference</th>
+                                <th>Plot</th>
+                                <th>Customer</th>
+                                <th>Deposit</th>
+                                <th>Expires</th>
+                                <th>Status</th>
+                                <th class="actions-cell">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var reservation in _reservations.Items)
+                            {
+                                <tr>
+                                    <td class="primary-cell mono">@reservation.Reference</td>
+                                    <td>
+                                        <div>@reservation.PlotNumber</div>
+                                        <div class="muted small">@reservation.DevelopmentName</div>
+                                    </td>
+                                    <td>
+                                        <div>@reservation.CustomerName</div>
+                                        <div class="muted small">@reservation.CustomerEmail</div>
+                                    </td>
+                                    <td class="nowrap">@reservation.DepositAmount.ToString("N0") @reservation.Currency</td>
+                                    <td class="nowrap">@reservation.ExpiresAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td>
+                                    <td><StatusBadge Status="@reservation.Status" /></td>
+                                    <td class="actions-cell">
+                                        @if (reservation.Status == "Active" && State.Can("properties.reservations.cancel"))
+                                        {
+                                            <button class="btn btn-danger btn-sm" @onclick="() => OpenCancel(reservation)">Cancel</button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <Pager Page="_reservations.Page" TotalPages="_reservations.TotalPages" TotalCount="_reservations.TotalCount" OnChange="LoadReservations" />
+            }
+        </section>
+    }
+</div>
+
+@if (_showDevelopmentModal)
+{
+    <div class="modal-backdrop" @onclick="CloseDevelopmentModal">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>New development</h2>
+                    <p>Create the parent record that plots, phases and reservations hang from.</p>
+                </div>
+                <button class="icon-button" @onclick="CloseDevelopmentModal">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom: 1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Code</span>
+                        <input @bind="_developmentForm.Code" placeholder="PGE-03" maxlength="32" />
+                    </label>
+                    <label class="field">
+                        <span>Name</span>
+                        <input @bind="_developmentForm.Name" placeholder="Palm Grove Phase 3" maxlength="160" />
+                    </label>
+                    <label class="field">
+                        <span>City</span>
+                        <input @bind="_developmentForm.City" placeholder="Dar es Salaam" maxlength="120" />
+                    </label>
+                    <label class="field">
+                        <span>Region</span>
+                        <input @bind="_developmentForm.Region" placeholder="Kinondoni" maxlength="120" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Address</span>
+                        <input @bind="_developmentForm.AddressLine" placeholder="Street, area" maxlength="300" />
+                    </label>
+                    <label class="field">
+                        <span>Latitude</span>
+                        <input type="number" step="0.000001" @bind="_developmentForm.Latitude" placeholder="-6.792354" />
+                    </label>
+                    <label class="field">
+                        <span>Longitude</span>
+                        <input type="number" step="0.000001" @bind="_developmentForm.Longitude" placeholder="39.208328" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Description</span>
+                        <textarea @bind="_developmentForm.Description" placeholder="What makes this development distinctive…" maxlength="2000"></textarea>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseDevelopmentModal">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveDevelopmentAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Create development")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_showPlotModal)
+{
+    <div class="modal-backdrop" @onclick="ClosePlotModal">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>New plot</h2>
+                    <p>Add a sellable plot to an existing development.</p>
+                </div>
+                <button class="icon-button" @onclick="ClosePlotModal">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom: 1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field span-2">
+                        <span>Development</span>
+                        <select @bind="_plotForm.DevelopmentId">
+                            <option value="">Select a development…</option>
+                            @foreach (var development in _allDevelopments)
+                            {
+                                <option value="@development.Id">@development.Name (@development.Code)</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Plot number</span>
+                        <input @bind="_plotForm.PlotNumber" placeholder="A-13" maxlength="32" />
+                    </label>
+                    <label class="field">
+                        <span>Type</span>
+                        <select @bind="_plotForm.PlotType">
+                            @foreach (var type in PlotTypes)
+                            {
+                                <option value="@type">@type</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Area (m²)</span>
+                        <input type="number" step="0.01" @bind="_plotForm.AreaSqm" />
+                    </label>
+                    <label class="field">
+                        <span>Price</span>
+                        <input type="number" step="0.01" @bind="_plotForm.Price" />
+                    </label>
+                    <label class="field">
+                        <span>Currency</span>
+                        <input @bind="_plotForm.Currency" maxlength="3" />
+                    </label>
+                    <label class="field">
+                        <span>Facing</span>
+                        <input @bind="_plotForm.Facing" placeholder="North" maxlength="40" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_plotForm.Notes" maxlength="2000"></textarea>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="ClosePlotModal">Cancel</button>
+                <button class="btn btn-primary" @onclick="SavePlotAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Create plot")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_showReservationModal)
+{
+    <div class="modal-backdrop" @onclick="CloseReservationModal">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Reserve plot</h2>
+                    <p>@_reservePlot?.PlotNumber · @_reservePlot?.DevelopmentName</p>
+                </div>
+                <button class="icon-button" @onclick="CloseReservationModal">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom: 1rem;">@_formError</div>
+                }
+
+                @if (_reservePlot is null)
+                {
+                    <label class="field">
+                        <span>Plot</span>
+                        <select @bind="_reservationPlotId">
+                            <option value="">Select an available plot…</option>
+                            @foreach (var plot in _availablePlots)
+                            {
+                                <option value="@plot.Id">@plot.PlotNumber · @plot.DevelopmentName · @plot.Price.ToString("N0") @plot.Currency</option>
+                            }
+                        </select>
+                    </label>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Customer name</span>
+                        <input @bind="_reservationForm.CustomerName" maxlength="160" placeholder="Grace Kimaro" />
+                    </label>
+                    <label class="field">
+                        <span>Customer email</span>
+                        <input type="email" @bind="_reservationForm.CustomerEmail" maxlength="200" placeholder="grace@example.com" />
+                    </label>
+                    <label class="field">
+                        <span>Customer phone</span>
+                        <input type="tel" @bind="_reservationForm.CustomerPhone" maxlength="40" placeholder="+255 …" />
+                    </label>
+                    <label class="field">
+                        <span>Deposit</span>
+                        <input type="number" step="0.01" @bind="_reservationForm.DepositAmount" />
+                    </label>
+                    <label class="field">
+                        <span>Hold for (hours)</span>
+                        <input type="number" min="1" max="720" @bind="_reservationForm.HoldHours" />
+                    </label>
+                    <label class="field">
+                        <span>Source</span>
+                        <input @bind="_reservationForm.Source" maxlength="80" placeholder="Walk-in" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_reservationForm.Notes" maxlength="1000" placeholder="Anything the sales team should know…"></textarea>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseReservationModal">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveReservationAsync" disabled="@_saving">
+                    @(_saving ? "Reserving…" : "Confirm reservation")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_cancelTarget is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseCancel">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Cancel reservation</h2>
+                    <p>@_cancelTarget.Reference · @_cancelTarget.CustomerName</p>
+                </div>
+                <button class="icon-button" @onclick="CloseCancel">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom: 1rem;">@_formError</div>
+                }
+                <p class="muted small" style="margin-bottom: .8rem;">
+                    Cancelling releases the plot back to the available pool and is recorded in the audit trail.
+                </p>
+                <label class="field">
+                    <span>Reason</span>
+                    <textarea @bind="_cancelReason" maxlength="500" placeholder="Customer withdrew after reviewing financing terms."></textarea>
+                </label>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseCancel">Keep reservation</button>
+                <button class="btn btn-danger" @onclick="CancelReservationAsync" disabled="@_saving">
+                    @(_saving ? "Cancelling…" : "Cancel reservation")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_toastVisible)
+{
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+}
+
+@code {
+    private static readonly string[] PlotStatuses = ["Available", "Blocked", "Reserved", "Allocated", "Sold", "HandedOver", "Withdrawn"];
+    private static readonly string[] ReservationStatuses = ["Active", "Expired", "Cancelled", "Converted"];
+    private static readonly string[] PlotTypes = ["Residential", "Commercial", "MixedUse", "Amenity", "Industrial"];
+
+    private string Tab { get; set; } = "plots";
+
+    private PagedResult<DevelopmentDto>? _developments;
+    private PagedResult<PlotDto>? _plots;
+    private PagedResult<ReservationDto>? _reservations;
+    private List<DevelopmentDto> _allDevelopments = [];
+    private List<PlotDto> _availablePlots = [];
+
+    private bool _plotsLoading;
+    private bool _developmentsLoading;
+    private bool _reservationsLoading;
+    private string? _error;
+
+    private string _plotSearch = string.Empty;
+    private string _plotDevelopmentId = string.Empty;
+    private string _plotStatus = string.Empty;
+    private string _developmentSearch = string.Empty;
+    private string _reservationSearch = string.Empty;
+    private string _reservationStatus = string.Empty;
+
+    private bool _showDevelopmentModal;
+    private bool _showPlotModal;
+    private bool _showReservationModal;
+    private bool _saving;
+    private string? _formError;
+    private PlotDto? _reservePlot;
+    private string _reservationPlotId = string.Empty;
+    private ReservationDto? _cancelTarget;
+    private string _cancelReason = string.Empty;
+
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private DevelopmentForm _developmentForm = new();
+    private PlotForm _plotForm = new();
+    private ReservationForm _reservationForm = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadDevelopments(1);
+        await LoadPlots(1);
+    }
+
+    private async Task SwitchTab(string tab)
+    {
+        Tab = tab;
+        if (tab == "developments" && _developments is null) await LoadDevelopments(1);
+        if (tab == "reservations" && _reservations is null) await LoadReservations(1);
+    }
+
+    private async Task LoadDevelopments(int page)
+    {
+        _developmentsLoading = true;
+        _error = null;
+        try
+        {
+            var search = Uri.EscapeDataString(_developmentSearch);
+            _developments = await Api.GetAsync<PagedResult<DevelopmentDto>>(
+                $"/api/v1/properties/developments?search={search}&page={page}&pageSize=10");
+
+            if (page == 1)
+            {
+                _allDevelopments = _developments.Items.ToList();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _developmentsLoading = false;
+        }
+    }
+
+    private async Task LoadPlots(int page)
+    {
+        _plotsLoading = true;
+        _error = null;
+        try
+        {
+            var search = Uri.EscapeDataString(_plotSearch);
+            var development = string.IsNullOrWhiteSpace(_plotDevelopmentId) ? string.Empty : $"&developmentId={_plotDevelopmentId}";
+            var status = string.IsNullOrWhiteSpace(_plotStatus) ? string.Empty : $"&status={Uri.EscapeDataString(_plotStatus)}";
+
+            _plots = await Api.GetAsync<PagedResult<PlotDto>>(
+                $"/api/v1/properties/plots?search={search}{development}{status}&page={page}&pageSize=12");
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _plotsLoading = false;
+        }
+    }
+
+    private async Task LoadReservations(int page)
+    {
+        _reservationsLoading = true;
+        _error = null;
+        try
+        {
+            var search = Uri.EscapeDataString(_reservationSearch);
+            var status = string.IsNullOrWhiteSpace(_reservationStatus) ? string.Empty : $"&status={Uri.EscapeDataString(_reservationStatus)}";
+
+            _reservations = await Api.GetAsync<PagedResult<ReservationDto>>(
+                $"/api/v1/properties/reservations?search={search}{status}&page={page}&pageSize=12");
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _reservationsLoading = false;
+        }
+    }
+
+    private async Task FilterByDevelopment(Guid developmentId)
+    {
+        _plotDevelopmentId = developmentId.ToString();
+        Tab = "plots";
+        await LoadPlots(1);
+    }
+
+    private async Task OnPlotSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadPlots(1);
+    }
+
+    private async Task OnDevelopmentSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadDevelopments(1);
+    }
+
+    private async Task OnReservationSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadReservations(1);
+    }
+
+    private void OpenDevelopmentModal()
+    {
+        _developmentForm = new DevelopmentForm();
+        _formError = null;
+        _showDevelopmentModal = true;
+    }
+
+    private void CloseDevelopmentModal() => _showDevelopmentModal = false;
+
+    private void OpenPlotModal()
+    {
+        _plotForm = new PlotForm();
+        _formError = null;
+        _showPlotModal = true;
+    }
+
+    private void ClosePlotModal() => _showPlotModal = false;
+
+    private async Task OpenReservationPicker()
+    {
+        _reservePlot = null;
+        _reservationPlotId = string.Empty;
+        _reservationForm = new ReservationForm();
+        _formError = null;
+        _showReservationModal = true;
+
+        try
+        {
+            var available = await Api.GetAsync<PagedResult<PlotDto>>("/api/v1/properties/plots?status=Available&page=1&pageSize=200");
+            _availablePlots = available.Items.ToList();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+    }
+
+    private void OpenReserve(PlotDto plot)
+    {
+        _reservePlot = plot;
+        _reservationPlotId = plot.Id.ToString();
+        _reservationForm = new ReservationForm { DepositAmount = Math.Round(plot.Price * 0.05m, 0) };
+        _formError = null;
+        _showReservationModal = true;
+    }
+
+    private void CloseReservationModal() => _showReservationModal = false;
+
+    private void OpenCancel(ReservationDto reservation)
+    {
+        _cancelTarget = reservation;
+        _cancelReason = string.Empty;
+        _formError = null;
+    }
+
+    private void CloseCancel() => _cancelTarget = null;
+
+    private async Task SaveDevelopmentAsync()
+    {
+        _formError = null;
+        if (string.IsNullOrWhiteSpace(_developmentForm.Code) ||
+            string.IsNullOrWhiteSpace(_developmentForm.Name) ||
+            string.IsNullOrWhiteSpace(_developmentForm.City))
+        {
+            _formError = "Code, name and city are required.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await Api.PostAsync<DevelopmentDto>("/api/v1/properties/developments", new
+            {
+                code = _developmentForm.Code.Trim(),
+                name = _developmentForm.Name.Trim(),
+                city = _developmentForm.City.Trim(),
+                region = _developmentForm.Region,
+                addressLine = _developmentForm.AddressLine,
+                description = _developmentForm.Description,
+                latitude = _developmentForm.Latitude,
+                longitude = _developmentForm.Longitude
+            });
+
+            _showDevelopmentModal = false;
+            Notify("Development created.");
+            await LoadDevelopments(1);
+            await LoadPlots(1);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task SavePlotAsync()
+    {
+        _formError = null;
+        if (string.IsNullOrWhiteSpace(_plotForm.DevelopmentId) ||
+            string.IsNullOrWhiteSpace(_plotForm.PlotNumber) ||
+            _plotForm.AreaSqm <= 0)
+        {
+            _formError = "Select a development and enter a plot number and area.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await Api.PostAsync<PlotDto>("/api/v1/properties/plots", new
+            {
+                developmentId = _plotForm.DevelopmentId,
+                plotNumber = _plotForm.PlotNumber.Trim(),
+                plotType = _plotForm.PlotType,
+                areaSqm = _plotForm.AreaSqm,
+                price = _plotForm.Price,
+                currency = string.IsNullOrWhiteSpace(_plotForm.Currency) ? "USD" : _plotForm.Currency.Trim(),
+                facing = _plotForm.Facing,
+                centroidLatitude = (decimal?)null,
+                centroidLongitude = (decimal?)null,
+                geometryGeoJson = (string?)null,
+                notes = _plotForm.Notes
+            });
+
+            _showPlotModal = false;
+            Notify("Plot created.");
+            await LoadPlots(1);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task SaveReservationAsync()
+    {
+        _formError = null;
+        var plotId = _reservePlot?.Id.ToString() ?? _reservationPlotId;
+
+        if (string.IsNullOrWhiteSpace(plotId))
+        {
+            _formError = "Select a plot to reserve.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_reservationForm.CustomerName) ||
+            string.IsNullOrWhiteSpace(_reservationForm.CustomerEmail) ||
+            string.IsNullOrWhiteSpace(_reservationForm.CustomerPhone))
+        {
+            _formError = "Customer name, email and phone are required.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var created = await Api.PostAsync<ReservationDto>("/api/v1/properties/reservations", new
+            {
+                plotId,
+                customerName = _reservationForm.CustomerName.Trim(),
+                customerEmail = _reservationForm.CustomerEmail.Trim(),
+                customerPhone = _reservationForm.CustomerPhone.Trim(),
+                depositAmount = _reservationForm.DepositAmount,
+                holdHours = _reservationForm.HoldHours,
+                notes = _reservationForm.Notes,
+                source = _reservationForm.Source
+            });
+
+            _showReservationModal = false;
+            Notify($"Plot reserved · {created.Reference}");
+            await LoadPlots(1);
+            await LoadReservations(1);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CancelReservationAsync()
+    {
+        if (_cancelTarget is null) return;
+
+        _formError = null;
+        if (string.IsNullOrWhiteSpace(_cancelReason))
+        {
+            _formError = "A cancellation reason is required.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await Api.PostAsync<ReservationDto>(
+                $"/api/v1/properties/reservations/{_cancelTarget.Id}/cancel",
+                new { reason = _cancelReason.Trim() });
+
+            _cancelTarget = null;
+            Notify("Reservation cancelled and plot released.", "toast-info");
+            await LoadReservations(1);
+            await LoadPlots(1);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class DevelopmentForm
+    {
+        public string Code { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string City { get; set; } = string.Empty;
+        public string? Region { get; set; }
+        public string? AddressLine { get; set; }
+        public string? Description { get; set; }
+        public decimal? Latitude { get; set; }
+        public decimal? Longitude { get; set; }
+    }
+
+    private sealed class PlotForm
+    {
+        public string DevelopmentId { get; set; } = string.Empty;
+        public string PlotNumber { get; set; } = string.Empty;
+        public string PlotType { get; set; } = "Residential";
+        public decimal AreaSqm { get; set; } = 500;
+        public decimal Price { get; set; } = 50000;
+        public string Currency { get; set; } = "USD";
+        public string? Facing { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class ReservationForm
+    {
+        public string CustomerName { get; set; } = string.Empty;
+        public string CustomerEmail { get; set; } = string.Empty;
+        public string CustomerPhone { get; set; } = string.Empty;
+        public decimal DepositAmount { get; set; }
+        public int HoldHours { get; set; } = 72;
+        public string? Source { get; set; } = "Walk-in";
+        public string? Notes { get; set; }
+    }
+}

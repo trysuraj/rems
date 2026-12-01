@@ -1,0 +1,243 @@
+@page "/admin/audit"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Audit trail</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Audit trail"
+                Subtitle="Who changed what, when, from where — every write is hash-chained.">
+        <Actions>
+            @if (State.Can("core.audit.verify"))
+            {
+                <button class="btn btn-primary" @onclick="VerifyAsync" disabled="@_verifying">
+                    <AppIcon Name="shield-check" Size="16" />
+                    <text>@(_verifying ? "Verifying…" : "Verify chain")</text>
+                </button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (State.Me is not null && !State.HasModule("core"))
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h2>Administration is not assigned to you</h2>
+            <p>The <code>core</code> module is hidden from your navigation and its APIs are blocked.</p>
+        </div>
+    }
+    else
+    {
+        @if (_verification is not null)
+        {
+            <div class="alert @(_verification.IsIntact ? "alert-success" : "alert-danger")">
+                <strong>@(_verification.IsIntact ? "Chain intact" : "Chain broken")</strong>
+                — @_verification.Message
+                <span class="muted small">(@_verification.CheckedRows rows checked)</span>
+            </div>
+        }
+
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="grid grid-3" style="margin-bottom: 1rem;">
+            <StatCard Label="Entries" Value="@EntriesValue" Icon="audit" Hint="Matching the filters" />
+            <StatCard Label="Page" Value="@PageValue" Icon="file-text" Hint="Newest first" Tone="info" />
+            <StatCard Label="Chain" Value="@ChainValue" Icon="shield-check" Hint="SHA-256 hash chain" Tone="accent" />
+        </div>
+
+        <section class="card">
+            <div class="table-toolbar">
+                <input class="search" type="search" placeholder="Search user email or entity id…"
+                       @bind="_search" @bind:event="oninput" @onkeyup="OnSearchKey" />
+                <select @bind="_entity" @bind:after="ApplyFiltersAsync">
+                    <option value="">Any entity</option>
+                    @foreach (var entity in Entities)
+                    {
+                        <option value="@entity">@entity</option>
+                    }
+                </select>
+                <select @bind="_module" @bind:after="ApplyFiltersAsync">
+                    <option value="">Any module</option>
+                    @foreach (var module in Modules)
+                    {
+                        <option value="@module">@module</option>
+                    }
+                </select>
+                <select @bind="_action" @bind:after="ApplyFiltersAsync">
+                    <option value="">Any action</option>
+                    @foreach (var action in Actions)
+                    {
+                        <option value="@action">@action</option>
+                    }
+                </select>
+                <button class="btn btn-ghost btn-sm" @onclick="ApplyFiltersAsync">Apply</button>
+                <button class="btn btn-ghost btn-sm" @onclick="ClearFiltersAsync">Clear</button>
+                <span class="muted small" style="margin-left:auto;">@(_entries?.TotalCount ?? 0) entries</span>
+            </div>
+
+            @if (_loading)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading audit entries…</div>
+            }
+            else if (_entries is null || _entries.Items.Count == 0)
+            {
+                <div class="table-empty">No audit entries match the current filters.</div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>When</th>
+                                <th>Who</th>
+                                <th>Action</th>
+                                <th>Entity</th>
+                                <th>Module</th>
+                                <th>Source IP</th>
+                                <th>Hash</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var entry in _entries.Items)
+                            {
+                                <tr>
+                                    <td class="mono small">@entry.Id</td>
+                                    <td class="small nowrap">@entry.OccurredAt.ToLocalTime().ToString("dd MMM yyyy HH:mm:ss")</td>
+                                    <td class="small">@(entry.UserEmail ?? "system")</td>
+                                    <td>
+                                        <span class="badge @ActionTone(entry.Action)">@entry.Action</span>
+                                    </td>
+                                    <td>
+                                        <div class="small">@entry.EntityName</div>
+                                        @if (!string.IsNullOrWhiteSpace(entry.EntityId))
+                                        {
+                                            <div class="muted mono small">@ShortId(entry.EntityId)</div>
+                                        }
+                                    </td>
+                                    <td class="small">@(entry.ModuleCode ?? "—")</td>
+                                    <td class="small mono">@(entry.IpAddress ?? "—")</td>
+                                    <td class="mono small muted" title="@entry.RowHash">@ShortHash(entry.RowHash)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <Pager Page="_entries.Page" TotalPages="_entries.TotalPages" TotalCount="_entries.TotalCount" OnChange="LoadAsync" />
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private static readonly string[] Entities =
+    [
+        "AppUser", "Role", "Permission", "AppProfile", "Development", "Phase", "Block", "Plot",
+        "Reservation", "ReservationExtension", "Lead", "LeadActivity", "Opportunity",
+        "Customer", "KycDocument", "CustomerInteraction"
+    ];
+
+    private static readonly string[] Actions = ["Created", "Modified", "Deleted"];
+
+    private static readonly string[] Modules =
+    [
+        "core", "properties", "crm", "customers", "sales", "accounting", "procurement", "inventory",
+        "investment", "budgeting", "assets", "hr", "documents", "messaging", "marketing",
+        "workspace", "helpdesk", "reports", "settings"
+    ];
+
+    private PagedResult<AuditEntryDto>? _entries;
+    private AuditVerificationDto? _verification;
+    private bool _loading;
+    private bool _verifying;
+    private string? _error;
+    private string _search = string.Empty;
+    private string _entity = string.Empty;
+    private string _module = string.Empty;
+    private string _action = string.Empty;
+
+    private string EntriesValue => (_entries?.TotalCount ?? 0).ToString("N0");
+    private string PageValue => (_entries?.Page ?? 0).ToString("N0");
+    private string ChainValue => _verification is null ? "—" : _verification.IsIntact ? "Verified" : "Broken";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadAsync(1);
+    }
+
+    private async Task LoadAsync(int page)
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var query = $"/api/v1/core/audit?page={page}&pageSize=25";
+            if (!string.IsNullOrWhiteSpace(_entity)) query += $"&entity={Uri.EscapeDataString(_entity)}";
+            if (!string.IsNullOrWhiteSpace(_module)) query += $"&module={Uri.EscapeDataString(_module)}";
+            if (!string.IsNullOrWhiteSpace(_action)) query += $"&action={Uri.EscapeDataString(_action)}";
+            if (!string.IsNullOrWhiteSpace(_search)) query += $"&search={Uri.EscapeDataString(_search)}";
+
+            _entries = await Api.GetAsync<PagedResult<AuditEntryDto>>(query);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private Task ApplyFiltersAsync() => LoadAsync(1);
+
+    private async Task ClearFiltersAsync()
+    {
+        _search = string.Empty;
+        _entity = string.Empty;
+        _module = string.Empty;
+        _action = string.Empty;
+        await LoadAsync(1);
+    }
+
+    private async Task OnSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadAsync(1);
+    }
+
+    private async Task VerifyAsync()
+    {
+        _verifying = true;
+        _error = null;
+        try
+        {
+            _verification = await Api.GetAsync<AuditVerificationDto>("/api/v1/core/audit/verify");
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _verifying = false;
+        }
+    }
+
+    private static string ActionTone(string action) => action switch
+    {
+        "Created" => "badge-success",
+        "Deleted" => "badge-danger",
+        _ => "badge-info"
+    };
+
+    private static string ShortId(string id) => id.Length <= 8 ? id : id[..8] + "…";
+
+    private static string ShortHash(string hash) => hash.Length <= 12 ? hash : hash[..12] + "…";
+}

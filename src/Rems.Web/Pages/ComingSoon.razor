@@ -1,0 +1,47 @@
+@page "/coming-soon/{Code}"
+@attribute [Authorize]
+@inject AppState State
+@inject NavigationManager Navigation
+
+<PageTitle>Coming soon</PageTitle>
+
+<div class="page">
+    @if (_module is not null)
+    {
+        <PageHeader Title="@_module.Name" Subtitle="This module is part of the platform plan and is being delivered next." />
+    }
+    else
+    {
+        <PageHeader Title="Module" Subtitle="This module is being delivered next." />
+    }
+
+    <div class="card empty-card">
+        <span class="empty-icon"><AppIcon Name="@(_module?.Icon ?? "grid")" Size="26" /></span>
+        <h2>@(_module?.Name ?? Code) is on the roadmap</h2>
+        <p>
+            The module catalogue, permissions and navigation entry already exist, so access can be
+            granted the moment the module ships. Its screens are not built yet.
+        </p>
+        @if (_module is not null)
+        {
+            <p class="muted small">Module code <code>@_module.Code</code> · route <code>@_module.Route</code></p>
+        }
+        <div class="row" style="justify-content: center; margin-top: 1rem;">
+            <button class="btn btn-primary" @onclick="GoHome"><AppIcon Name="arrow-left" Size="16" /> Back to dashboard</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Code { get; set; } = string.Empty;
+
+    private NavigationItem? _module;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        _module = State.Navigation.FirstOrDefault(i => i.Code.Equals(Code, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void GoHome() => Navigation.NavigateTo("/");
+}

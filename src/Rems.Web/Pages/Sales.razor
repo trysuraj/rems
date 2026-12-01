@@ -1,0 +1,2529 @@
+@page "/sales"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Sales</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Sales &amp; revenue operations"
+                Subtitle="Quotes, contracts, collection plans, targets and pricing approvals in one revenue desk.">
+        <Actions>
+            @if (State.Can("sales.quotes.create"))
+            {
+                <button class="btn btn-ghost" @onclick="OpenQuoteForm"><AppIcon Name="quote" Size="16" /> New quote</button>
+            }
+            @if (State.Can("sales.contracts.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenContractForm"><AppIcon Name="contract" Size="16" /> New contract</button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Sales is not enabled for you</h1>
+            <p>Your account has not been assigned the Sales module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            <button class="tab @(_tab == "quotes" ? "active" : "")" @onclick='() => _tab = "quotes"'>Quotes</button>
+            <button class="tab @(_tab == "contracts" ? "active" : "")" @onclick='() => _tab = "contracts"'>Contracts</button>
+            <button class="tab @(_tab == "targets" ? "active" : "")" @onclick='() => _tab = "targets"'>Targets</button>
+            <button class="tab @(_tab == "approvals" ? "active" : "")" @onclick='() => _tab = "approvals"'>Approvals</button>
+        </div>
+
+        @if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading sales dashboard…</div>
+            }
+            else
+            {
+                <div class="grid grid-4">
+                    <StatCard Label="Contracted" Value="@Money(_dashboard.ContractedValue)" Icon="contract" Hint="@($"{_dashboard.ActiveContracts} active contracts")" />
+                    <StatCard Label="Collected" Value="@Money(_dashboard.Collected)" Icon="payment" Hint="Payments received" Tone="info" />
+                    <StatCard Label="Outstanding" Value="@Money(_dashboard.Outstanding)" Icon="clock" Hint="@($"{_dashboard.OverdueInstalments} overdue · {Money(_dashboard.OverdueValue)}")" Tone="accent" />
+                    <StatCard Label="Average contract" Value="@Money(_dashboard.AverageContractValue)" Icon="trend" Hint="@($"{_dashboard.TotalContracts} contracts")" />
+                </div>
+
+                <div class="grid grid-sidebar">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Bookings by month</h2>
+                                <p class="muted small">Contracted value for the current window.</p>
+                            </div>
+                            <span class="pill">@Money(_dashboard.ContractedValue)</span>
+                        </div>
+                        <BarChart Points="MonthlyPoints" />
+                        <div style="margin-top:1.25rem;">
+                            <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin-bottom:.5rem;">Contracts by status</h3>
+                            <BarChart Points="StatusPoints" />
+                        </div>
+                    </section>
+
+                    <section class="stack">
+                        <div class="card">
+                            <div class="card-head">
+                                <div>
+                                    <h2>Target attainment</h2>
+                                    <p class="muted small">@Money(_dashboard.TargetAchieved) of @Money(_dashboard.TargetAmount)</p>
+                                </div>
+                                <span class="pill">@_dashboard.TargetAttainment.ToString("N1")%</span>
+                            </div>
+                            <div class="bar-track" style="height:12px;">
+                                <div class="bar-fill" style="width: @Math.Min(100, (int)_dashboard.TargetAttainment)%;"></div>
+                            </div>
+                            <p class="muted small" style="margin-top:.5rem;">
+                                @(_dashboard.TargetAmount <= 0 ? "No target set for the current period." : $"{Money(_dashboard.TargetAmount - _dashboard.TargetAchieved)} remaining")
+                            </p>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-head">
+                                <h2>Leaderboard</h2>
+                                <span class="pill">@_dashboard.Leaderboard.Count reps</span>
+                            </div>
+                            @if (_dashboard.Leaderboard.Count == 0)
+                            {
+                                <p class="muted small">No contracted reps yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table">
+                                    <thead><tr><th>Rep</th><th>Contracts</th><th>Value</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var rep in _dashboard.Leaderboard)
+                                        {
+                                            <tr>
+                                                <td>@rep.Name</td>
+                                                <td>@rep.Contracts</td>
+                                                <td>@Money(rep.Value)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+
+                        <div class="card">
+                            <div class="card-head">
+                                <h2>Top developments</h2>
+                                <span class="pill">@_dashboard.TopDevelopments.Count</span>
+                            </div>
+                            @if (_dashboard.TopDevelopments.Count == 0)
+                            {
+                                <p class="muted small">No bookings captured yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table">
+                                    <thead><tr><th>Development</th><th>Contracts</th><th>Value</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var development in _dashboard.TopDevelopments)
+                                        {
+                                            <tr>
+                                                <td>@development.Name</td>
+                                                <td>@development.Contracts</td>
+                                                <td>@Money(development.Value)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        }
+        else if (_tab == "quotes")
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <input class="search" type="search" placeholder="Search number, customer, development or plot…"
+                           @bind="_quoteSearch" @bind:event="oninput" @onkeyup="OnQuoteSearchKey" />
+                    <select @bind="_quoteStatus" @bind:after="ApplyQuoteFiltersAsync">
+                        <option value="">Any status</option>
+                        @foreach (var status in QuoteStatuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                    <button class="btn btn-ghost btn-sm" @onclick="ApplyQuoteFiltersAsync">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_quotes?.TotalCount ?? 0) quotes</span>
+                    @if (State.Can("sales.quotes.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="OpenQuoteForm">New quote</button>
+                    }
+                </div>
+
+                @if (_loadingQuotes)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading quotes…</div>
+                }
+                else if (_quotes is null || _quotes.Items.Count == 0)
+                {
+                    <div class="table-empty">No quotes match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Quote</th>
+                                    <th>Customer</th>
+                                    <th>Property</th>
+                                    <th>Date</th>
+                                    <th>Valid until</th>
+                                    <th>Total</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var quote in _quotes.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@quote.Number</div>
+                                            <div class="muted small">@(quote.SalesRep ?? "Unassigned")</div>
+                                        </td>
+                                        <td>@quote.CustomerName</td>
+                                        <td>
+                                            <div class="small">@quote.DevelopmentName</div>
+                                            <div class="muted small">@(quote.PlotNumber is null ? "No plot" : $"Plot {quote.PlotNumber}")</div>
+                                        </td>
+                                        <td class="small">@quote.Date.ToString("dd MMM yyyy")</td>
+                                        <td class="small">@quote.ValidUntil.ToString("dd MMM yyyy")</td>
+                                        <td>@Money(quote.Total, quote.Currency)</td>
+                                        <td><StatusBadge Status="@quote.Status" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenQuoteAsync(quote.Id)">Open</button>
+                                            @if (quote.Status == "Draft" && State.Can("sales.quotes.send"))
+                                            {
+                                                <button class="btn btn-subtle btn-sm" @onclick="() => SendQuoteAsync(quote.Id)">Send</button>
+                                            }
+                                            @if (quote.Status == "Sent" && State.Can("sales.quotes.accept"))
+                                            {
+                                                <button class="btn btn-primary btn-sm" @onclick="() => AcceptQuoteAsync(quote.Id)">Accept</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_quotes.Page" TotalPages="_quotes.TotalPages" TotalCount="_quotes.TotalCount"
+                           OnChange="LoadQuotes" />
+                }
+            </section>
+        }
+        else if (_tab == "contracts")
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <input class="search" type="search" placeholder="Search number, customer, development or plot…"
+                           @bind="_contractSearch" @bind:event="oninput" @onkeyup="OnContractSearchKey" />
+                    <select @bind="_contractStatus" @bind:after="ApplyContractFiltersAsync">
+                        <option value="">Any status</option>
+                        @foreach (var status in ContractStatuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                    <button class="btn btn-ghost btn-sm" @onclick="ApplyContractFiltersAsync">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_contracts?.TotalCount ?? 0) contracts</span>
+                    @if (State.Can("sales.contracts.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="OpenContractForm">New contract</button>
+                    }
+                </div>
+
+                @if (_loadingContracts)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading contracts…</div>
+                }
+                else if (_contracts is null || _contracts.Items.Count == 0)
+                {
+                    <div class="table-empty">No contracts match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Contract</th>
+                                    <th>Customer</th>
+                                    <th>Property</th>
+                                    <th>Type</th>
+                                    <th>Value</th>
+                                    <th>Paid</th>
+                                    <th>Balance</th>
+                                    <th>Plan</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var contract in _contracts.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@contract.Number</div>
+                                            <div class="muted small">@contract.ContractDate.ToString("dd MMM yyyy")</div>
+                                        </td>
+                                        <td>@contract.CustomerName</td>
+                                        <td>
+                                            <div class="small">@contract.DevelopmentName</div>
+                                            <div class="muted small">@(contract.PlotNumber is null ? "No plot" : $"Plot {contract.PlotNumber}")</div>
+                                        </td>
+                                        <td><span class="pill">@contract.Type</span></td>
+                                        <td>@Money(contract.ContractValue, contract.Currency)</td>
+                                        <td>@Money(contract.AmountPaid, contract.Currency)</td>
+                                        <td>@Money(contract.Balance, contract.Currency)</td>
+                                        <td>
+                                            @if (contract.HasPaymentPlan)
+                                            {
+                                                <span class="badge badge-success">Planned</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge badge-neutral">None</span>
+                                            }
+                                        </td>
+                                        <td><StatusBadge Status="@contract.Status" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenContractAsync(contract.Id)">Open</button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_contracts.Page" TotalPages="_contracts.TotalPages" TotalCount="_contracts.TotalCount"
+                           OnChange="LoadContracts" />
+                }
+            </section>
+        }
+        else if (_tab == "targets")
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <span class="muted small">@(_targets?.TotalCount ?? 0) targets</span>
+                    @if (State.Can("sales.targets.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" style="margin-left:auto;" @onclick="OpenTargetForm">New target</button>
+                    }
+                </div>
+
+                @if (_loadingTargets)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading targets…</div>
+                }
+                else if (_targets is null || _targets.Items.Count == 0)
+                {
+                    <div class="table-empty">No sales targets have been set.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Period</th>
+                                    <th>Scope</th>
+                                    <th>Target</th>
+                                    <th>Achieved</th>
+                                    <th>Attainment</th>
+                                    <th>Units</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var target in _targets.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@target.Period</div>
+                                            <div class="muted small">@target.PeriodStart.ToString("dd MMM yyyy") – @target.PeriodEnd.ToString("dd MMM yyyy")</div>
+                                        </td>
+                                        <td>
+                                            <div class="small">@target.ScopeName</div>
+                                            <div class="muted small">@target.Scope</div>
+                                        </td>
+                                        <td>@Money(target.TargetAmount, target.Currency)</td>
+                                        <td>@Money(target.AchievedAmount, target.Currency)</td>
+                                        <td>
+                                            <div class="bar-track" style="width: 80px; display:inline-block; vertical-align: middle;">
+                                                <div class="bar-fill" style="width: @Math.Min(100, (int)target.AttainmentPercent)%;"></div>
+                                            </div>
+                                            <span class="small" style="margin-left:.35rem;">@target.AttainmentPercent.ToString("N1")%</span>
+                                        </td>
+                                        <td class="small">@target.AchievedUnits / @target.TargetUnits</td>
+                                        <td class="actions-cell">
+                                            @if (State.Can("sales.targets.update"))
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => OpenTargetForm(target)">Edit</button>
+                                            }
+                                            @if (State.Can("sales.targets.delete"))
+                                            {
+                                                <button class="btn btn-danger btn-sm" @onclick="() => DeleteTargetAsync(target)">Delete</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_targets.Page" TotalPages="_targets.TotalPages" TotalCount="_targets.TotalCount"
+                           OnChange="LoadTargets" />
+                }
+            </section>
+        }
+        else
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <select @bind="_discountStatus" @bind:after="ApplyDiscountFiltersAsync">
+                        <option value="">All requests</option>
+                        <option value="Pending">Pending</option>
+                        <option value="Approved">Approved</option>
+                        <option value="Rejected">Rejected</option>
+                    </select>
+                    <button class="btn btn-ghost btn-sm" @onclick="ApplyDiscountFiltersAsync">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_discounts?.TotalCount ?? 0) requests</span>
+                    @if (State.Can("sales.discounts.request"))
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="OpenDiscountFormAsync">Request discount</button>
+                    }
+                </div>
+
+                @if (_loadingDiscounts)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading discount requests…</div>
+                }
+                else if (_discounts is null || _discounts.Items.Count == 0)
+                {
+                    <div class="table-empty">No discount requests recorded.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Requested</th>
+                                    <th>Subject</th>
+                                    <th>Type</th>
+                                    <th>Value</th>
+                                    <th>Reason</th>
+                                    <th>Requester</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var discount in _discounts.Items)
+                                {
+                                    <tr>
+                                        <td class="small">@discount.RequestedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td>
+                                        <td>
+                                            @if (discount.QuoteId is not null)
+                                            {
+                                                <div class="small">Quote @QuoteNumber(discount.QuoteId)</div>
+                                            }
+                                            else if (discount.ContractId is not null)
+                                            {
+                                                <div class="small">Contract @ContractNumber(discount.ContractId)</div>
+                                            }
+                                            else
+                                            {
+                                                <div class="small muted">General</div>
+                                            }
+                                            @if (discount.DecidedAt is not null)
+                                            {
+                                                <div class="muted small">Decided @discount.DecidedAt.Value.ToLocalTime().ToString("dd MMM yyyy")</div>
+                                            }
+                                        </td>
+                                        <td><span class="pill">@discount.Type</span></td>
+                                        <td>@(discount.Type == "Percent" ? $"{discount.Value:N2}%" : discount.Value.ToString("N2"))</td>
+                                        <td class="small">@discount.Reason</td>
+                                        <td class="small">@(discount.RequesterName ?? "—")</td>
+                                        <td><StatusBadge Status="@discount.Status" /></td>
+                                        <td class="actions-cell">
+                                            @if (discount.Status == "Pending" && State.Can("sales.discounts.approve"))
+                                            {
+                                                <button class="btn btn-primary btn-sm" @onclick="() => DecideDiscountAsync(discount.Id, true)">Approve</button>
+                                            }
+                                            @if (discount.Status == "Pending" && State.Can("sales.discounts.reject"))
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => DecideDiscountAsync(discount.Id, false)">Reject</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_discounts.Page" TotalPages="_discounts.TotalPages" TotalCount="_discounts.TotalCount"
+                           OnChange="LoadDiscounts" />
+                }
+            </section>
+        }
+    }
+</div>
+
+@* ---------- quote form ---------- *@
+@if (_showQuoteForm)
+{
+    <div class="modal-backdrop" @onclick="CloseQuoteForm">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>New quote</h2>
+                    <p>Price a plot, unit or package for a customer. Totals update from the lines.</p>
+                </div>
+                <button class="icon-button" @onclick="CloseQuoteForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Customer</span>
+                        <select @bind="_quoteForm.CustomerId">
+                            <option value="">Select a customer…</option>
+                            @foreach (var customer in _customers)
+                            {
+                                <option value="@customer.Id">@customer.DisplayName · @customer.Number</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Development</span>
+                        <select @bind="_quoteForm.DevelopmentId" @bind:after="OnQuoteDevelopmentChanged">
+                            <option value="">Select a development…</option>
+                            @foreach (var development in _developments)
+                            {
+                                <option value="@development.Id">@development.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Plot (optional)</span>
+                        <select @bind="_quoteForm.PlotId" @bind:after="OnQuotePlotChanged">
+                            <option value="">No plot</option>
+                            @foreach (var plot in QuotePlots)
+                            {
+                                <option value="@plot.Id">Plot @plot.PlotNumber · @plot.Status · @plot.Price.ToString("N2") @plot.Currency</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Currency</span>
+                        <input @bind="_quoteForm.Currency" maxlength="3" />
+                    </label>
+                    <label class="field">
+                        <span>Valid for (days)</span>
+                        <input type="number" min="1" max="120" @bind="_quoteForm.ValidDays" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Terms</span>
+                        <textarea @bind="_quoteForm.Terms" maxlength="2000" placeholder="Payment terms, validity and conditions."></textarea>
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_quoteForm.Notes" maxlength="2000"></textarea>
+                    </label>
+                </div>
+
+                <div class="card-head" style="margin-top:1rem;">
+                    <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);">Lines</h3>
+                    <button class="btn btn-ghost btn-sm" @onclick="AddQuoteLine">Add line</button>
+                </div>
+
+                @foreach (var line in _quoteForm.Lines)
+                {
+                    <div class="subtle-box" style="margin-bottom:.75rem;">
+                        <div class="form-grid">
+                            <label class="field span-2">
+                                <span>Description</span>
+                                <input @bind="line.Description" maxlength="300" />
+                            </label>
+                            <label class="field">
+                                <span>Item type</span>
+                                <select @bind="line.ItemType">
+                                    @foreach (var type in LineTypes)
+                                    {
+                                        <option value="@type">@type</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Quantity</span>
+                                <input type="number" step="0.01" min="0.01" @bind="line.Quantity" />
+                            </label>
+                            <label class="field">
+                                <span>Unit price</span>
+                                <input type="number" step="0.01" min="0" @bind="line.UnitPrice" />
+                            </label>
+                            <label class="field">
+                                <span>Discount %</span>
+                                <input type="number" step="0.01" min="0" max="100" @bind="line.DiscountPercent" />
+                            </label>
+                            <label class="field">
+                                <span>Tax amount</span>
+                                <input type="number" step="0.01" min="0" @bind="line.TaxAmount" />
+                            </label>
+                            <label class="field">
+                                <span>Line total</span>
+                                <input value="@LineTotal(line.Quantity, line.UnitPrice, line.DiscountPercent, line.TaxAmount).ToString("N2")" disabled />
+                            </label>
+                        </div>
+                        @if (_quoteForm.Lines.Count > 1)
+                        {
+                            <button class="btn btn-ghost btn-sm" @onclick="() => RemoveQuoteLine(line)">Remove line</button>
+                        }
+                    </div>
+                }
+
+                <div class="row-wrap" style="justify-content:flex-end; gap:1rem; margin-top:.5rem;">
+                    <span class="muted small">Quote total</span>
+                    <strong>@QuoteFormTotal.ToString("N2") @_quoteForm.Currency</strong>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseQuoteForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveQuoteAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Create quote")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- contract form ---------- *@
+@if (_showContractForm)
+{
+    <div class="modal-backdrop" @onclick="CloseContractForm">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>New contract</h2>
+                    <p>Record a signed contract directly. Quote conversion creates its own contract.</p>
+                </div>
+                <button class="icon-button" @onclick="CloseContractForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Customer</span>
+                        <select @bind="_contractForm.CustomerId">
+                            <option value="">Select a customer…</option>
+                            @foreach (var customer in _customers)
+                            {
+                                <option value="@customer.Id">@customer.DisplayName · @customer.Number</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Development</span>
+                        <select @bind="_contractForm.DevelopmentId" @bind:after="OnContractDevelopmentChanged">
+                            <option value="">Select a development…</option>
+                            @foreach (var development in _developments)
+                            {
+                                <option value="@development.Id">@development.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Plot (optional)</span>
+                        <select @bind="_contractForm.PlotId" @bind:after="OnContractPlotChanged">
+                            <option value="">No plot</option>
+                            @foreach (var plot in ContractPlots)
+                            {
+                                <option value="@plot.Id">Plot @plot.PlotNumber · @plot.Status · @plot.Price.ToString("N2") @plot.Currency</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Contract type</span>
+                        <select @bind="_contractForm.Type">
+                            @foreach (var type in ContractTypes)
+                            {
+                                <option value="@type">@type</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Currency</span>
+                        <input @bind="_contractForm.Currency" maxlength="3" />
+                    </label>
+                    <label class="field">
+                        <span>Contract value</span>
+                        <input type="number" step="0.01" min="0.01" @bind="_contractForm.ContractValue" />
+                    </label>
+                    <label class="field">
+                        <span>Discount total</span>
+                        <input type="number" step="0.01" min="0" @bind="_contractForm.DiscountTotal" />
+                    </label>
+                    <label class="field">
+                        <span>Tax total</span>
+                        <input type="number" step="0.01" min="0" @bind="_contractForm.TaxTotal" />
+                    </label>
+                    <label class="field">
+                        <span>Deposit amount</span>
+                        <input type="number" step="0.01" min="0" @bind="_contractForm.DepositAmount" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Terms</span>
+                        <textarea @bind="_contractForm.Terms" maxlength="2000"></textarea>
+                    </label>
+                    <label class="field span-2">
+                        <span>Special conditions</span>
+                        <textarea @bind="_contractForm.SpecialConditions" maxlength="2000"></textarea>
+                    </label>
+                </div>
+
+                <div class="card-head" style="margin-top:1rem;">
+                    <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);">Lines</h3>
+                    <button class="btn btn-ghost btn-sm" @onclick="AddContractLine">Add line</button>
+                </div>
+
+                @foreach (var line in _contractForm.Lines)
+                {
+                    <div class="subtle-box" style="margin-bottom:.75rem;">
+                        <div class="form-grid">
+                            <label class="field span-2">
+                                <span>Description</span>
+                                <input @bind="line.Description" maxlength="300" />
+                            </label>
+                            <label class="field">
+                                <span>Item type</span>
+                                <select @bind="line.ItemType">
+                                    @foreach (var type in LineTypes)
+                                    {
+                                        <option value="@type">@type</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Quantity</span>
+                                <input type="number" step="0.01" min="0.01" @bind="line.Quantity" />
+                            </label>
+                            <label class="field">
+                                <span>Unit price</span>
+                                <input type="number" step="0.01" min="0" @bind="line.UnitPrice" />
+                            </label>
+                            <label class="field">
+                                <span>Discount amount</span>
+                                <input type="number" step="0.01" min="0" @bind="line.Discount" />
+                            </label>
+                            <label class="field">
+                                <span>Tax amount</span>
+                                <input type="number" step="0.01" min="0" @bind="line.TaxAmount" />
+                            </label>
+                            <label class="field">
+                                <span>Line total</span>
+                                <input value="@ContractLineTotal(line.Quantity, line.UnitPrice, line.Discount, line.TaxAmount).ToString("N2")" disabled />
+                            </label>
+                        </div>
+                        @if (_contractForm.Lines.Count > 1)
+                        {
+                            <button class="btn btn-ghost btn-sm" @onclick="() => RemoveContractLine(line)">Remove line</button>
+                        }
+                    </div>
+                }
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseContractForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveContractAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Create contract")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- quote detail ---------- *@
+@if (_quoteDetail is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseQuoteDetail">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@_quoteDetail.Number <StatusBadge Status="@_quoteDetail.Status" /></h2>
+                    <p>@_quoteDetail.CustomerName · @_quoteDetail.DevelopmentName@(_quoteDetail.PlotNumber is null ? "" : $" · Plot {_quoteDetail.PlotNumber}")</p>
+                </div>
+                <button class="icon-button" @onclick="CloseQuoteDetail">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="detail-grid">
+                    <DetailItem Label="Date" Value="@_quoteDetail.Date.ToString("dd MMM yyyy")" />
+                    <DetailItem Label="Valid until" Value="@_quoteDetail.ValidUntil.ToString("dd MMM yyyy")" />
+                    <DetailItem Label="Currency" Value="@_quoteDetail.Currency" />
+                    <DetailItem Label="Sales rep" Value="@(_quoteDetail.SalesRep ?? "Unassigned")" />
+                    <DetailItem Label="Sent" Value="@(_quoteDetail.SentAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Not sent")" />
+                    <DetailItem Label="Accepted" Value="@(_quoteDetail.AcceptedAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Not accepted")" />
+                    <DetailItem Label="Subtotal" Value="@Money(_quoteDetail.SubTotal, _quoteDetail.Currency)" />
+                    <DetailItem Label="Discount" Value="@Money(_quoteDetail.DiscountTotal, _quoteDetail.Currency)" />
+                    <DetailItem Label="Tax" Value="@Money(_quoteDetail.TaxTotal, _quoteDetail.Currency)" />
+                    <DetailItem Label="Total" Value="@Money(_quoteDetail.Total, _quoteDetail.Currency)" />
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_quoteDetail.RejectionReason))
+                {
+                    <div class="alert alert-danger" style="margin-top:1rem;">Rejected: @_quoteDetail.RejectionReason</div>
+                }
+
+                <div class="table-wrap" style="margin-top:1rem;">
+                    <table class="mini-table">
+                        <thead><tr><th>Description</th><th>Type</th><th>Qty</th><th>Unit price</th><th>Disc %</th><th>Tax</th><th>Total</th></tr></thead>
+                        <tbody>
+                            @foreach (var line in _quoteDetail.Lines)
+                            {
+                                <tr>
+                                    <td>@line.Description</td>
+                                    <td>@line.ItemType</td>
+                                    <td>@line.Quantity.ToString("N2")</td>
+                                    <td>@line.UnitPrice.ToString("N2")</td>
+                                    <td>@line.DiscountPercent.ToString("N2")</td>
+                                    <td>@line.TaxAmount.ToString("N2")</td>
+                                    <td>@line.LineTotal.ToString("N2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_quoteDetail.Terms))
+                {
+                    <div class="subtle-box" style="margin-top:1rem;">
+                        <div class="muted small">Terms</div>
+                        <div class="small">@_quoteDetail.Terms</div>
+                    </div>
+                }
+
+                @if (_showQuoteReject)
+                {
+                    <div class="subtle-box" style="margin-top:1rem;">
+                        <label class="field">
+                            <span>Rejection reason</span>
+                            <textarea @bind="_quoteRejectReason" maxlength="500"></textarea>
+                        </label>
+                        <div class="row" style="margin-top:.5rem;">
+                            <button class="btn btn-primary btn-sm" @onclick="ConfirmQuoteRejectAsync" disabled="@_saving">Confirm rejection</button>
+                            <button class="btn btn-ghost btn-sm" @onclick="() => _showQuoteReject = false">Cancel</button>
+                        </div>
+                    </div>
+                }
+
+                @if (_showConvert)
+                {
+                    <div class="subtle-box" style="margin-top:1rem;">
+                        <div class="form-grid">
+                            <label class="field">
+                                <span>Contract type</span>
+                                <select @bind="_convertType">
+                                    @foreach (var type in ContractTypes)
+                                    {
+                                        <option value="@type">@type</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Deposit amount</span>
+                                <input type="number" step="0.01" min="0" @bind="_convertDeposit" />
+                            </label>
+                        </div>
+                        <div class="row" style="margin-top:.5rem;">
+                            <button class="btn btn-primary btn-sm" @onclick="ConfirmConvertAsync" disabled="@_saving">Convert to contract</button>
+                            <button class="btn btn-ghost btn-sm" @onclick="() => _showConvert = false">Cancel</button>
+                        </div>
+                    </div>
+                }
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseQuoteDetail">Close</button>
+                @if (_quoteDetail.Status == "Draft" && State.Can("sales.quotes.send"))
+                {
+                    <button class="btn btn-primary" @onclick="() => SendQuoteAsync(_quoteDetail.Id)" disabled="@_saving">Send quote</button>
+                }
+                @if (_quoteDetail.Status == "Sent" && State.Can("sales.quotes.accept"))
+                {
+                    <button class="btn btn-primary" @onclick="() => AcceptQuoteAsync(_quoteDetail.Id)" disabled="@_saving">Accept</button>
+                }
+                @if (_quoteDetail.Status == "Sent" && State.Can("sales.quotes.reject"))
+                {
+                    <button class="btn btn-ghost" @onclick="() => _showQuoteReject = true">Reject</button>
+                }
+                @if (_quoteDetail.Status == "Accepted" && State.Can("sales.quotes.convert"))
+                {
+                    <button class="btn btn-accent" @onclick="OpenConvert">Convert to contract</button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- contract detail ---------- *@
+@if (_contractDetail is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseContractDetail">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@_contractDetail.Number <StatusBadge Status="@_contractDetail.Status" /></h2>
+                    <p>@_contractDetail.CustomerName · @_contractDetail.DevelopmentName@(_contractDetail.PlotNumber is null ? "" : $" · Plot {_contractDetail.PlotNumber}")</p>
+                </div>
+                <button class="icon-button" @onclick="CloseContractDetail">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="detail-grid">
+                    <DetailItem Label="Type" Value="@_contractDetail.Type" />
+                    <DetailItem Label="Contract date" Value="@_contractDetail.ContractDate.ToString("dd MMM yyyy")" />
+                    <DetailItem Label="Effective" Value="@(_contractDetail.EffectiveDate?.ToString("dd MMM yyyy") ?? "Not effective")" />
+                    <DetailItem Label="Currency" Value="@_contractDetail.Currency" />
+                    <DetailItem Label="Contract value" Value="@Money(_contractDetail.ContractValue, _contractDetail.Currency)" />
+                    <DetailItem Label="Discount" Value="@Money(_contractDetail.DiscountTotal, _contractDetail.Currency)" />
+                    <DetailItem Label="Tax" Value="@Money(_contractDetail.TaxTotal, _contractDetail.Currency)" />
+                    <DetailItem Label="Deposit" Value="@Money(_contractDetail.DepositAmount, _contractDetail.Currency)" />
+                    <DetailItem Label="Deposit paid" Value="@(_contractDetail.DepositPaid ? "Yes" : "No")" />
+                    <DetailItem Label="Paid" Value="@Money(_contractDetail.AmountPaid, _contractDetail.Currency)" />
+                    <DetailItem Label="Balance" Value="@Money(_contractDetail.Balance, _contractDetail.Currency)" />
+                    <DetailItem Label="Sales rep" Value="@(_contractDetail.SalesRep ?? "Unassigned")" />
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_contractDetail.SuspensionReason))
+                {
+                    <div class="alert alert-danger" style="margin-top:1rem;">Suspended: @_contractDetail.SuspensionReason</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(_contractDetail.CancellationReason))
+                {
+                    <div class="alert alert-danger" style="margin-top:1rem;">Cancelled: @_contractDetail.CancellationReason</div>
+                }
+
+                <div class="table-wrap" style="margin-top:1rem;">
+                    <table class="mini-table">
+                        <thead><tr><th>Description</th><th>Type</th><th>Qty</th><th>Unit price</th><th>Discount</th><th>Tax</th><th>Total</th></tr></thead>
+                        <tbody>
+                            @foreach (var line in _contractDetail.Lines)
+                            {
+                                <tr>
+                                    <td>@line.Description</td>
+                                    <td>@line.ItemType</td>
+                                    <td>@line.Quantity.ToString("N2")</td>
+                                    <td>@line.UnitPrice.ToString("N2")</td>
+                                    <td>@line.Discount.ToString("N2")</td>
+                                    <td>@line.TaxAmount.ToString("N2")</td>
+                                    <td>@line.LineTotal.ToString("N2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="card-head" style="margin-top:1.25rem;">
+                    <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);">Payment plan</h3>
+                    <div class="row">
+                        @if (State.Can("sales.instalments.pay") && !_contractDetail.DepositPaid && _contractDetail.DepositAmount > 0)
+                        {
+                            <button class="btn btn-subtle btn-sm" @onclick="RecordDepositAsync" disabled="@_saving">Record deposit</button>
+                        }
+                        @if (State.Can("sales.payment-plans.create") && _contractDetail.PaymentPlan is null)
+                        {
+                            <button class="btn btn-primary btn-sm" @onclick="OpenPlanForm">Create plan</button>
+                        }
+                    </div>
+                </div>
+
+                @if (_contractDetail.PaymentPlan is null)
+                {
+                    <p class="muted small">No payment plan yet. Record the deposit or create an instalment schedule.</p>
+                }
+                else
+                {
+                    <div class="grid grid-4" style="margin-bottom:.75rem;">
+                        <div class="subtle-box"><div class="muted small">Scheduled</div><strong>@Money(_contractDetail.PaymentPlan.TotalScheduled, _contractDetail.Currency)</strong></div>
+                        <div class="subtle-box"><div class="muted small">Instalments</div><strong>@_contractDetail.PaymentPlan.InstalmentCount</strong></div>
+                        <div class="subtle-box"><div class="muted small">Frequency</div><strong>@_contractDetail.PaymentPlan.Frequency</strong></div>
+                        <div class="subtle-box"><div class="muted small">Status</div><strong>@_contractDetail.PaymentPlan.Status</strong></div>
+                    </div>
+
+                    <div class="table-wrap">
+                        <table class="mini-table">
+                            <thead><tr><th>#</th><th>Due</th><th>Amount</th><th>Paid</th><th>Balance</th><th>Status</th><th></th></tr></thead>
+                            <tbody>
+                                @foreach (var instalment in _contractDetail.PaymentPlan.Instalments)
+                                {
+                                    <tr>
+                                        <td>@instalment.Number</td>
+                                        <td>@instalment.DueDate.ToString("dd MMM yyyy")</td>
+                                        <td>@instalment.AmountDue.ToString("N2")</td>
+                                        <td>@instalment.AmountPaid.ToString("N2")</td>
+                                        <td>@instalment.Balance.ToString("N2")</td>
+                                        <td><StatusBadge Status="@instalment.Status" /></td>
+                                        <td>
+                                            @if (State.Can("sales.instalments.pay") && instalment.Balance > 0)
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => RecordPaymentAsync(instalment)" disabled="@_saving">Pay balance</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                @if (_contractDetail.Status is "Draft" or "PendingApproval" or "Active" or "Suspended")
+                {
+                    <div class="subtle-box" style="margin-top:1rem;">
+                        <label class="field">
+                            <span>Reason for suspension or cancellation</span>
+                            <input @bind="_contractReason" maxlength="500" placeholder="Required when suspending or cancelling." />
+                        </label>
+                    </div>
+                }
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseContractDetail">Close</button>
+                @if (_contractDetail.Status == "Draft" && State.Can("sales.contracts.submit"))
+                {
+                    <button class="btn btn-primary" @onclick="() => SubmitContractAsync(_contractDetail.Id)" disabled="@_saving">Submit for approval</button>
+                }
+                @if (_contractDetail.Status == "PendingApproval" && State.Can("sales.contracts.activate"))
+                {
+                    <button class="btn btn-primary" @onclick="() => ActivateContractAsync(_contractDetail.Id)" disabled="@_saving">Activate</button>
+                }
+                @if (_contractDetail.Status == "Active" && State.Can("sales.contracts.complete"))
+                {
+                    <button class="btn btn-accent" @onclick="() => CompleteContractAsync(_contractDetail.Id)" disabled="@_saving">Complete</button>
+                }
+                @if (_contractDetail.Status == "Active" && State.Can("sales.contracts.suspend"))
+                {
+                    <button class="btn btn-ghost" @onclick="() => SuspendContractAsync(_contractDetail.Id)" disabled="@_saving">Suspend</button>
+                }
+                @if (_contractDetail.Status == "Suspended" && State.Can("sales.contracts.resume"))
+                {
+                    <button class="btn btn-primary" @onclick="() => ResumeContractAsync(_contractDetail.Id)" disabled="@_saving">Resume</button>
+                }
+                @if (_contractDetail.Status is "Draft" or "PendingApproval" or "Active" or "Suspended" && State.Can("sales.contracts.cancel"))
+                {
+                    <button class="btn btn-danger" @onclick="() => CancelContractAsync(_contractDetail.Id)" disabled="@_saving">Cancel contract</button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- payment plan form ---------- *@
+@if (_showPlanForm && _contractDetail is not null)
+{
+    <div class="modal-backdrop" @onclick="ClosePlanForm">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Create payment plan</h2>
+                    <p>@_contractDetail.Number · @Money(_contractDetail.ContractValue, _contractDetail.Currency)</p>
+                </div>
+                <button class="icon-button" @onclick="ClosePlanForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Deposit amount</span>
+                        <input type="number" step="0.01" min="0" @bind="_planForm.DepositAmount" />
+                    </label>
+                    <label class="field">
+                        <span>Instalments</span>
+                        <input type="number" min="1" max="240" @bind="_planForm.InstalmentCount" />
+                    </label>
+                    <label class="field">
+                        <span>Frequency</span>
+                        <select @bind="_planForm.Frequency">
+                            @foreach (var frequency in PlanFrequencies)
+                            {
+                                <option value="@frequency">@frequency</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>First due date</span>
+                        <input type="date" @bind="_planForm.StartDate" />
+                    </label>
+                    <label class="field">
+                        <span>Escalation % (optional)</span>
+                        <input type="number" step="0.01" min="0" max="100" @bind="_planForm.EscalationPercent" />
+                    </label>
+                    <label class="field">
+                        <span>Grace period (days)</span>
+                        <input type="number" min="0" max="30" @bind="_planForm.GracePeriodDays" />
+                    </label>
+                </div>
+
+                @if (_planPreview is not null)
+                {
+                    <div class="subtle-box" style="margin-top:1rem;">
+                        <div class="row-wrap" style="justify-content:space-between;">
+                            <span class="muted small">Scheduled total</span>
+                            <strong>@Money(_planPreview.TotalScheduled, _contractDetail.Currency)</strong>
+                        </div>
+                        <table class="mini-table" style="margin-top:.5rem;">
+                            <thead><tr><th>#</th><th>Due</th><th>Amount</th></tr></thead>
+                            <tbody>
+                                @foreach (var row in _planPreview.Rows)
+                                {
+                                    <tr>
+                                        <td>@row.Number</td>
+                                        <td>@row.DueDate.ToString("dd MMM yyyy")</td>
+                                        <td>@row.Amount.ToString("N2")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="ClosePlanForm">Cancel</button>
+                <button class="btn btn-subtle" @onclick="PreviewPlanAsync" disabled="@_saving">Preview schedule</button>
+                <button class="btn btn-primary" @onclick="SavePlanAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Create plan")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- target form ---------- *@
+@if (_showTargetForm)
+{
+    <div class="modal-backdrop" @onclick="CloseTargetForm">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@(_editingTargetId is null ? "New sales target" : "Edit sales target")</h2>
+                    <p>Set a revenue and unit goal for a period, rep, team or development.</p>
+                </div>
+                <button class="icon-button" @onclick="CloseTargetForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Period label</span>
+                        <input @bind="_targetForm.Period" maxlength="50" placeholder="2026-Q4" />
+                    </label>
+                    <label class="field">
+                        <span>Scope</span>
+                        <select @bind="_targetForm.Scope" @bind:after="OnTargetScopeChanged">
+                            @foreach (var scope in TargetScopes)
+                            {
+                                <option value="@scope">@scope</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Period start</span>
+                        <input type="date" @bind="_targetForm.PeriodStart" />
+                    </label>
+                    <label class="field">
+                        <span>Period end</span>
+                        <input type="date" @bind="_targetForm.PeriodEnd" />
+                    </label>
+                    @if (_targetForm.Scope == "Development")
+                    {
+                        <label class="field">
+                            <span>Development</span>
+                            <select @bind="_targetForm.ScopeReferenceId" @bind:after="OnTargetDevelopmentChanged">
+                                <option value="">Select a development…</option>
+                                @foreach (var development in _developments)
+                                {
+                                    <option value="@development.Id">@development.Name</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    else if (_targetForm.Scope == "Rep")
+                    {
+                        <label class="field">
+                            <span>Sales rep</span>
+                            <select @bind="_targetForm.ScopeReferenceId" @bind:after="OnTargetRepChanged">
+                                <option value="">Select a rep…</option>
+                                @foreach (var user in _users)
+                                {
+                                    <option value="@user.Id">@user.DisplayName · @(user.JobTitle ?? user.Email)</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    <label class="field">
+                        <span>Scope name</span>
+                        <input @bind="_targetForm.ScopeName" maxlength="200" placeholder="Sales team A" />
+                    </label>
+                    <label class="field">
+                        <span>Target amount</span>
+                        <input type="number" step="0.01" min="0.01" @bind="_targetForm.TargetAmount" />
+                    </label>
+                    <label class="field">
+                        <span>Target units</span>
+                        <input type="number" min="0" @bind="_targetForm.TargetUnits" />
+                    </label>
+                    <label class="field">
+                        <span>Currency</span>
+                        <input @bind="_targetForm.Currency" maxlength="3" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_targetForm.Notes" maxlength="500"></textarea>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseTargetForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveTargetAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : (_editingTargetId is null ? "Create target" : "Save changes"))
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- discount form ---------- *@
+@if (_showDiscountForm)
+{
+    <div class="modal-backdrop" @onclick="CloseDiscountForm">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Request a discount</h2>
+                    <p>Approvals are recorded with the requester, decider and decision time.</p>
+                </div>
+                <button class="icon-button" @onclick="CloseDiscountForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Quote (optional)</span>
+                        <select @bind="_discountForm.QuoteId" @bind:after="OnDiscountQuoteChanged">
+                            <option value="">No quote</option>
+                            @foreach (var quote in _quotePicker)
+                            {
+                                <option value="@quote.Id">@quote.Number · @quote.CustomerName · @quote.Total.ToString("N2")</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Contract (optional)</span>
+                        <select @bind="_discountForm.ContractId" @bind:after="OnDiscountContractChanged">
+                            <option value="">No contract</option>
+                            @foreach (var contract in _contractPicker)
+                            {
+                                <option value="@contract.Id">@contract.Number · @contract.CustomerName · @contract.ContractValue.ToString("N2")</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Type</span>
+                        <select @bind="_discountForm.Type">
+                            @foreach (var type in DiscountTypes)
+                            {
+                                <option value="@type">@type</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Value</span>
+                        <input type="number" step="0.01" min="0.01" @bind="_discountForm.Value" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Reason</span>
+                        <textarea @bind="_discountForm.Reason" maxlength="500" placeholder="Why does this deal need a discount?"></textarea>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseDiscountForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveDiscountAsync" disabled="@_saving">
+                    @(_saving ? "Submitting…" : "Submit request")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_toastVisible)
+{
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+}
+
+@code {
+    private static readonly string[] QuoteStatuses = ["Draft", "Sent", "Accepted", "Rejected", "Expired", "Converted"];
+    private static readonly string[] ContractStatuses = ["Draft", "PendingApproval", "Active", "Suspended", "Completed", "Cancelled", "Transferred"];
+    private static readonly string[] ContractTypes = ["PlotSale", "UnitSale", "OffPlan", "Resale", "LeaseToOwn"];
+    private static readonly string[] LineTypes = ["Plot", "Unit", "Service", "Fee", "Discount"];
+    private static readonly string[] PlanFrequencies = ["Monthly", "Quarterly", "BiAnnual", "Annual", "Custom"];
+    private static readonly string[] TargetScopes = ["Rep", "Team", "Branch", "Development"];
+    private static readonly string[] DiscountTypes = ["Percent", "Amount"];
+
+    private string _tab = "overview";
+    private bool _forbidden;
+    private string? _error;
+
+    private SalesDashboardDto? _dashboard;
+
+    private PagedResult<QuoteListItemDto>? _quotes;
+    private bool _loadingQuotes;
+    private string _quoteSearch = string.Empty;
+    private string _quoteStatus = string.Empty;
+
+    private PagedResult<ContractListItemDto>? _contracts;
+    private bool _loadingContracts;
+    private string _contractSearch = string.Empty;
+    private string _contractStatus = string.Empty;
+
+    private PagedResult<SalesTargetDto>? _targets;
+    private bool _loadingTargets;
+
+    private PagedResult<DiscountRequestDto>? _discounts;
+    private bool _loadingDiscounts;
+    private string _discountStatus = string.Empty;
+
+    private List<SalesCustomerOptionDto> _customers = [];
+    private List<SalesDevelopmentOptionDto> _developments = [];
+    private List<SalesPlotOptionDto> _plots = [];
+    private List<SalesUserOptionDto> _users = [];
+    private List<QuoteListItemDto> _quotePicker = [];
+    private List<ContractListItemDto> _contractPicker = [];
+
+    private bool _saving;
+    private string? _formError;
+
+    private bool _showQuoteForm;
+    private QuoteForm _quoteForm = new();
+    private QuoteDto? _quoteDetail;
+    private bool _showQuoteReject;
+    private string _quoteRejectReason = string.Empty;
+    private bool _showConvert;
+    private string _convertType = "PlotSale";
+    private decimal _convertDeposit;
+
+    private bool _showContractForm;
+    private ContractForm _contractForm = new();
+    private ContractDto? _contractDetail;
+    private string _contractReason = string.Empty;
+
+    private bool _showPlanForm;
+    private PlanForm _planForm = new();
+    private PaymentPlanPreviewDto? _planPreview;
+
+    private bool _showTargetForm;
+    private Guid? _editingTargetId;
+    private TargetForm _targetForm = new();
+
+    private bool _showDiscountForm;
+    private DiscountForm _discountForm = new();
+
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private IReadOnlyList<ChartPoint> MonthlyPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.MonthlyBookings.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    private IReadOnlyList<ChartPoint> StatusPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.ContractsByStatus.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    private IEnumerable<SalesPlotOptionDto> QuotePlots =>
+        FilterPlots(_quoteForm.DevelopmentId);
+
+    private IEnumerable<SalesPlotOptionDto> ContractPlots =>
+        FilterPlots(_contractForm.DevelopmentId);
+
+    private decimal QuoteFormTotal =>
+        _quoteForm.Lines.Sum(l => LineTotal(l.Quantity, l.UnitPrice, l.DiscountPercent, l.TaxAmount));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        try
+        {
+            await Task.WhenAll(
+                LoadDashboardAsync(),
+                LoadQuotes(1),
+                LoadContracts(1),
+                LoadTargets(1),
+                LoadDiscounts(1),
+                LoadLookupsAsync());
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<SalesDashboardDto>("/api/v1/sales/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadQuotes(int page)
+    {
+        _loadingQuotes = true;
+        _error = null;
+        try
+        {
+            var query = new List<string>
+            {
+                $"search={Uri.EscapeDataString(_quoteSearch)}",
+                $"page={page}",
+                "pageSize=12"
+            };
+            if (!string.IsNullOrWhiteSpace(_quoteStatus)) query.Add($"status={Uri.EscapeDataString(_quoteStatus)}");
+
+            _quotes = await Api.GetAsync<PagedResult<QuoteListItemDto>>(
+                $"/api/v1/sales/quotes?{string.Join('&', query)}");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingQuotes = false;
+        }
+    }
+
+    private async Task LoadContracts(int page)
+    {
+        _loadingContracts = true;
+        _error = null;
+        try
+        {
+            var query = new List<string>
+            {
+                $"search={Uri.EscapeDataString(_contractSearch)}",
+                $"page={page}",
+                "pageSize=12"
+            };
+            if (!string.IsNullOrWhiteSpace(_contractStatus)) query.Add($"status={Uri.EscapeDataString(_contractStatus)}");
+
+            _contracts = await Api.GetAsync<PagedResult<ContractListItemDto>>(
+                $"/api/v1/sales/contracts?{string.Join('&', query)}");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingContracts = false;
+        }
+    }
+
+    private async Task LoadTargets(int page)
+    {
+        _loadingTargets = true;
+        try
+        {
+            _targets = await Api.GetAsync<PagedResult<SalesTargetDto>>(
+                $"/api/v1/sales/targets?page={page}&pageSize=12");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingTargets = false;
+        }
+    }
+
+    private async Task LoadDiscounts(int page)
+    {
+        _loadingDiscounts = true;
+        try
+        {
+            var url = $"/api/v1/sales/discounts?page={page}&pageSize=12";
+            if (!string.IsNullOrWhiteSpace(_discountStatus))
+                url += $"&status={Uri.EscapeDataString(_discountStatus)}";
+
+            _discounts = await Api.GetAsync<PagedResult<DiscountRequestDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingDiscounts = false;
+        }
+    }
+
+    private async Task LoadLookupsAsync()
+    {
+        try
+        {
+            _customers = await Api.GetAsync<List<SalesCustomerOptionDto>>(
+                "/api/v1/sales/lookups/customers?limit=100");
+            _developments = await Api.GetAsync<List<SalesDevelopmentOptionDto>>(
+                "/api/v1/sales/lookups/developments?limit=100");
+            _plots = await Api.GetAsync<List<SalesPlotOptionDto>>(
+                "/api/v1/sales/lookups/plots?limit=300");
+            _users = await Api.GetAsync<List<SalesUserOptionDto>>(
+                "/api/v1/sales/lookups/users?limit=100");
+            _quotePicker = (await Api.GetAsync<PagedResult<QuoteListItemDto>>(
+                "/api/v1/sales/quotes?page=1&pageSize=100")).Items.ToList();
+            _contractPicker = (await Api.GetAsync<PagedResult<ContractListItemDto>>(
+                "/api/v1/sales/contracts?page=1&pageSize=100")).Items.ToList();
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            // The lookups are a convenience for pickers; lists still render without them.
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private Task ApplyQuoteFiltersAsync() => LoadQuotes(1);
+
+    private async Task OnQuoteSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadQuotes(1);
+    }
+
+    private Task ApplyContractFiltersAsync() => LoadContracts(1);
+
+    private async Task OnContractSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadContracts(1);
+    }
+
+    private Task ApplyDiscountFiltersAsync() => LoadDiscounts(1);
+
+    private IEnumerable<SalesPlotOptionDto> FilterPlots(string developmentId)
+    {
+        if (!Guid.TryParse(developmentId, out var id)) return [];
+        return _plots.Where(p => p.DevelopmentId == id);
+    }
+
+    private void OnQuoteDevelopmentChanged()
+    {
+        if (!string.IsNullOrWhiteSpace(_quoteForm.PlotId) &&
+            (!Guid.TryParse(_quoteForm.PlotId, out var plotId) || !QuotePlots.Any(p => p.Id == plotId)))
+        {
+            _quoteForm.PlotId = string.Empty;
+        }
+    }
+
+    private void OnQuotePlotChanged()
+    {
+        if (!Guid.TryParse(_quoteForm.PlotId, out var plotId)) return;
+        var plot = _plots.FirstOrDefault(p => p.Id == plotId);
+        if (plot is null) return;
+
+        _quoteForm.DevelopmentId = plot.DevelopmentId.ToString();
+        _quoteForm.Currency = plot.Currency;
+        if (_quoteForm.Lines.Count > 0)
+        {
+            _quoteForm.Lines[0].UnitPrice = plot.Price;
+            _quoteForm.Lines[0].Description = $"Plot {plot.PlotNumber} — {plot.DevelopmentName}";
+        }
+    }
+
+    private void OnContractDevelopmentChanged()
+    {
+        if (!string.IsNullOrWhiteSpace(_contractForm.PlotId) &&
+            (!Guid.TryParse(_contractForm.PlotId, out var plotId) || !ContractPlots.Any(p => p.Id == plotId)))
+        {
+            _contractForm.PlotId = string.Empty;
+        }
+    }
+
+    private void OnContractPlotChanged()
+    {
+        if (!Guid.TryParse(_contractForm.PlotId, out var plotId)) return;
+        var plot = _plots.FirstOrDefault(p => p.Id == plotId);
+        if (plot is null) return;
+
+        _contractForm.DevelopmentId = plot.DevelopmentId.ToString();
+        _contractForm.Currency = plot.Currency;
+        _contractForm.ContractValue = plot.Price;
+        if (_contractForm.DepositAmount == 0)
+            _contractForm.DepositAmount = Math.Round(plot.Price * 0.1m, 2);
+        if (_contractForm.Lines.Count > 0)
+        {
+            _contractForm.Lines[0].UnitPrice = plot.Price;
+            _contractForm.Lines[0].Description = $"Plot {plot.PlotNumber} — {plot.DevelopmentName}";
+        }
+    }
+
+    // ----- quotes ---------------------------------------------------------
+
+    private void OpenQuoteForm()
+    {
+        _quoteForm = new QuoteForm();
+        _formError = null;
+        _showQuoteForm = true;
+    }
+
+    private void CloseQuoteForm()
+    {
+        _showQuoteForm = false;
+        _formError = null;
+    }
+
+    private void AddQuoteLine() =>
+        _quoteForm.Lines.Add(new QuoteLineForm());
+
+    private void RemoveQuoteLine(QuoteLineForm line) =>
+        _quoteForm.Lines.Remove(line);
+
+    private async Task SaveQuoteAsync()
+    {
+        _formError = ValidateQuoteForm();
+        if (_formError is not null) return;
+
+        if (!Guid.TryParse(_quoteForm.DevelopmentId, out var developmentId))
+        {
+            _formError = "Select a development.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var created = await Api.PostAsync<QuoteDto>("/api/v1/sales/quotes", new
+            {
+                customerId = ParseGuid(_quoteForm.CustomerId),
+                leadId = (Guid?)null,
+                developmentId,
+                plotId = ParseGuid(_quoteForm.PlotId),
+                currency = NormalizeCurrency(_quoteForm.Currency),
+                validDays = _quoteForm.ValidDays,
+                salesRepId = (Guid?)null,
+                terms = Clean(_quoteForm.Terms),
+                notes = Clean(_quoteForm.Notes),
+                lines = _quoteForm.Lines.Select(l => new
+                {
+                    description = l.Description.Trim(),
+                    itemType = l.ItemType,
+                    referenceId = (Guid?)null,
+                    quantity = l.Quantity,
+                    unitPrice = l.UnitPrice,
+                    discountPercent = l.DiscountPercent,
+                    taxAmount = l.TaxAmount
+                }).ToArray()
+            });
+
+            _showQuoteForm = false;
+            Notify($"Quote {created.Number} created.");
+            _quotePicker.Insert(0, new QuoteListItemDto(
+                created.Id, created.Number, created.CustomerId, created.CustomerName, created.LeadId,
+                created.DevelopmentId, created.DevelopmentName, created.PlotId, created.PlotNumber,
+                created.Date, created.ValidUntil, created.Currency, created.Total, created.Status,
+                created.SalesRep, created.CreatedAt));
+            await Task.WhenAll(LoadQuotes(1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private string? ValidateQuoteForm()
+    {
+        if (ParseGuid(_quoteForm.CustomerId) is null) return "Select a customer for the quote.";
+        if (!Guid.TryParse(_quoteForm.DevelopmentId, out _)) return "Select a development.";
+        if (_quoteForm.ValidDays is < 1 or > 120) return "Validity must be between 1 and 120 days.";
+
+        var lines = _quoteForm.Lines.Where(l => !string.IsNullOrWhiteSpace(l.Description)).ToArray();
+        if (lines.Length == 0) return "Add at least one line with a description.";
+        if (lines.Any(l => l.Quantity <= 0)) return "Every line needs a quantity greater than zero.";
+        if (lines.Any(l => l.UnitPrice < 0)) return "Unit prices cannot be negative.";
+        return null;
+    }
+
+    private async Task OpenQuoteAsync(Guid id)
+    {
+        try
+        {
+            _quoteDetail = await Api.GetAsync<QuoteDto>($"/api/v1/sales/quotes/{id}");
+            _formError = null;
+            _showQuoteReject = false;
+            _showConvert = false;
+            _quoteRejectReason = string.Empty;
+            _convertDeposit = Math.Round(_quoteDetail.Total * 0.1m, 2);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void CloseQuoteDetail()
+    {
+        _quoteDetail = null;
+        _showQuoteReject = false;
+        _showConvert = false;
+        _formError = null;
+    }
+
+    private async Task SendQuoteAsync(Guid id)
+    {
+        await QuoteActionAsync(id, $"/api/v1/sales/quotes/{id}/send", new { }, "Quote sent.");
+    }
+
+    private async Task AcceptQuoteAsync(Guid id)
+    {
+        await QuoteActionAsync(id, $"/api/v1/sales/quotes/{id}/accept", new { }, "Quote accepted.");
+    }
+
+    private async Task ConfirmQuoteRejectAsync()
+    {
+        if (_quoteDetail is null) return;
+        if (string.IsNullOrWhiteSpace(_quoteRejectReason))
+        {
+            _formError = "A rejection reason is required.";
+            return;
+        }
+
+        await QuoteActionAsync(_quoteDetail.Id, $"/api/v1/sales/quotes/{_quoteDetail.Id}/reject",
+            new { reason = _quoteRejectReason.Trim() }, "Quote rejected.");
+    }
+
+    private async Task QuoteActionAsync(Guid id, string url, object body, string message)
+    {
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var updated = await Api.PostAsync<QuoteDto>(url, body);
+            if (_quoteDetail?.Id == id) _quoteDetail = updated;
+            Notify(message);
+            _showQuoteReject = false;
+            await Task.WhenAll(LoadQuotes(_quotes?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenConvert()
+    {
+        _showConvert = true;
+        _showQuoteReject = false;
+    }
+
+    private async Task ConfirmConvertAsync()
+    {
+        if (_quoteDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var conversion = await Api.PostAsync<QuoteConversionDto>(
+                $"/api/v1/sales/quotes/{_quoteDetail.Id}/convert",
+                new { depositAmount = _convertDeposit, type = _convertType });
+
+            _showConvert = false;
+            Notify($"Converted to contract {conversion.ContractNumber}.");
+            await Task.WhenAll(LoadQuotes(_quotes?.Page ?? 1), LoadContracts(1), LoadDashboardAsync());
+            await OpenContractAsync(conversion.ContractId);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- contracts ------------------------------------------------------
+
+    private void OpenContractForm()
+    {
+        _contractForm = new ContractForm();
+        _formError = null;
+        _showContractForm = true;
+    }
+
+    private void CloseContractForm()
+    {
+        _showContractForm = false;
+        _formError = null;
+    }
+
+    private void AddContractLine() =>
+        _contractForm.Lines.Add(new ContractLineForm());
+
+    private void RemoveContractLine(ContractLineForm line) =>
+        _contractForm.Lines.Remove(line);
+
+    private async Task SaveContractAsync()
+    {
+        _formError = ValidateContractForm();
+        if (_formError is not null) return;
+
+        if (!Guid.TryParse(_contractForm.CustomerId, out var customerId) ||
+            !Guid.TryParse(_contractForm.DevelopmentId, out var developmentId))
+        {
+            _formError = "Select a customer and a development.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var created = await Api.PostAsync<ContractDto>("/api/v1/sales/contracts", new
+            {
+                customerId,
+                developmentId,
+                plotId = ParseGuid(_contractForm.PlotId),
+                quoteId = (Guid?)null,
+                type = _contractForm.Type,
+                currency = NormalizeCurrency(_contractForm.Currency),
+                contractValue = _contractForm.ContractValue,
+                discountTotal = _contractForm.DiscountTotal,
+                taxTotal = _contractForm.TaxTotal,
+                depositAmount = _contractForm.DepositAmount,
+                salesRepId = (Guid?)null,
+                terms = Clean(_contractForm.Terms),
+                specialConditions = Clean(_contractForm.SpecialConditions),
+                lines = _contractForm.Lines.Select(l => new
+                {
+                    description = l.Description.Trim(),
+                    itemType = l.ItemType,
+                    referenceId = (Guid?)null,
+                    quantity = l.Quantity,
+                    unitPrice = l.UnitPrice,
+                    discount = l.Discount,
+                    taxAmount = l.TaxAmount
+                }).ToArray()
+            });
+
+            _showContractForm = false;
+            Notify($"Contract {created.Number} created.");
+            await Task.WhenAll(LoadContracts(1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private string? ValidateContractForm()
+    {
+        if (ParseGuid(_contractForm.CustomerId) is null) return "Select a customer.";
+        if (!Guid.TryParse(_contractForm.DevelopmentId, out _)) return "Select a development.";
+        if (_contractForm.ContractValue <= 0) return "Contract value must be greater than zero.";
+        if (_contractForm.DepositAmount < 0) return "Deposit cannot be negative.";
+
+        var lines = _contractForm.Lines.Where(l => !string.IsNullOrWhiteSpace(l.Description)).ToArray();
+        if (lines.Length == 0) return "Add at least one line with a description.";
+        if (lines.Any(l => l.Quantity <= 0)) return "Every line needs a quantity greater than zero.";
+        return null;
+    }
+
+    private async Task OpenContractAsync(Guid id)
+    {
+        try
+        {
+            _contractDetail = await Api.GetAsync<ContractDto>($"/api/v1/sales/contracts/{id}");
+            _formError = null;
+            _contractReason = string.Empty;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void CloseContractDetail()
+    {
+        _contractDetail = null;
+        _showPlanForm = false;
+        _formError = null;
+    }
+
+    private async Task SubmitContractAsync(Guid id) =>
+        await ContractActionAsync(id, $"/api/v1/sales/contracts/{id}/submit", new { }, "Contract submitted for approval.");
+
+    private async Task ActivateContractAsync(Guid id) =>
+        await ContractActionAsync(id, $"/api/v1/sales/contracts/{id}/activate", new { }, "Contract activated.");
+
+    private async Task ResumeContractAsync(Guid id) =>
+        await ContractActionAsync(id, $"/api/v1/sales/contracts/{id}/resume", new { }, "Contract resumed.");
+
+    private async Task CompleteContractAsync(Guid id) =>
+        await ContractActionAsync(id, $"/api/v1/sales/contracts/{id}/complete", new { }, "Contract completed.");
+
+    private async Task SuspendContractAsync(Guid id)
+    {
+        if (string.IsNullOrWhiteSpace(_contractReason))
+        {
+            _formError = "Enter a reason before suspending the contract.";
+            return;
+        }
+
+        await ContractActionAsync(id, $"/api/v1/sales/contracts/{id}/suspend",
+            new { reason = _contractReason.Trim() }, "Contract suspended.");
+    }
+
+    private async Task CancelContractAsync(Guid id)
+    {
+        if (string.IsNullOrWhiteSpace(_contractReason))
+        {
+            _formError = "Enter a reason before cancelling the contract.";
+            return;
+        }
+
+        await ContractActionAsync(id, $"/api/v1/sales/contracts/{id}/cancel",
+            new { reason = _contractReason.Trim() }, "Contract cancelled.");
+    }
+
+    private async Task ContractActionAsync(Guid id, string url, object body, string message)
+    {
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var updated = await Api.PostAsync<ContractDto>(url, body);
+            if (_contractDetail?.Id == id) _contractDetail = updated;
+            Notify(message);
+            await Task.WhenAll(LoadContracts(_contracts?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RecordDepositAsync()
+    {
+        if (_contractDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            await Api.PostAsync<DepositResultDto>(
+                $"/api/v1/sales/contracts/{_contractDetail.Id}/deposit",
+                new { amount = _contractDetail.DepositAmount });
+
+            Notify("Deposit recorded.");
+            await RefreshContractAsync(_contractDetail.Id);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RecordPaymentAsync(InstalmentDto instalment)
+    {
+        if (_contractDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            await Api.PostAsync<PaymentPlanDto>(
+                $"/api/v1/sales/contracts/{_contractDetail.Id}/payments",
+                new
+                {
+                    instalmentId = instalment.Id,
+                    amount = instalment.Balance,
+                    reference = (string?)null,
+                    method = "Bank"
+                });
+
+            Notify($"Payment of {instalment.Balance:N2} recorded.");
+            await RefreshContractAsync(_contractDetail.Id);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RefreshContractAsync(Guid id)
+    {
+        _contractDetail = await Api.GetAsync<ContractDto>($"/api/v1/sales/contracts/{id}");
+        await Task.WhenAll(LoadContracts(_contracts?.Page ?? 1), LoadDashboardAsync());
+    }
+
+    // ----- payment plans --------------------------------------------------
+
+    private void OpenPlanForm()
+    {
+        if (_contractDetail is null) return;
+        _planForm = new PlanForm
+        {
+            DepositAmount = _contractDetail.DepositAmount,
+            InstalmentCount = 12,
+            Frequency = "Monthly",
+            StartDate = DateTime.Today.AddMonths(1)
+        };
+        _planPreview = null;
+        _formError = null;
+        _showPlanForm = true;
+    }
+
+    private void ClosePlanForm()
+    {
+        _showPlanForm = false;
+        _planPreview = null;
+        _formError = null;
+    }
+
+    private object PlanBody() => new
+    {
+        depositAmount = _planForm.DepositAmount,
+        instalmentCount = _planForm.InstalmentCount,
+        frequency = _planForm.Frequency,
+        startDate = (_planForm.StartDate ?? DateTime.Today).ToString("yyyy-MM-dd"),
+        escalationPercent = _planForm.EscalationPercent,
+        gracePeriodDays = _planForm.GracePeriodDays
+    };
+
+    private async Task PreviewPlanAsync()
+    {
+        if (_contractDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _planPreview = await Api.PostAsync<PaymentPlanPreviewDto>(
+                $"/api/v1/sales/contracts/{_contractDetail.Id}/payment-plan/preview", PlanBody());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task SavePlanAsync()
+    {
+        if (_contractDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            await Api.PostAsync<PaymentPlanDto>(
+                $"/api/v1/sales/contracts/{_contractDetail.Id}/payment-plan", PlanBody());
+
+            _showPlanForm = false;
+            _planPreview = null;
+            Notify("Payment plan created.");
+            await RefreshContractAsync(_contractDetail.Id);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- targets --------------------------------------------------------
+
+    private void OpenTargetForm()
+    {
+        _editingTargetId = null;
+        _targetForm = new TargetForm
+        {
+            Period = $"{DateTime.Today.Year}-Q{((DateTime.Today.Month - 1) / 3) + 1}",
+            PeriodStart = new DateTime(DateTime.Today.Year, ((DateTime.Today.Month - 1) / 3) * 3 + 1, 1),
+            PeriodEnd = new DateTime(DateTime.Today.Year, ((DateTime.Today.Month - 1) / 3) * 3 + 1, 1).AddMonths(3).AddDays(-1)
+        };
+        _formError = null;
+        _showTargetForm = true;
+    }
+
+    private void OpenTargetForm(SalesTargetDto target)
+    {
+        _editingTargetId = target.Id;
+        _targetForm = new TargetForm
+        {
+            Period = target.Period,
+            PeriodStart = target.PeriodStart.ToDateTime(TimeOnly.MinValue),
+            PeriodEnd = target.PeriodEnd.ToDateTime(TimeOnly.MinValue),
+            Scope = target.Scope,
+            ScopeName = target.ScopeName,
+            ScopeReferenceId = target.ScopeReferenceId?.ToString(),
+            TargetAmount = target.TargetAmount,
+            TargetUnits = target.TargetUnits,
+            Currency = target.Currency,
+            Notes = target.Notes
+        };
+        _formError = null;
+        _showTargetForm = true;
+    }
+
+    private void CloseTargetForm()
+    {
+        _showTargetForm = false;
+        _formError = null;
+    }
+
+    private void OnTargetScopeChanged()
+    {
+        _targetForm.ScopeReferenceId = null;
+        if (_targetForm.Scope is "Team" or "Branch") _targetForm.ScopeName = string.Empty;
+    }
+
+    private void OnTargetDevelopmentChanged()
+    {
+        if (!Guid.TryParse(_targetForm.ScopeReferenceId, out var id)) return;
+        var development = _developments.FirstOrDefault(d => d.Id == id);
+        if (development is not null) _targetForm.ScopeName = development.Name;
+    }
+
+    private void OnTargetRepChanged()
+    {
+        if (!Guid.TryParse(_targetForm.ScopeReferenceId, out var id)) return;
+        var user = _users.FirstOrDefault(u => u.Id == id);
+        if (user is not null) _targetForm.ScopeName = user.DisplayName;
+    }
+
+    private async Task SaveTargetAsync()
+    {
+        _formError = ValidateTargetForm();
+        if (_formError is not null) return;
+
+        _saving = true;
+        try
+        {
+            var body = new
+            {
+                period = _targetForm.Period.Trim(),
+                periodStart = _targetForm.PeriodStart!.Value.ToString("yyyy-MM-dd"),
+                periodEnd = _targetForm.PeriodEnd!.Value.ToString("yyyy-MM-dd"),
+                scope = _targetForm.Scope,
+                scopeName = _targetForm.ScopeName.Trim(),
+                scopeReferenceId = _targetForm.Scope == "Development" ? ParseGuid(_targetForm.ScopeReferenceId) : null,
+                targetAmount = _targetForm.TargetAmount,
+                targetUnits = _targetForm.TargetUnits,
+                currency = NormalizeCurrency(_targetForm.Currency),
+                notes = Clean(_targetForm.Notes)
+            };
+
+            if (_editingTargetId is null)
+            {
+                await Api.PostAsync<SalesTargetDto>("/api/v1/sales/targets", body);
+                Notify("Sales target created.");
+            }
+            else
+            {
+                await Api.PutAsync<SalesTargetDto>($"/api/v1/sales/targets/{_editingTargetId}", new
+                {
+                    id = _editingTargetId,
+                    period = _targetForm.Period.Trim(),
+                    periodStart = _targetForm.PeriodStart!.Value.ToString("yyyy-MM-dd"),
+                    periodEnd = _targetForm.PeriodEnd!.Value.ToString("yyyy-MM-dd"),
+                    scope = _targetForm.Scope,
+                    scopeName = _targetForm.ScopeName.Trim(),
+                    scopeReferenceId = _targetForm.Scope == "Development" ? ParseGuid(_targetForm.ScopeReferenceId) : null,
+                    targetAmount = _targetForm.TargetAmount,
+                    targetUnits = _targetForm.TargetUnits,
+                    currency = NormalizeCurrency(_targetForm.Currency),
+                    notes = Clean(_targetForm.Notes)
+                });
+                Notify("Sales target updated.");
+            }
+
+            _showTargetForm = false;
+            await Task.WhenAll(LoadTargets(_targets?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private string? ValidateTargetForm()
+    {
+        if (string.IsNullOrWhiteSpace(_targetForm.Period)) return "Enter a period label.";
+        if (_targetForm.PeriodStart is null || _targetForm.PeriodEnd is null) return "Select the period start and end.";
+        if (_targetForm.PeriodEnd < _targetForm.PeriodStart) return "The period end cannot be before the start.";
+        if (string.IsNullOrWhiteSpace(_targetForm.ScopeName)) return "Enter the scope name.";
+        if (_targetForm.TargetAmount <= 0) return "Target amount must be greater than zero.";
+        if (_targetForm.Scope is "Rep" or "Development" && ParseGuid(_targetForm.ScopeReferenceId) is null)
+            return _targetForm.Scope == "Rep" ? "Select the sales rep for this target." : "Select the development this target applies to.";
+        return null;
+    }
+
+    private async Task DeleteTargetAsync(SalesTargetDto target)
+    {
+        _saving = true;
+        _error = null;
+        try
+        {
+            await Api.DeleteAsync($"/api/v1/sales/targets/{target.Id}");
+            Notify($"Target {target.Period} deleted.");
+            await Task.WhenAll(LoadTargets(_targets?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- discounts ------------------------------------------------------
+
+    private async Task OpenDiscountFormAsync()
+    {
+        _discountForm = new DiscountForm();
+        _formError = null;
+        _showDiscountForm = true;
+
+        if (_quotePicker.Count == 0 || _contractPicker.Count == 0)
+        {
+            try
+            {
+                _quotePicker = (await Api.GetAsync<PagedResult<QuoteListItemDto>>(
+                    "/api/v1/sales/quotes?page=1&pageSize=100")).Items.ToList();
+                _contractPicker = (await Api.GetAsync<PagedResult<ContractListItemDto>>(
+                    "/api/v1/sales/contracts?page=1&pageSize=100")).Items.ToList();
+            }
+            catch (ApiException)
+            {
+                // Pickers are optional; the user can still raise a general request.
+            }
+        }
+    }
+
+    private void CloseDiscountForm()
+    {
+        _showDiscountForm = false;
+        _formError = null;
+    }
+
+    private void OnDiscountQuoteChanged()
+    {
+        if (!string.IsNullOrWhiteSpace(_discountForm.QuoteId)) _discountForm.ContractId = string.Empty;
+    }
+
+    private void OnDiscountContractChanged()
+    {
+        if (!string.IsNullOrWhiteSpace(_discountForm.ContractId)) _discountForm.QuoteId = string.Empty;
+    }
+
+    private async Task SaveDiscountAsync()
+    {
+        _formError = ValidateDiscountForm();
+        if (_formError is not null) return;
+
+        _saving = true;
+        try
+        {
+            await Api.PostAsync<DiscountRequestDto>("/api/v1/sales/discounts", new
+            {
+                quoteId = ParseGuid(_discountForm.QuoteId),
+                contractId = ParseGuid(_discountForm.ContractId),
+                type = _discountForm.Type,
+                value = _discountForm.Value,
+                reason = _discountForm.Reason.Trim()
+            });
+
+            _showDiscountForm = false;
+            Notify("Discount request submitted.");
+            await LoadDiscounts(1);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private string? ValidateDiscountForm()
+    {
+        if (ParseGuid(_discountForm.QuoteId) is null && ParseGuid(_discountForm.ContractId) is null)
+            return "Choose a quote or a contract for the discount.";
+        if (_discountForm.Value <= 0) return "Enter a discount value greater than zero.";
+        if (_discountForm.Type == "Percent" && _discountForm.Value > 100)
+            return "A percentage discount cannot exceed 100%.";
+        if (string.IsNullOrWhiteSpace(_discountForm.Reason)) return "Explain why this discount is needed.";
+        return null;
+    }
+
+    private async Task DecideDiscountAsync(Guid id, bool approve)
+    {
+        _saving = true;
+        _error = null;
+        try
+        {
+            var url = $"/api/v1/sales/discounts/{id}/{(approve ? "approve" : "reject")}";
+            await Api.PostAsync<DiscountRequestDto>(url, new { notes = (string?)null });
+            Notify(approve ? "Discount approved." : "Discount rejected.");
+            await LoadDiscounts(_discounts?.Page ?? 1);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- helpers --------------------------------------------------------
+
+    private string QuoteNumber(Guid? id) =>
+        id is null
+            ? "—"
+            : _quotePicker.FirstOrDefault(q => q.Id == id)?.Number
+              ?? _quotes?.Items.FirstOrDefault(q => q.Id == id)?.Number
+              ?? "—";
+
+    private string ContractNumber(Guid? id) =>
+        id is null
+            ? "—"
+            : _contractPicker.FirstOrDefault(c => c.Id == id)?.Number
+              ?? _contracts?.Items.FirstOrDefault(c => c.Id == id)?.Number
+              ?? "—";
+
+    private static decimal LineTotal(decimal quantity, decimal unitPrice, decimal discountPercent, decimal taxAmount) =>
+        Math.Round(quantity * unitPrice * (1 - discountPercent / 100m), 2) + taxAmount;
+
+    private static decimal ContractLineTotal(decimal quantity, decimal unitPrice, decimal discount, decimal taxAmount) =>
+        Math.Round(quantity * unitPrice, 2) - discount + taxAmount;
+
+    private static Guid? ParseGuid(string? value) =>
+        Guid.TryParse(value, out var id) ? id : null;
+
+    private static string NormalizeCurrency(string? currency) =>
+        string.IsNullOrWhiteSpace(currency) ? "USD" : currency.Trim().ToUpperInvariant();
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string Money(decimal value, string? currency = null) =>
+        string.IsNullOrWhiteSpace(currency) ? value.ToString("N2") : $"{value:N2} {currency}";
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class QuoteForm
+    {
+        public string? CustomerId { get; set; }
+        public string DevelopmentId { get; set; } = string.Empty;
+        public string? PlotId { get; set; }
+        public string Currency { get; set; } = "USD";
+        public int ValidDays { get; set; } = 14;
+        public string? Terms { get; set; }
+        public string? Notes { get; set; }
+        public List<QuoteLineForm> Lines { get; set; } = [new()];
+    }
+
+    private sealed class QuoteLineForm
+    {
+        public string Description { get; set; } = "Plot price";
+        public string ItemType { get; set; } = "Plot";
+        public decimal Quantity { get; set; } = 1;
+        public decimal UnitPrice { get; set; }
+        public decimal DiscountPercent { get; set; }
+        public decimal TaxAmount { get; set; }
+    }
+
+    private sealed class ContractForm
+    {
+        public string? CustomerId { get; set; }
+        public string DevelopmentId { get; set; } = string.Empty;
+        public string? PlotId { get; set; }
+        public string Type { get; set; } = "PlotSale";
+        public string Currency { get; set; } = "USD";
+        public decimal ContractValue { get; set; }
+        public decimal DiscountTotal { get; set; }
+        public decimal TaxTotal { get; set; }
+        public decimal DepositAmount { get; set; }
+        public string? Terms { get; set; }
+        public string? SpecialConditions { get; set; }
+        public List<ContractLineForm> Lines { get; set; } = [new()];
+    }
+
+    private sealed class ContractLineForm
+    {
+        public string Description { get; set; } = "Plot price";
+        public string ItemType { get; set; } = "Plot";
+        public decimal Quantity { get; set; } = 1;
+        public decimal UnitPrice { get; set; }
+        public decimal Discount { get; set; }
+        public decimal TaxAmount { get; set; }
+    }
+
+    private sealed class PlanForm
+    {
+        public decimal DepositAmount { get; set; }
+        public int InstalmentCount { get; set; } = 12;
+        public string Frequency { get; set; } = "Monthly";
+        public DateTime? StartDate { get; set; } = DateTime.Today.AddMonths(1);
+        public decimal? EscalationPercent { get; set; }
+        public int GracePeriodDays { get; set; }
+    }
+
+    private sealed class TargetForm
+    {
+        public string Period { get; set; } = string.Empty;
+        public DateTime? PeriodStart { get; set; }
+        public DateTime? PeriodEnd { get; set; }
+        public string Scope { get; set; } = "Team";
+        public string ScopeName { get; set; } = string.Empty;
+        public string? ScopeReferenceId { get; set; }
+        public decimal TargetAmount { get; set; }
+        public int TargetUnits { get; set; }
+        public string Currency { get; set; } = "USD";
+        public string? Notes { get; set; }
+    }
+
+    private sealed class DiscountForm
+    {
+        public string? QuoteId { get; set; }
+        public string? ContractId { get; set; }
+        public string Type { get; set; } = "Percent";
+        public decimal Value { get; set; }
+        public string Reason { get; set; } = string.Empty;
+    }
+}

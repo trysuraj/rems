@@ -1,0 +1,1432 @@
+@page "/customers"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Customers</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Customers" Subtitle="Post-sale relationships, KYC evidence and a single customer 360.">
+        <Actions>
+            @if (State.Can("customers.customers.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenCreate"><AppIcon Name="user-plus" Size="16" /> New customer</button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Customers is not enabled for you</h1>
+            <p>Your account has not been assigned the Customers module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="grid grid-4">
+            <StatCard Label="Customers" Value="@((_summary?.Total ?? 0).ToString("N0"))" Icon="people" Hint="@($"{_summary?.AtRisk ?? 0} at risk")" />
+            <StatCard Label="Active" Value="@((_summary?.Active ?? 0).ToString("N0"))" Icon="check" Hint="Trading relationships" Tone="info" />
+            <StatCard Label="Onboarding" Value="@((_summary?.Onboarding ?? 0).ToString("N0"))" Icon="clock" Hint="Awaiting KYC or activation" Tone="accent" />
+            <StatCard Label="KYC verified" Value="@((_summary?.KycVerified ?? 0).ToString("N0"))" Icon="shield-check" Hint="Identity evidence approved" />
+        </div>
+
+        <section class="card">
+            <div class="table-toolbar">
+                <input class="search" type="search" placeholder="Search number, name, email, phone or city…"
+                       @bind="_search" @bind:event="oninput" @onkeyup="OnSearchKey" />
+                <select @bind="_status" @bind:after="ApplyFiltersAsync">
+                    <option value="">Any status</option>
+                    @foreach (var status in CustomerStatuses)
+                    {
+                        <option value="@status">@status</option>
+                    }
+                </select>
+                <select @bind="_kycStatus" @bind:after="ApplyFiltersAsync">
+                    <option value="">Any KYC</option>
+                    @foreach (var status in KycStatuses)
+                    {
+                        <option value="@status">@status</option>
+                    }
+                </select>
+                <button class="btn btn-ghost btn-sm" @onclick="ApplyFiltersAsync">Apply</button>
+                <span class="muted small" style="margin-left:auto;">@(_customers?.TotalCount ?? 0) customers</span>
+            </div>
+
+            @if (_loading)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading customers…</div>
+            }
+            else if (_customers is null || _customers.Items.Count == 0)
+            {
+                <div class="table-empty">No customers match the current filters.</div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Customer</th>
+                                <th>Type</th>
+                                <th>Contact</th>
+                                <th>Location</th>
+                                <th>KYC</th>
+                                <th>Status</th>
+                                <th>Risk</th>
+                                <th>Health</th>
+                                <th class="actions-cell">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var customer in _customers.Items)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="primary-cell">@customer.DisplayName</div>
+                                        <div class="muted small">@customer.Number · @customer.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")</div>
+                                    </td>
+                                    <td><span class="pill">@customer.Type</span></td>
+                                    <td>
+                                        <div class="small">@(customer.Email ?? "—")</div>
+                                        <div class="muted small">@(customer.Phone ?? "—")</div>
+                                    </td>
+                                    <td class="small">
+                                        @if (!string.IsNullOrWhiteSpace(customer.City) || !string.IsNullOrWhiteSpace(customer.Country))
+                                        {
+                                            <span>@customer.City@(string.IsNullOrWhiteSpace(customer.City) || string.IsNullOrWhiteSpace(customer.Country) ? "" : ", ")@customer.Country</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="muted">Not set</span>
+                                        }
+                                    </td>
+                                    <td><StatusBadge Status="@customer.KycStatus" /></td>
+                                    <td><StatusBadge Status="@customer.Status" /></td>
+                                    <td><StatusBadge Status="@customer.RiskRating" /></td>
+                                    <td>
+                                        <div class="bar-track" style="width: 54px; display:inline-block; vertical-align: middle;">
+                                            <div class="bar-fill" style="width: @customer.HealthScore%"></div>
+                                        </div>
+                                        <span class="small" style="margin-left:.35rem;">@customer.HealthScore</span>
+                                    </td>
+                                    <td class="actions-cell">
+                                        <button class="btn btn-ghost btn-sm" @onclick="() => OpenDetailAsync(customer.Id)">360</button>
+                                        @if (State.Can("customers.kyc.create"))
+                                        {
+                                            <button class="btn btn-subtle btn-sm" @onclick="() => OpenKycAsync(customer.Id)">KYC</button>
+                                        }
+                                        @if (State.Can("customers.interactions.create"))
+                                        {
+                                            <button class="btn btn-subtle btn-sm" @onclick="() => OpenInteractionAsync(customer.Id)">Log</button>
+                                        }
+                                        @if (State.Can("customers.customers.update"))
+                                        {
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenStatus(customer)">Status</button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <Pager Page="_customers.Page" TotalPages="_customers.TotalPages" TotalCount="_customers.TotalCount"
+                       OnChange="LoadCustomers" />
+            }
+        </section>
+    }
+</div>
+
+@if (_showForm)
+{
+    <div class="modal-backdrop" @onclick="CloseForm">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@(_editingId is null ? "New customer" : "Edit customer")</h2>
+                    <p>@(_editingId is null ? "Create the master record; KYC evidence can follow." : "Update the customer master record.")</p>
+                </div>
+                <button class="icon-button" @onclick="CloseForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom: 1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Customer type</span>
+                        <select @bind="_form.Type">
+                            @foreach (var type in CustomerTypes)
+                            {
+                                <option value="@type">@type</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Source</span>
+                        <select @bind="_form.Source">
+                            @foreach (var source in CustomerSources)
+                            {
+                                <option value="@source">@source</option>
+                            }
+                        </select>
+                    </label>
+
+                    @if (_form.Type == "Company")
+                    {
+                        <label class="field">
+                            <span>Company name</span>
+                            <input @bind="_form.CompanyName" maxlength="200" placeholder="Kilimanjaro Logistics Ltd" />
+                        </label>
+                        <label class="field">
+                            <span>Registration number</span>
+                            <input @bind="_form.RegistrationNumber" maxlength="80" placeholder="TZ-2019-88421" />
+                        </label>
+                    }
+                    else
+                    {
+                        <label class="field">
+                            <span>First name</span>
+                            <input @bind="_form.FirstName" maxlength="80" />
+                        </label>
+                        <label class="field">
+                            <span>Last name</span>
+                            <input @bind="_form.LastName" maxlength="80" />
+                        </label>
+                    }
+
+                    <label class="field">
+                        <span>Email</span>
+                        <input type="email" @bind="_form.Email" maxlength="200" />
+                    </label>
+                    <label class="field">
+                        <span>Phone</span>
+                        <input @bind="_form.Phone" maxlength="40" />
+                    </label>
+
+                    @if (_editingId is not null)
+                    {
+                        <label class="field">
+                            <span>WhatsApp</span>
+                            <input @bind="_form.WhatsApp" maxlength="40" />
+                        </label>
+                        <label class="field">
+                            <span>Alternate phone</span>
+                            <input @bind="_form.AlternatePhone" maxlength="40" />
+                        </label>
+                        <label class="field">
+                            <span>Date of birth</span>
+                            <input type="date" @bind="_form.DateOfBirth" />
+                        </label>
+                        <label class="field">
+                            <span>Gender</span>
+                            <input @bind="_form.Gender" maxlength="40" />
+                        </label>
+                        <label class="field">
+                            <span>Nationality</span>
+                            <input @bind="_form.Nationality" maxlength="80" />
+                        </label>
+                        <label class="field">
+                            <span>Occupation</span>
+                            <input @bind="_form.Occupation" maxlength="120" />
+                        </label>
+                        <label class="field">
+                            <span>Employer</span>
+                            <input @bind="_form.Employer" maxlength="160" />
+                        </label>
+                    }
+
+                    <label class="field span-2">
+                        <span>Address line 1</span>
+                        <input @bind="_form.AddressLine1" maxlength="200" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Address line 2</span>
+                        <input @bind="_form.AddressLine2" maxlength="200" />
+                    </label>
+                    <label class="field">
+                        <span>City</span>
+                        <input @bind="_form.City" maxlength="80" />
+                    </label>
+                    <label class="field">
+                        <span>State / region</span>
+                        <input @bind="_form.State" maxlength="80" />
+                    </label>
+                    <label class="field">
+                        <span>Country</span>
+                        <input @bind="_form.Country" maxlength="80" />
+                    </label>
+                    <label class="field">
+                        <span>Postal code</span>
+                        <input @bind="_form.PostalCode" maxlength="20" />
+                    </label>
+
+                    <label class="field">
+                        <span>Identification type</span>
+                        <input @bind="_form.IdentificationType" maxlength="40" placeholder="Passport, NationalId…" />
+                    </label>
+                    <label class="field">
+                        <span>Identification number</span>
+                        <input @bind="_form.IdentificationNumber" maxlength="120" autocomplete="off" />
+                    </label>
+                    @if (_editingId is not null)
+                    {
+                        <label class="field">
+                            <span>Identification expiry</span>
+                            <input type="date" @bind="_form.IdentificationExpiry" />
+                        </label>
+                        <label class="field">
+                            <span>Tax ID</span>
+                            <input @bind="_form.TaxId" maxlength="60" />
+                        </label>
+                        <label class="field">
+                            <span>BVN</span>
+                            <input @bind="_form.Bvn" maxlength="40" autocomplete="off" />
+                        </label>
+                        <label class="field">
+                            <span>Risk rating</span>
+                            <select @bind="_form.RiskRating">
+                                @foreach (var risk in RiskRatings)
+                                {
+                                    <option value="@risk">@risk</option>
+                                }
+                            </select>
+                        </label>
+                    }
+
+                    <label class="field">
+                        <span>Credit limit</span>
+                        <input type="number" step="0.01" min="0" @bind="_form.CreditLimit" />
+                    </label>
+                    <label class="field">
+                        <span>Currency</span>
+                        <input @bind="_form.Currency" maxlength="3" />
+                    </label>
+                    @if (_editingId is not null)
+                    {
+                        <label class="field">
+                            <span>Preferred channel</span>
+                            <select @bind="_form.PreferredChannel">
+                                <option value="">Not set</option>
+                                @foreach (var channel in InteractionChannels)
+                                {
+                                    <option value="@channel">@channel</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_form.Notes" maxlength="4000"></textarea>
+                    </label>
+                    <label class="field span-2">
+                        <span class="row" style="gap:.5rem;">
+                            <input type="checkbox" @bind="_form.ConsentMarketing" style="width:auto;" />
+                            Customer consents to marketing communications
+                        </span>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveFormAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : _editingId is null ? "Create customer" : "Save changes")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_detail is not null)
+{
+    var customer = _detail.Customer;
+    <div class="modal-backdrop" @onclick="CloseDetail">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@customer.DisplayName</h2>
+                    <p>@customer.Number · @customer.Type · @customer.Currency account</p>
+                </div>
+                <button class="icon-button" @onclick="CloseDetail">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="row-wrap" style="justify-content:space-between; margin-bottom:1rem;">
+                    <div class="row-wrap">
+                        <StatusBadge Status="@customer.Status" />
+                        <StatusBadge Status="@customer.KycStatus" />
+                        <StatusBadge Status="@customer.RiskRating" />
+                        @if (!customer.SensitiveVisible)
+                        {
+                            <span class="pill">Sensitive data masked</span>
+                        }
+                    </div>
+                    <div class="row">
+                        @if (State.Can("customers.customers.update"))
+                        {
+                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenEdit(customer)">Edit</button>
+                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenStatus(customer)">Change status</button>
+                        }
+                        @if (State.Can("customers.kyc.create"))
+                        {
+                            <button class="btn btn-subtle btn-sm" @onclick="() => OpenKycAsync(customer.Id)">Add KYC</button>
+                        }
+                        @if (State.Can("customers.interactions.create"))
+                        {
+                            <button class="btn btn-primary btn-sm" @onclick="() => OpenInteractionAsync(customer.Id)">Log interaction</button>
+                        }
+                    </div>
+                </div>
+
+                <div class="grid grid-4" style="margin-bottom:1rem;">
+                    <div class="subtle-box"><div class="muted small">Interactions</div><strong>@_detail.Stats.Interactions</strong></div>
+                    <div class="subtle-box"><div class="muted small">Open follow-ups</div><strong>@_detail.Stats.OpenFollowUps</strong></div>
+                    <div class="subtle-box"><div class="muted small">Active reservations</div><strong>@_detail.Stats.ActiveReservations</strong></div>
+                    <div class="subtle-box"><div class="muted small">Linked leads</div><strong>@_detail.Stats.LinkedLeads</strong></div>
+                </div>
+
+                <div class="tabs" style="margin-bottom:1rem;">
+                    <button class="tab @(_detailTab == "overview" ? "active" : "")" @onclick='() => _detailTab = "overview"'>Overview</button>
+                    <button class="tab @(_detailTab == "kyc" ? "active" : "")" @onclick='() => _detailTab = "kyc"'>KYC (@_detail.KycDocuments.Count)</button>
+                    <button class="tab @(_detailTab == "interactions" ? "active" : "")" @onclick='() => _detailTab = "interactions"'>Interactions (@_detail.Stats.Interactions)</button>
+                    <button class="tab @(_detailTab == "linked" ? "active" : "")" @onclick='() => _detailTab = "linked"'>Linked activity</button>
+                </div>
+
+                @if (_detailTab == "overview")
+                {
+                    <div class="grid grid-2">
+                        <section class="stack">
+                            <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);">Contact</h3>
+                            <div class="detail-grid">
+                                <DetailItem Label="Email" Value="@customer.Email" />
+                                <DetailItem Label="Phone" Value="@customer.Phone" />
+                                <DetailItem Label="WhatsApp" Value="@customer.WhatsApp" />
+                                <DetailItem Label="Alternate phone" Value="@customer.AlternatePhone" />
+                                <DetailItem Label="Preferred channel" Value="@customer.PreferredChannel" />
+                                <DetailItem Label="Marketing consent" Value="@(customer.ConsentMarketing ? "Yes" : "No")" />
+                            </div>
+
+                            <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin-top:.5rem;">Address</h3>
+                            <div class="detail-grid">
+                                <DetailItem Label="Line 1" Value="@customer.AddressLine1" />
+                                <DetailItem Label="Line 2" Value="@customer.AddressLine2" />
+                                <DetailItem Label="City" Value="@customer.City" />
+                                <DetailItem Label="State / region" Value="@customer.State" />
+                                <DetailItem Label="Country" Value="@customer.Country" />
+                                <DetailItem Label="Postal code" Value="@customer.PostalCode" />
+                            </div>
+                        </section>
+
+                        <section class="stack">
+                            <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);">Compliance &amp; risk</h3>
+                            <div class="detail-grid">
+                                <DetailItem Label="Identification type" Value="@customer.IdentificationType" />
+                                <DetailItem Label="Identification number" Value="@customer.IdentificationNumber" />
+                                <DetailItem Label="Identification expiry" Value="@(customer.IdentificationExpiry?.ToString("dd MMM yyyy"))" />
+                                <DetailItem Label="Tax ID" Value="@customer.TaxId" />
+                                <DetailItem Label="BVN" Value="@customer.Bvn" />
+                                <DetailItem Label="Risk rating" Value="@customer.RiskRating" />
+                                <DetailItem Label="Churn risk" Value="@customer.ChurnRisk" />
+                                <DetailItem Label="Health score" Value='@($"{customer.HealthScore}/100")' />
+                            </div>
+
+                            <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin-top:.5rem;">Account</h3>
+                            <div class="detail-grid">
+                                <DetailItem Label="Customer since" Value="@(customer.CreatedAt.ToLocalTime().ToString("dd MMM yyyy"))" />
+                                <DetailItem Label="Source" Value="@customer.Source" />
+                                <DetailItem Label="Credit limit" Value='@($"{customer.CreditLimit:N2} {customer.Currency}")' />
+                                <DetailItem Label="Status reason" Value="@customer.StatusReason" />
+                                <DetailItem Label="Preferred language" Value="@customer.PreferredLanguage" />
+                                <DetailItem Label="Time zone" Value="@customer.TimeZone" />
+                            </div>
+
+                            @if (!string.IsNullOrWhiteSpace(customer.Notes))
+                            {
+                                <div class="subtle-box">
+                                    <div class="muted small" style="margin-bottom:.25rem;">Notes</div>
+                                    <div class="small">@customer.Notes</div>
+                                </div>
+                            }
+                        </section>
+                    </div>
+                }
+                else if (_detailTab == "kyc")
+                {
+                    @if (_detail.KycDocuments.Count == 0)
+                    {
+                        <p class="muted small">No KYC evidence captured yet.</p>
+                    }
+                    else
+                    {
+                        <div class="stack">
+                            @foreach (var document in _detail.KycDocuments)
+                            {
+                                <div class="subtle-box">
+                                    <div class="row-wrap" style="justify-content:space-between;">
+                                        <div>
+                                            <strong class="small">@document.DocumentType</strong>
+                                            <span class="muted small" style="margin-left:.5rem;">@(document.Reference ?? document.FileName ?? "No reference")</span>
+                                        </div>
+                                        <StatusBadge Status="@document.Status" />
+                                    </div>
+                                    <div class="row-wrap muted small" style="margin-top:.35rem; gap:1rem;">
+                                        <span>Issued: @(document.IssuedAt?.ToString("dd MMM yyyy") ?? "—")</span>
+                                        <span>Expires: @(document.ExpiresAt?.ToString("dd MMM yyyy") ?? "—")</span>
+                                        <span>Added: @document.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")</span>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(document.RejectionReason))
+                                    {
+                                        <div class="small" style="color:var(--danger); margin-top:.35rem;">Rejected: @document.RejectionReason</div>
+                                    }
+                                    @if (State.Can("customers.kyc.verify") && document.Status == "Pending")
+                                    {
+                                        <div class="row" style="margin-top:.55rem;">
+                                            <button class="btn btn-primary btn-sm" @onclick="() => VerifyDocumentAsync(document)">Verify</button>
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenReject(document)">Reject</button>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                }
+                else if (_detailTab == "interactions")
+                {
+                    @if (_detail.RecentInteractions.Count == 0)
+                    {
+                        <p class="muted small">No interactions logged yet.</p>
+                    }
+                    else
+                    {
+                        <div class="timeline">
+                            @foreach (var interaction in _detail.RecentInteractions)
+                            {
+                                <div class="timeline-item">
+                                    <div class="row-wrap" style="justify-content:space-between;">
+                                        <div>
+                                            <span class="badge badge-brand">@interaction.Channel</span>
+                                            <strong style="margin-left:.5rem;">@interaction.Subject</strong>
+                                        </div>
+                                        <span class="muted small">@interaction.OccurredAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</span>
+                                    </div>
+                                    <div class="muted small" style="margin-top:.2rem;">
+                                        @interaction.Direction
+                                        @if (interaction.DurationMinutes.HasValue)
+                                        {
+                                            <span> · @interaction.DurationMinutes min</span>
+                                        }
+                                        @if (interaction.FollowUpAt.HasValue)
+                                        {
+                                            <span> · follow-up @interaction.FollowUpAt.Value.ToLocalTime().ToString("dd MMM yyyy")</span>
+                                        }
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(interaction.Notes))
+                                    {
+                                        <div class="small" style="margin-top:.25rem;">@interaction.Notes</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(interaction.Outcome))
+                                    {
+                                        <div class="small" style="margin-top:.2rem;"><strong>Outcome:</strong> @interaction.Outcome</div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="grid grid-2">
+                        <section>
+                            <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin-bottom:.5rem;">Linked leads</h3>
+                            @if (_detail.Leads.Count == 0)
+                            {
+                                <p class="muted small">No CRM leads linked to this customer.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table">
+                                    <thead><tr><th>Lead</th><th>Status</th><th>Converted</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var lead in _detail.Leads)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div>@lead.Name</div>
+                                                    <div class="muted">@(lead.Email ?? lead.Phone ?? "—")</div>
+                                                </td>
+                                                <td><StatusBadge Status="@lead.Status" /></td>
+                                                <td>@(lead.ConvertedAt?.ToLocalTime().ToString("dd MMM yyyy") ?? "—")</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </section>
+
+                        <section>
+                            <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin-bottom:.5rem;">Reservations</h3>
+                            @if (_detail.Reservations.Count == 0)
+                            {
+                                <p class="muted small">No property reservations linked to this customer.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table">
+                                    <thead><tr><th>Reference</th><th>Plot</th><th>Status</th><th>Expires</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var reservation in _detail.Reservations)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div>@reservation.Reference</div>
+                                                    <div class="muted">@reservation.DepositAmount.ToString("N0") @reservation.Currency</div>
+                                                </td>
+                                                <td>
+                                                    <div>@reservation.PlotNumber</div>
+                                                    <div class="muted">@reservation.DevelopmentName</div>
+                                                </td>
+                                                <td><StatusBadge Status="@reservation.Status" /></td>
+                                                <td>@reservation.ExpiresAt.ToLocalTime().ToString("dd MMM yyyy")</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </section>
+                    </div>
+                }
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseDetail">Close</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_kycCustomer is not null)
+{
+    <div class="modal-backdrop" @onclick="() => _kycCustomer = null">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Add KYC evidence</h2>
+                    <p>@_kycCustomer.DisplayName</p>
+                </div>
+                <button class="icon-button" @onclick="() => _kycCustomer = null">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Document type</span>
+                        <select @bind="_kycForm.DocumentType">
+                            @foreach (var type in KycDocumentTypes)
+                            {
+                                <option value="@type">@type</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Reference</span>
+                        <input @bind="_kycForm.Reference" maxlength="120" placeholder="NIDA-19870412-00123" />
+                    </label>
+                    <label class="field">
+                        <span>File name</span>
+                        <input @bind="_kycForm.FileName" maxlength="260" placeholder="national-id.pdf" />
+                    </label>
+                    <label class="field">
+                        <span>Issued</span>
+                        <input type="date" @bind="_kycForm.IssuedAt" />
+                    </label>
+                    <label class="field">
+                        <span>Expires</span>
+                        <input type="date" @bind="_kycForm.ExpiresAt" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_kycForm.Notes" maxlength="1000"></textarea>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="() => _kycCustomer = null">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveKycAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Add document")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_interactionCustomer is not null)
+{
+    <div class="modal-backdrop" @onclick="() => _interactionCustomer = null">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Log interaction</h2>
+                    <p>@_interactionCustomer.DisplayName</p>
+                </div>
+                <button class="icon-button" @onclick="() => _interactionCustomer = null">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Channel</span>
+                        <select @bind="_interactionForm.Channel">
+                            @foreach (var channel in InteractionChannels)
+                            {
+                                <option value="@channel">@channel</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Direction</span>
+                        <select @bind="_interactionForm.Direction">
+                            @foreach (var direction in InteractionDirections)
+                            {
+                                <option value="@direction">@direction</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field span-2">
+                        <span>Subject</span>
+                        <input @bind="_interactionForm.Subject" maxlength="200" placeholder="Reservation follow-up" />
+                    </label>
+                    <label class="field">
+                        <span>Occurred</span>
+                        <input type="datetime-local" @bind="_interactionForm.OccurredAt" />
+                    </label>
+                    <label class="field">
+                        <span>Duration (minutes)</span>
+                        <input type="number" min="0" @bind="_interactionForm.DurationMinutes" />
+                    </label>
+                    <label class="field">
+                        <span>Follow-up</span>
+                        <input type="datetime-local" @bind="_interactionForm.FollowUpAt" />
+                    </label>
+                    <label class="field">
+                        <span>Outcome</span>
+                        <input @bind="_interactionForm.Outcome" maxlength="500" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_interactionForm.Notes" maxlength="4000"></textarea>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="() => _interactionCustomer = null">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveInteractionAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Log interaction")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_statusTarget is not null)
+{
+    <div class="modal-backdrop" @onclick="() => _statusTarget = null">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Change customer status</h2>
+                    <p>@_statusTarget.DisplayName</p>
+                </div>
+                <button class="icon-button" @onclick="() => _statusTarget = null">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Status</span>
+                        <select @bind="_statusForm.Status">
+                            @foreach (var status in CustomerStatuses)
+                            {
+                                <option value="@status">@status</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field span-2">
+                        <span>Reason</span>
+                        <textarea @bind="_statusForm.Reason" maxlength="500"
+                                  placeholder="Required for blacklisting or reinstating a blacklisted customer."></textarea>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="() => _statusTarget = null">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveStatusAsync" disabled="@_saving">
+                    @(_saving ? "Updating…" : "Update status")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_rejectTarget is not null)
+{
+    <div class="modal-backdrop" @onclick="() => _rejectTarget = null">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Reject KYC document</h2>
+                    <p>@_rejectTarget.DocumentType</p>
+                </div>
+                <button class="icon-button" @onclick="() => _rejectTarget = null">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+                <label class="field">
+                    <span>Reason</span>
+                    <textarea @bind="_rejectReason" maxlength="500" placeholder="Explain what needs to be corrected."></textarea>
+                </label>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="() => _rejectTarget = null">Cancel</button>
+                <button class="btn btn-primary" @onclick="ConfirmRejectAsync" disabled="@_saving">
+                    @(_saving ? "Rejecting…" : "Reject document")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_toastVisible)
+{
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+}
+
+@code {
+    private static readonly string[] CustomerTypes = ["Individual", "Company", "Joint", "Trust"];
+    private static readonly string[] CustomerStatuses = ["Onboarding", "Active", "Suspended", "Closed", "Blacklisted"];
+    private static readonly string[] KycStatuses = ["NotStarted", "Pending", "Verified", "Rejected", "Expired"];
+    private static readonly string[] KycDocumentTypes =
+        ["Passport", "NationalId", "DriverLicense", "UtilityBill", "CacCertificate", "BoardResolution", "ProofOfAddress", "Other"];
+    private static readonly string[] CustomerSources = ["Website", "WalkIn", "Referral", "Campaign", "Broker", "Phone", "Social", "Other"];
+    private static readonly string[] RiskRatings = ["Low", "Medium", "High"];
+    private static readonly string[] InteractionChannels = ["Call", "Email", "Meeting", "Sms", "WhatsApp", "WalkIn", "Portal", "Letter"];
+    private static readonly string[] InteractionDirections = ["Inbound", "Outbound"];
+
+    private PagedResult<CustomerListItemDto>? _customers;
+    private CustomerSummaryDto? _summary;
+    private bool _loading;
+    private bool _saving;
+    private bool _forbidden;
+    private string? _error;
+    private string _search = string.Empty;
+    private string _status = string.Empty;
+    private string _kycStatus = string.Empty;
+
+    private bool _showForm;
+    private Guid? _editingId;
+    private CustomerForm _form = new();
+    private string? _formError;
+
+    private Customer360Dto? _detail;
+    private string _detailTab = "overview";
+
+    private CustomerDto? _kycCustomer;
+    private KycForm _kycForm = new();
+
+    private CustomerDto? _interactionCustomer;
+    private InteractionForm _interactionForm = new();
+
+    private CustomerListItemDto? _statusTarget;
+    private StatusForm _statusForm = new();
+
+    private KycDocumentDto? _rejectTarget;
+    private string _rejectReason = string.Empty;
+
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await Task.WhenAll(LoadCustomers(1), LoadSummary());
+    }
+
+    private async Task LoadCustomers(int page)
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var query = new List<string>
+            {
+                $"search={Uri.EscapeDataString(_search)}",
+                $"page={page}",
+                "pageSize=12"
+            };
+            if (!string.IsNullOrWhiteSpace(_status)) query.Add($"status={Uri.EscapeDataString(_status)}");
+            if (!string.IsNullOrWhiteSpace(_kycStatus)) query.Add($"kycStatus={Uri.EscapeDataString(_kycStatus)}");
+
+            _customers = await Api.GetAsync<PagedResult<CustomerListItemDto>>(
+                $"/api/v1/customers/?{string.Join('&', query)}");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadSummary()
+    {
+        try
+        {
+            _summary = await Api.GetAsync<CustomerSummaryDto>("/api/v1/customers/summary");
+        }
+        catch (ApiException)
+        {
+            // The list remains usable when the summary is unavailable.
+        }
+    }
+
+    private Task ApplyFiltersAsync() => LoadCustomers(1);
+
+    private async Task OnSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadCustomers(1);
+    }
+
+    private void OpenCreate()
+    {
+        _editingId = null;
+        _form = new CustomerForm();
+        _formError = null;
+        _showForm = true;
+    }
+
+    private void OpenEdit(CustomerDto customer)
+    {
+        _editingId = customer.Id;
+        _form = CustomerForm.From(customer);
+        _formError = null;
+        _showForm = true;
+    }
+
+    private void CloseForm()
+    {
+        _showForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveFormAsync()
+    {
+        _formError = ValidateForm();
+        if (_formError is not null) return;
+
+        _saving = true;
+        try
+        {
+            if (_editingId is null)
+            {
+                var created = await Api.PostAsync<CustomerDto>("/api/v1/customers/", new
+                {
+                    type = _form.Type,
+                    firstName = Clean(_form.FirstName),
+                    lastName = Clean(_form.LastName),
+                    companyName = Clean(_form.CompanyName),
+                    registrationNumber = Clean(_form.RegistrationNumber),
+                    email = Clean(_form.Email),
+                    phone = Clean(_form.Phone),
+                    country = Clean(_form.Country),
+                    city = Clean(_form.City),
+                    identificationType = Clean(_form.IdentificationType),
+                    identificationNumber = Clean(_form.IdentificationNumber),
+                    currency = string.IsNullOrWhiteSpace(_form.Currency) ? "USD" : _form.Currency.Trim().ToUpperInvariant(),
+                    creditLimit = _form.CreditLimit,
+                    consentMarketing = _form.ConsentMarketing,
+                    notes = Clean(_form.Notes),
+                    source = _form.Source
+                });
+
+                _showForm = false;
+                Notify($"{created.DisplayName} added as {created.Number}.");
+                await Task.WhenAll(LoadCustomers(1), LoadSummary());
+            }
+            else
+            {
+                var target = _form.Target!;
+                var updated = await Api.PutAsync<CustomerDto>($"/api/v1/customers/{_editingId}", new
+                {
+                    id = _editingId,
+                    type = _form.Type,
+                    firstName = Clean(_form.FirstName),
+                    lastName = Clean(_form.LastName),
+                    companyName = Clean(_form.CompanyName),
+                    registrationNumber = Clean(_form.RegistrationNumber),
+                    email = Clean(_form.Email),
+                    phone = Clean(_form.Phone),
+                    whatsApp = Clean(_form.WhatsApp),
+                    alternatePhone = Clean(_form.AlternatePhone),
+                    dateOfBirth = _form.DateOfBirth?.ToString("yyyy-MM-dd"),
+                    gender = Clean(_form.Gender),
+                    nationality = Clean(_form.Nationality),
+                    occupation = Clean(_form.Occupation),
+                    employer = Clean(_form.Employer),
+                    addressLine1 = Clean(_form.AddressLine1),
+                    addressLine2 = Clean(_form.AddressLine2),
+                    city = Clean(_form.City),
+                    state = Clean(_form.State),
+                    country = Clean(_form.Country),
+                    postalCode = Clean(_form.PostalCode),
+                    identificationType = Clean(_form.IdentificationType),
+                    identificationNumber = Clean(_form.IdentificationNumber),
+                    identificationExpiry = _form.IdentificationExpiry?.ToString("yyyy-MM-dd"),
+                    taxId = Clean(_form.TaxId),
+                    bvn = Clean(_form.Bvn),
+                    riskRating = _form.RiskRating,
+                    creditLimit = _form.CreditLimit,
+                    currency = string.IsNullOrWhiteSpace(_form.Currency) ? target.Currency : _form.Currency.Trim().ToUpperInvariant(),
+                    consentMarketing = _form.ConsentMarketing,
+                    preferredChannel = Clean(_form.PreferredChannel),
+                    preferredLanguage = target.PreferredLanguage,
+                    timeZone = target.TimeZone,
+                    notes = Clean(_form.Notes),
+                    tags = target.Tags
+                });
+
+                _showForm = false;
+                Notify($"{updated.DisplayName} updated.");
+                await Task.WhenAll(LoadCustomers(_customers?.Page ?? 1), LoadSummary(), LoadDetailAsync(_editingId.Value));
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private string? ValidateForm()
+    {
+        if (_form.Type == "Company")
+        {
+            if (string.IsNullOrWhiteSpace(_form.CompanyName)) return "A company customer needs a company name.";
+            if (string.IsNullOrWhiteSpace(_form.RegistrationNumber)) return "A company customer needs a registration number.";
+        }
+        else if (string.IsNullOrWhiteSpace(_form.FirstName) && string.IsNullOrWhiteSpace(_form.LastName))
+        {
+            return "Enter at least a first or last name.";
+        }
+
+        if (string.IsNullOrWhiteSpace(_form.Email) && string.IsNullOrWhiteSpace(_form.Phone))
+            return "A customer needs an email address or a phone number.";
+
+        if (!string.IsNullOrWhiteSpace(_form.Email) && !_form.Email.Contains('@'))
+            return "Enter a valid email address.";
+
+        if (string.IsNullOrWhiteSpace(_form.Country))
+            return "A country is required.";
+
+        return null;
+    }
+
+    private async Task OpenDetailAsync(Guid id)
+    {
+        await LoadDetailAsync(id);
+        _detailTab = "overview";
+    }
+
+    private async Task LoadDetailAsync(Guid id)
+    {
+        try
+        {
+            _detail = await Api.GetAsync<Customer360Dto>($"/api/v1/customers/{id}/360");
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void CloseDetail()
+    {
+        _detail = null;
+        _detailTab = "overview";
+    }
+
+    private async Task OpenKycAsync(Guid customerId)
+    {
+        try
+        {
+            var customer = _detail?.Customer.Id == customerId
+                ? _detail.Customer
+                : await Api.GetAsync<CustomerDto>($"/api/v1/customers/{customerId}");
+
+            _kycCustomer = customer;
+            _kycForm = new KycForm();
+            _formError = null;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task SaveKycAsync()
+    {
+        if (_kycCustomer is null) return;
+
+        _formError = null;
+        if (_kycForm.IssuedAt is { } issued && _kycForm.ExpiresAt is { } expires && expires < issued)
+        {
+            _formError = "Expiry cannot be before the issue date.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await Api.PostAsync<KycDocumentDto>($"/api/v1/customers/{_kycCustomer.Id}/kyc", new
+            {
+                documentType = _kycForm.DocumentType,
+                reference = Clean(_kycForm.Reference),
+                fileName = Clean(_kycForm.FileName),
+                issuedAt = _kycForm.IssuedAt?.ToString("yyyy-MM-dd"),
+                expiresAt = _kycForm.ExpiresAt?.ToString("yyyy-MM-dd"),
+                notes = Clean(_kycForm.Notes)
+            });
+
+            var customerId = _kycCustomer.Id;
+            _kycCustomer = null;
+            Notify("KYC document added.");
+            await Task.WhenAll(LoadCustomers(_customers?.Page ?? 1), LoadSummary());
+            if (_detail?.Customer.Id == customerId) await LoadDetailAsync(customerId);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task VerifyDocumentAsync(KycDocumentDto document)
+    {
+        if (_detail is null) return;
+
+        _saving = true;
+        try
+        {
+            await Api.PostAsync<KycDocumentDto>(
+                $"/api/v1/customers/{_detail.Customer.Id}/kyc/{document.Id}/verify", new { });
+
+            Notify($"{document.DocumentType} verified.");
+            await Task.WhenAll(LoadCustomers(_customers?.Page ?? 1), LoadSummary(), LoadDetailAsync(_detail.Customer.Id));
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenReject(KycDocumentDto document)
+    {
+        _rejectTarget = document;
+        _rejectReason = string.Empty;
+        _formError = null;
+    }
+
+    private async Task ConfirmRejectAsync()
+    {
+        if (_detail is null || _rejectTarget is null) return;
+
+        _formError = null;
+        if (string.IsNullOrWhiteSpace(_rejectReason))
+        {
+            _formError = "A rejection reason is required.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var customerId = _detail.Customer.Id;
+            await Api.PostAsync<KycDocumentDto>(
+                $"/api/v1/customers/{customerId}/kyc/{_rejectTarget.Id}/reject",
+                new { reason = _rejectReason.Trim() });
+
+            _rejectTarget = null;
+            Notify("KYC document rejected.");
+            await Task.WhenAll(LoadCustomers(_customers?.Page ?? 1), LoadSummary(), LoadDetailAsync(customerId));
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task OpenInteractionAsync(Guid customerId)
+    {
+        try
+        {
+            var customer = _detail?.Customer.Id == customerId
+                ? _detail.Customer
+                : await Api.GetAsync<CustomerDto>($"/api/v1/customers/{customerId}");
+
+            _interactionCustomer = customer;
+            _interactionForm = new InteractionForm();
+            _formError = null;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task SaveInteractionAsync()
+    {
+        if (_interactionCustomer is null) return;
+
+        _formError = null;
+        if (string.IsNullOrWhiteSpace(_interactionForm.Subject))
+        {
+            _formError = "A subject is required.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var customerId = _interactionCustomer.Id;
+            await Api.PostAsync<InteractionDto>($"/api/v1/customers/{customerId}/interactions", new
+            {
+                channel = _interactionForm.Channel,
+                direction = _interactionForm.Direction,
+                subject = _interactionForm.Subject.Trim(),
+                notes = Clean(_interactionForm.Notes),
+                outcome = Clean(_interactionForm.Outcome),
+                durationMinutes = _interactionForm.DurationMinutes,
+                occurredAt = ToOffset(_interactionForm.OccurredAt),
+                followUpAt = ToOffset(_interactionForm.FollowUpAt)
+            });
+
+            _interactionCustomer = null;
+            Notify("Interaction logged.");
+            await LoadSummary();
+            if (_detail?.Customer.Id == customerId) await LoadDetailAsync(customerId);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenStatus(CustomerDto customer)
+    {
+        _statusTarget = new CustomerListItemDto(
+            customer.Id, customer.Number, customer.DisplayName, customer.Type, customer.Email, customer.Phone,
+            customer.City, customer.Country, customer.KycStatus, customer.Status, customer.RiskRating,
+            customer.HealthScore, null, customer.CreatedAt);
+        _statusForm = new StatusForm { Status = customer.Status };
+        _formError = null;
+    }
+
+    private void OpenStatus(CustomerListItemDto customer)
+    {
+        _statusTarget = customer;
+        _statusForm = new StatusForm { Status = customer.Status };
+        _formError = null;
+    }
+
+    private async Task SaveStatusAsync()
+    {
+        if (_statusTarget is null) return;
+
+        _formError = null;
+        if (_statusForm.Status == "Blacklisted" && string.IsNullOrWhiteSpace(_statusForm.Reason))
+        {
+            _formError = "A reason is required to blacklist a customer.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var id = _statusTarget.Id;
+            await Api.PostAsync<CustomerDto>($"/api/v1/customers/{id}/status", new
+            {
+                status = _statusForm.Status,
+                reason = Clean(_statusForm.Reason)
+            });
+
+            _statusTarget = null;
+            Notify("Customer status updated.");
+            await Task.WhenAll(LoadCustomers(_customers?.Page ?? 1), LoadSummary());
+            if (_detail?.Customer.Id == id) await LoadDetailAsync(id);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static DateTimeOffset? ToOffset(DateTime? value) =>
+        value is null ? null : new DateTimeOffset(value.Value.ToUniversalTime(), TimeSpan.Zero);
+
+    private sealed class CustomerForm
+    {
+        public CustomerDto? Target { get; set; }
+        public string Type { get; set; } = "Individual";
+        public string? FirstName { get; set; }
+        public string? LastName { get; set; }
+        public string? CompanyName { get; set; }
+        public string? RegistrationNumber { get; set; }
+        public string? Email { get; set; }
+        public string? Phone { get; set; }
+        public string? WhatsApp { get; set; }
+        public string? AlternatePhone { get; set; }
+        public DateTime? DateOfBirth { get; set; }
+        public string? Gender { get; set; }
+        public string? Nationality { get; set; }
+        public string? Occupation { get; set; }
+        public string? Employer { get; set; }
+        public string? AddressLine1 { get; set; }
+        public string? AddressLine2 { get; set; }
+        public string? City { get; set; }
+        public string? State { get; set; }
+        public string Country { get; set; } = "Tanzania";
+        public string? PostalCode { get; set; }
+        public string? IdentificationType { get; set; }
+        public string? IdentificationNumber { get; set; }
+        public DateTime? IdentificationExpiry { get; set; }
+        public string? TaxId { get; set; }
+        public string? Bvn { get; set; }
+        public string RiskRating { get; set; } = "Low";
+        public decimal CreditLimit { get; set; }
+        public string Currency { get; set; } = "USD";
+        public bool ConsentMarketing { get; set; }
+        public string? PreferredChannel { get; set; }
+        public string? Notes { get; set; }
+        public string Source { get; set; } = "WalkIn";
+
+        public static CustomerForm From(CustomerDto customer) => new()
+        {
+            Target = customer,
+            Type = customer.Type,
+            FirstName = customer.FirstName,
+            LastName = customer.LastName,
+            CompanyName = customer.CompanyName,
+            RegistrationNumber = customer.RegistrationNumber,
+            Email = customer.Email,
+            Phone = customer.Phone,
+            WhatsApp = customer.WhatsApp,
+            AlternatePhone = customer.AlternatePhone,
+            DateOfBirth = customer.DateOfBirth?.ToDateTime(TimeOnly.MinValue),
+            Gender = customer.Gender,
+            Nationality = customer.Nationality,
+            Occupation = customer.Occupation,
+            Employer = customer.Employer,
+            AddressLine1 = customer.AddressLine1,
+            AddressLine2 = customer.AddressLine2,
+            City = customer.City,
+            State = customer.State,
+            Country = customer.Country ?? "Tanzania",
+            PostalCode = customer.PostalCode,
+            IdentificationType = customer.IdentificationType,
+            IdentificationNumber = customer.IdentificationNumber,
+            IdentificationExpiry = customer.IdentificationExpiry?.ToDateTime(TimeOnly.MinValue),
+            TaxId = customer.TaxId,
+            Bvn = customer.Bvn,
+            RiskRating = customer.RiskRating,
+            CreditLimit = customer.CreditLimit,
+            Currency = customer.Currency,
+            ConsentMarketing = customer.ConsentMarketing,
+            PreferredChannel = customer.PreferredChannel,
+            Notes = customer.Notes,
+            Source = customer.Source ?? "WalkIn"
+        };
+    }
+
+    private sealed class KycForm
+    {
+        public string DocumentType { get; set; } = "NationalId";
+        public string? Reference { get; set; }
+        public string? FileName { get; set; }
+        public DateTime? IssuedAt { get; set; }
+        public DateTime? ExpiresAt { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class InteractionForm
+    {
+        public string Channel { get; set; } = "Call";
+        public string Direction { get; set; } = "Outbound";
+        public string Subject { get; set; } = string.Empty;
+        public string? Notes { get; set; }
+        public string? Outcome { get; set; }
+        public int? DurationMinutes { get; set; }
+        public DateTime? OccurredAt { get; set; } = DateTime.Now;
+        public DateTime? FollowUpAt { get; set; }
+    }
+
+    private sealed class StatusForm
+    {
+        public string Status { get; set; } = "Active";
+        public string? Reason { get; set; }
+    }
+}

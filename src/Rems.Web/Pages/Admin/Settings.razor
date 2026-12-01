@@ -1,0 +1,320 @@
+@page "/admin/settings"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Branding &amp; settings</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Branding &amp; settings"
+                Subtitle="The product name, colours and defaults are configuration — not code." />
+
+    @if (State.Me is not null && !State.HasModule("core"))
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h2>Administration is not assigned to you</h2>
+            <p>The <code>core</code> module is hidden from your navigation and its APIs are blocked.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        @if (_loading)
+        {
+            <div class="loading-row"><span class="spinner"></span> Loading settings…</div>
+        }
+        else if (_profile is not null)
+        {
+            <div class="grid grid-sidebar">
+                <section class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Product identity</h2>
+                            <p>Shown in the sidebar, login screen and browser title.</p>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="form-grid">
+                            <label class="field span-2">
+                                <span>Product name</span>
+                                <input @bind="_form.ProductName" maxlength="120" />
+                                <small class="muted">Defaults to “Real Estate Management System”.</small>
+                            </label>
+                            <label class="field">
+                                <span>Short name</span>
+                                <input @bind="_form.ProductShortName" maxlength="20" />
+                            </label>
+                            <label class="field">
+                                <span>Support email</span>
+                                <input type="email" @bind="_form.SupportEmail" maxlength="200" />
+                            </label>
+                            <label class="field span-2">
+                                <span>Tagline</span>
+                                <input @bind="_form.Tagline" maxlength="240" />
+                            </label>
+                            <label class="field span-2">
+                                <span>Logo URL</span>
+                                <input @bind="_form.LogoUrl" maxlength="500" placeholder="https://…/logo.svg" />
+                            </label>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Theme</h2>
+                            <p>Applied instantly across the workspace.</p>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="stack">
+                            <label class="field">
+                                <span>Primary colour</span>
+                                <div class="row">
+                                    <input type="color" @bind="_form.PrimaryColor" style="width: 56px; padding: 2px;" />
+                                    <input @bind="_form.PrimaryColor" maxlength="7" class="mono" style="max-width: 110px;" />
+                                </div>
+                            </label>
+                            <label class="field">
+                                <span>Accent colour</span>
+                                <div class="row">
+                                    <input type="color" @bind="_form.AccentColor" style="width: 56px; padding: 2px;" />
+                                    <input @bind="_form.AccentColor" maxlength="7" class="mono" style="max-width: 110px;" />
+                                </div>
+                            </label>
+                        </div>
+
+                        <div style="margin-top: 1.25rem; padding: 1rem; border-radius: 12px; border: 1px solid var(--line);">
+                            <span class="eyebrow">Preview</span>
+                            <div class="row" style="margin-top: .5rem;">
+                                <span class="brand-mark" style="background: @_form.PrimaryColor;">@PreviewMark</span>
+                                <div>
+                                    <strong>@_form.ProductName</strong>
+                                    <div class="muted small">@_form.Tagline</div>
+                                </div>
+                            </div>
+                            <div class="row" style="margin-top: .75rem;">
+                                <span class="badge badge-brand">Primary</span>
+                                <span class="badge" style="background: @_form.AccentColor; color: #1a1204;">Accent</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Regional &amp; access defaults</h2>
+                            <p>Locale, time zone and how module access is enforced.</p>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="form-grid">
+                            <label class="field">
+                                <span>Default locale</span>
+                                <select @bind="_form.DefaultLocale">
+                                    @foreach (var locale in Locales)
+                                    {
+                                        <option value="@locale">@locale</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Time zone</span>
+                                <select @bind="_form.TimeZone">
+                                    @foreach (var zone in TimeZones)
+                                    {
+                                        <option value="@zone">@zone</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Fiscal year starts</span>
+                                <select @bind="_form.FiscalYearStartMonth">
+                                    @for (var month = 1; month <= 12; month++)
+                                    {
+                                        <option value="@month">@(new DateTime(2000, month, 1).ToString("MMMM"))</option>
+                                    }
+                                </select>
+                            </label>
+                        </div>
+
+                        <label class="check" style="margin-top: 1rem;">
+                            <input type="checkbox" @bind="_form.RequireExplicitModuleAssignment" />
+                            <span>
+                                Require explicit module assignment. Users only see modules granted to them,
+                                and the API rejects calls to unassigned modules.
+                            </span>
+                        </label>
+                    </div>
+                    <div class="card-foot">
+                        <span class="muted small">
+                            @if (_profile.UpdatedAt is not null)
+                            {
+                                <text>Last updated @_profile.UpdatedAt.Value.ToLocalTime().ToString("dd MMM yyyy HH:mm")</text>
+                            }
+                            else
+                            {
+                                <text>Never updated</text>
+                            }
+                        </span>
+                        <div class="row">
+                            <button class="btn btn-ghost" @onclick="LoadAsync" disabled="@_saving"><AppIcon Name="refresh" Size="16" /> Reset</button>
+                            @if (State.Can("core.settings.configure"))
+                            {
+                                <button class="btn btn-primary" @onclick="SaveAsync" disabled="@_saving">
+                                    @if (_saving)
+                                    {
+                                        <span class="spinner spinner-sm"></span>
+                                        <text>Saving…</text>
+                                    }
+                                    else
+                                    {
+                                        <AppIcon Name="check" Size="16" />
+                                        <text>Save settings</text>
+                                    }
+                                </button>
+                            }
+                        </div>
+                    </div>
+                </section>
+            </div>
+        }
+    }
+</div>
+
+@if (_toastVisible)
+{
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+}
+
+@code {
+    private static readonly string[] Locales = ["en-US", "en-GB", "en-AU", "en-CA", "en-ZA", "en-KE", "fr-FR", "ar-AE"];
+    private static readonly string[] TimeZones = ["UTC", "America/New_York", "America/Chicago", "America/Los_Angeles", "Europe/London", "Europe/Berlin", "Africa/Nairobi", "Africa/Johannesburg", "Asia/Dubai", "Asia/Singapore", "Australia/Sydney"];
+
+    private ProfileDto? _profile;
+    private ProfileForm _form = new();
+    private bool _loading;
+    private bool _saving;
+    private string? _error;
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private string PreviewMark =>
+        string.IsNullOrWhiteSpace(_form.ProductShortName)
+            ? "R"
+            : _form.ProductShortName[..Math.Min(2, _form.ProductShortName.Length)].ToUpperInvariant();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _profile = await Api.GetAsync<ProfileDto>("/api/v1/core/settings/profile");
+            _form = ProfileForm.From(_profile);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _error = null;
+        if (string.IsNullOrWhiteSpace(_form.ProductName))
+        {
+            _error = "A product name is required.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var updated = await Api.PutAsync<ProfileDto>("/api/v1/core/settings/profile", new
+            {
+                productName = _form.ProductName.Trim(),
+                productShortName = _form.ProductShortName.Trim(),
+                tagline = _form.Tagline.Trim(),
+                primaryColor = _form.PrimaryColor,
+                accentColor = _form.AccentColor,
+                logoUrl = string.IsNullOrWhiteSpace(_form.LogoUrl) ? null : _form.LogoUrl.Trim(),
+                supportEmail = string.IsNullOrWhiteSpace(_form.SupportEmail) ? null : _form.SupportEmail.Trim(),
+                defaultLocale = _form.DefaultLocale,
+                timeZone = _form.TimeZone,
+                fiscalYearStartMonth = _form.FiscalYearStartMonth,
+                requireExplicitModuleAssignment = _form.RequireExplicitModuleAssignment
+            });
+
+            _profile = updated;
+            _form = ProfileForm.From(updated);
+            State.SetBranding(new BrandingDto(updated.ProductName, updated.ProductShortName, updated.Tagline,
+                updated.PrimaryColor, updated.AccentColor, updated.LogoUrl, updated.SupportEmail));
+
+            Notify("Settings saved. Branding applied across the workspace.");
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class ProfileForm
+    {
+        public string ProductName { get; set; } = "Real Estate Management System";
+        public string ProductShortName { get; set; } = "REMS";
+        public string Tagline { get; set; } = "Developments, sales and operations in one platform.";
+        public string PrimaryColor { get; set; } = "#0f766e";
+        public string AccentColor { get; set; } = "#f59e0b";
+        public string? LogoUrl { get; set; }
+        public string? SupportEmail { get; set; }
+        public string DefaultLocale { get; set; } = "en-US";
+        public string TimeZone { get; set; } = "UTC";
+        public int FiscalYearStartMonth { get; set; } = 1;
+        public bool RequireExplicitModuleAssignment { get; set; } = true;
+
+        public static ProfileForm From(ProfileDto p) => new()
+        {
+            ProductName = p.ProductName,
+            ProductShortName = p.ProductShortName,
+            Tagline = p.Tagline,
+            PrimaryColor = p.PrimaryColor,
+            AccentColor = p.AccentColor,
+            LogoUrl = p.LogoUrl,
+            SupportEmail = p.SupportEmail,
+            DefaultLocale = p.DefaultLocale,
+            TimeZone = p.TimeZone,
+            FiscalYearStartMonth = p.FiscalYearStartMonth,
+            RequireExplicitModuleAssignment = p.RequireExplicitModuleAssignment
+        };
+    }
+}

@@ -1,0 +1,41 @@
+## Build outputs
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+artifacts/
+publish/
+
+## IDE and editor state
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+## Test and coverage artefacts
+TestResults/
+coverage/
+*.coverage
+*.trx
+
+## Operating system noise
+.DS_Store
+Thumbs.db
+
+## Local databases, secrets and environment overrides
+*.db
+*.db-shm
+*.db-wal
+*.mdf
+*.ldf
+appsettings.Local.json
+appsettings.Development.local.json
+.env
+.env.*
+!.env.example
+
+## Node tooling (docs and static assets only)
+node_modules/
+npm-debug.log*

@@ -1,0 +1,866 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Rems.Core.Access;
+using Rems.Core.Domain;
+using Rems.Infrastructure.Persistence;
+using Rems.Modules.Crm.Domain;
+using Rems.Modules.Customers.Domain;
+using Rems.Modules.Properties.Domain;
+using Rems.Modules.Sales.Domain;
+using Rems.SharedKernel.Abstractions;
+
+namespace Rems.Infrastructure.Seeding;
+
+/// <summary>
+/// Idempotent bootstrap: modules, permission catalogue, editable role templates, the
+/// single application profile, demo users and a small realistic data set.
+/// </summary>
+public sealed class DatabaseSeeder(
+    RemsDbContext db,
+    IPasswordHasher<AppUser> passwordHasher,
+    AuditSaveChangesInterceptor auditInterceptor,
+    IClock clock,
+    ILogger<DatabaseSeeder> logger)
+{
+    public const string DefaultPassword = "Admin#12345";
+
+    public async Task SeedAsync(CancellationToken cancellationToken = default)
+    {
+        auditInterceptor.IsSuppressed = true;
+        try
+        {
+            await SeedModulesAsync(cancellationToken);
+            await SeedPermissionsAsync(cancellationToken);
+            await SeedRolesAsync(cancellationToken);
+            await SeedProfileAsync(cancellationToken);
+            await SeedUsersAsync(cancellationToken);
+            await SeedDemoDataAsync(cancellationToken);
+        }
+        finally
+        {
+            auditInterceptor.IsSuppressed = false;
+        }
+    }
+
+    private async Task SeedModulesAsync(CancellationToken ct)
+    {
+        var existing = await db.Modules.Select(m => m.Code).ToListAsync(ct);
+        var known = new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var module in ModuleCatalog.All.Where(m => !known.Contains(m.Code)))
+        {
+            db.Modules.Add(new ModuleDefinition
+            {
+                Code = module.Code,
+                ShortCode = module.ShortCode,
+                Name = module.Name,
+                Description = module.Description,
+                Icon = module.Icon,
+                Route = module.Route,
+                SortOrder = module.SortOrder,
+                IsEnabled = true,
+                IsCore = module.IsCore
+            });
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedPermissionsAsync(CancellationToken ct)
+    {
+        var existing = await db.Permissions.Select(p => p.Code).ToListAsync(ct);
+        var known = new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var permission in PermissionCatalog.All.Where(p => !known.Contains(p.Code)))
+        {
+            db.Permissions.Add(new PermissionDefinition
+            {
+                Code = permission.Code,
+                ModuleCode = permission.ModuleCode,
+                Resource = permission.Resource,
+                Action = permission.Action,
+                Description = permission.Description,
+                IsSensitive = permission.IsSensitive
+            });
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedRolesAsync(CancellationToken ct)
+    {
+        var existing = await db.Roles
+            .Include(r => r.Permissions)
+            .Include(r => r.Modules)
+            .ToListAsync(ct);
+
+        var readPermissions = PermissionCatalog.All
+            .Where(p => (p.Action is "read" or "export") && !p.IsSensitive)
+            .Select(p => p.Code)
+            .ToArray();
+
+        var definitions = new[]
+        {
+            new RoleDefinition("PLATFORM_ADMIN", "Platform Administrator",
+                "Full platform configuration and all business modules.", ["*"], ["*"]),
+            new RoleDefinition("COMPANY_ADMIN", "Company Administrator",
+                "Structure, users and branding with broad business access.",
+                ["core.*", "properties.*", "crm.*", "customers.*", "reports.*", "settings.*"], ["*"]),
+            new RoleDefinition("SALES_DIRECTOR", "Sales Director",
+                "Revenue ownership, pricing approvals and sales performance.",
+                ["sales.*", "customers.*", "properties.*", "reports.*"],
+                ["sales", "customers", "properties", "reports"]),
+            new RoleDefinition("SALES_MANAGER", "Sales Manager",
+                "Team pipeline, quotations, contracts, pricing and customer relationships.",
+                ["sales.*", "crm.*", "properties.*", "customers.*", "reports.*"],
+                ["sales", "crm", "properties", "customers", "reports"]),
+            new RoleDefinition("SALES_REP", "Sales Representative",
+                "Own leads, quotations, contracts, customer onboarding and plot reads.",
+                ["crm.leads.*", "crm.activities.*", "crm.opportunities.*",
+                 "properties.developments.read", "properties.plots.read", "properties.reservations.*",
+                 "customers.customers.read", "customers.customers.create", "customers.customers.update",
+                 "customers.kyc.read", "customers.kyc.create", "customers.interactions.*",
+                 "sales.quotes.read", "sales.quotes.create", "sales.quotes.update", "sales.quotes.send",
+                 "sales.contracts.read", "sales.contracts.create", "sales.contracts.update", "sales.contracts.submit",
+                 "sales.payment-plans.read", "sales.payment-plans.preview", "sales.payment-plans.create",
+                 "sales.instalments.read", "sales.instalments.pay",
+                 "sales.discounts.read", "sales.discounts.request",
+                 "sales.targets.read", "sales.dashboard.read", "sales.lookups.read"],
+                ["crm", "properties", "customers", "sales"]),
+            new RoleDefinition("ESTATE_MANAGER", "Estate Manager",
+                "Developments, plots, allocations, transfers and handover.",
+                ["properties.*", "workspace.*"], ["properties", "workspace"]),
+            new RoleDefinition("AUDITOR", "Auditor",
+                "Read-only across every module plus audit evidence.",
+                [.. readPermissions, "core.audit.*"], ["*"]),
+            new RoleDefinition("READ_ONLY", "Read-only",
+                "Catalogue and operational reads with no writes.",
+                readPermissions, ["*"])
+        };
+
+        foreach (var definition in definitions)
+        {
+            var role = existing.FirstOrDefault(r => r.Code == definition.Code);
+            if (role is null)
+            {
+                role = new AppRole
+                {
+                    Code = definition.Code,
+                    Name = definition.Name,
+                    Description = definition.Description,
+                    IsSystem = true,
+                    IsActive = true
+                };
+                db.Roles.Add(role);
+            }
+
+            var knownPermissions = role.Permissions.Select(p => p.PermissionCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var code in ExpandPermissions(definition.PermissionPatterns))
+            {
+                if (knownPermissions.Add(code))
+                {
+                    role.Permissions.Add(new RolePermission { RoleId = role.Id, PermissionCode = code });
+                }
+            }
+
+            var knownModules = role.Modules.Select(m => m.ModuleCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var module in ExpandModules(definition.ModulePatterns))
+            {
+                if (knownModules.Add(module))
+                {
+                    role.Modules.Add(new RoleModule { RoleId = role.Id, ModuleCode = module });
+                }
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedProfileAsync(CancellationToken ct)
+    {
+        if (await db.Profiles.AnyAsync(ct)) return;
+
+        db.Profiles.Add(new AppProfile
+        {
+            ProductName = AppProfile.DefaultProductName,
+            ProductShortName = AppProfile.DefaultShortName,
+            Tagline = "Developments, sales and operations in one platform.",
+            PrimaryColor = "#0f766e",
+            AccentColor = "#f59e0b",
+            SupportEmail = "support@rems.local",
+            DefaultLocale = "en-GB",
+            TimeZone = "UTC",
+            FiscalYearStartMonth = 1,
+            RequireExplicitModuleAssignment = true
+        });
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedUsersAsync(CancellationToken ct)
+    {
+        var roles = await db.Roles.ToListAsync(ct);
+
+        await EnsureUserAsync("admin@rems.local", "System Administrator", "Platform Administration",
+            "PLATFORM_ADMIN", isSystemAdmin: true, modules: ["*"], denies: [], roles, ct);
+
+        await EnsureUserAsync("sales@rems.local", "Sofia Mwangi", "Sales Representative",
+            "SALES_REP", isSystemAdmin: false, modules: ["crm", "properties", "sales"], denies: ["customers"], roles, ct);
+
+        await EnsureUserAsync("estate@rems.local", "Daniel Otieno", "Estate Manager",
+            "ESTATE_MANAGER", isSystemAdmin: false, modules: ["properties", "workspace"], denies: [], roles, ct);
+
+        await EnsureUserAsync("auditor@rems.local", "Amina Hassan", "Internal Auditor",
+            "AUDITOR", isSystemAdmin: false, modules: ["*"], denies: [], roles, ct);
+
+        // Module-scoped account: the explicit allow-list narrows the role bundle to customers only.
+        await EnsureUserAsync("care@rems.local", "Care Agent", "Customer Care",
+            "SALES_REP", isSystemAdmin: false, modules: ["customers"], denies: [], roles, ct,
+            password: "Care#12345");
+    }
+
+    private async Task EnsureUserAsync(
+        string email,
+        string displayName,
+        string jobTitle,
+        string roleCode,
+        bool isSystemAdmin,
+        string[] modules,
+        string[] denies,
+        List<AppRole> roles,
+        CancellationToken ct,
+        string password = DefaultPassword)
+    {
+        var normalized = AppUser.Normalize(email);
+        var existing = await db.Users
+            .Include(u => u.Roles)
+            .Include(u => u.ModuleAccess)
+            .FirstOrDefaultAsync(u => u.NormalizedEmail == normalized, ct);
+
+        if (existing is not null)
+        {
+            // Reconcile demo access so upgrades (for example a newly shipped module) reach
+            // accounts created by an earlier seed without overwriting operator changes.
+            var changed = false;
+            var existingRole = roles.FirstOrDefault(r => r.Code == roleCode);
+            if (existingRole is not null && existing.Roles.All(r => r.RoleId != existingRole.Id))
+            {
+                existing.Roles.Add(new UserRole { UserId = existing.Id, RoleId = existingRole.Id });
+                changed = true;
+            }
+
+            foreach (var module in ExpandModules(modules))
+            {
+                if (existing.ModuleAccess.Any(a =>
+                        a.ModuleCode.Equals(module, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                existing.ModuleAccess.Add(new UserModuleAccess
+                {
+                    UserId = existing.Id,
+                    ModuleCode = module,
+                    Effect = AccessEffect.Allow,
+                    Reason = "Seeded access"
+                });
+                changed = true;
+            }
+
+            foreach (var denied in denies)
+            {
+                if (existing.ModuleAccess.Any(a =>
+                        a.ModuleCode.Equals(denied, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                existing.ModuleAccess.Add(new UserModuleAccess
+                {
+                    UserId = existing.Id,
+                    ModuleCode = denied,
+                    Effect = AccessEffect.Deny,
+                    Reason = "Seeded explicit deny"
+                });
+                changed = true;
+            }
+
+            if (changed)
+            {
+                await db.SaveChangesAsync(ct);
+                logger.LogInformation("Reconciled demo access for {Email}", email);
+            }
+
+            return;
+        }
+
+        var role = roles.FirstOrDefault(r => r.Code == roleCode);
+        var user = new AppUser
+        {
+            Email = email,
+            NormalizedEmail = normalized,
+            DisplayName = displayName,
+            JobTitle = jobTitle,
+            IsActive = true,
+            IsSystemAdmin = isSystemAdmin
+        };
+        user.PasswordHash = passwordHasher.HashPassword(user, password);
+
+        if (role is not null)
+        {
+            user.Roles.Add(new UserRole { UserId = user.Id, RoleId = role.Id });
+        }
+
+        foreach (var module in ExpandModules(modules))
+        {
+            user.ModuleAccess.Add(new UserModuleAccess
+            {
+                UserId = user.Id,
+                ModuleCode = module,
+                Effect = AccessEffect.Allow,
+                Reason = "Seeded access"
+            });
+        }
+
+        foreach (var denied in denies)
+        {
+            user.ModuleAccess.Add(new UserModuleAccess
+            {
+                UserId = user.Id,
+                ModuleCode = denied,
+                Effect = AccessEffect.Deny,
+                Reason = "Seeded explicit deny"
+            });
+        }
+
+        db.Users.Add(user);
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Seeded user {Email} with role {Role}", email, roleCode);
+    }
+
+    private async Task SeedDemoDataAsync(CancellationToken ct)
+    {
+        if (!await db.Developments.AnyAsync(ct))
+        {
+            await SeedPropertiesAsync(ct);
+        }
+
+        if (!await db.Leads.AnyAsync(ct))
+        {
+            await SeedCrmAsync(ct);
+        }
+
+        if (!await db.Customers.AnyAsync(ct))
+        {
+            await SeedCustomersAsync(ct);
+        }
+
+        if (!await db.Quotes.AnyAsync(ct))
+        {
+            await SeedSalesAsync(ct);
+        }
+    }
+
+    private async Task SeedPropertiesAsync(CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var random = new Random(2026);
+
+        var palmGrove = Development.Create("PGE-01", "Palm Grove Estate", "Dar es Salaam", "Kinondoni",
+            "A gated residential estate with 36 serviced plots, tree-lined avenues and a community clubhouse.");
+        palmGrove.Latitude = -6.792354m;
+        palmGrove.Longitude = 39.208328m;
+        palmGrove.AddressLine = "Palm Grove Drive, Mbezi Beach";
+        palmGrove.Status = DevelopmentStatus.Selling;
+
+        var riverside = Development.Create("RBP-02", "Riverside Business Park", "Arusha", "Arusha Urban",
+            "Commercial plots and light-industrial units beside the Themi river corridor.");
+        riverside.Latitude = -3.386925m;
+        riverside.Longitude = 36.682993m;
+        riverside.AddressLine = "Njiro Road, Themi";
+        riverside.Status = DevelopmentStatus.Selling;
+
+        db.Developments.AddRange(palmGrove, riverside);
+
+        var palmPhase = new Phase
+        {
+            DevelopmentId = palmGrove.Id, Code = "PH-1", Name = "Phase 1",
+            StartDate = DateOnly.FromDateTime(now.UtcDateTime.AddMonths(-6)),
+            EndDate = DateOnly.FromDateTime(now.UtcDateTime.AddMonths(18))
+        };
+        db.Phases.Add(palmPhase);
+
+        var blocks = new[]
+        {
+            new Block { PhaseId = palmPhase.Id, Code = "A", Name = "Acacia Block" },
+            new Block { PhaseId = palmPhase.Id, Code = "B", Name = "Baobab Block" }
+        };
+        db.Blocks.AddRange(blocks);
+
+        var plots = new List<Plot>();
+        for (var i = 1; i <= 24; i++)
+        {
+            var block = i <= 12 ? blocks[0] : blocks[1];
+            var number = $"{(i <= 12 ? "A" : "B")}-{(i % 12 == 0 ? 12 : i % 12):00}";
+            var type = i % 5 == 0 ? PlotType.Commercial : PlotType.Residential;
+            var area = type == PlotType.Commercial ? 900 + random.Next(0, 400) : 400 + random.Next(0, 300);
+            var price = type == PlotType.Commercial ? 145_000 + random.Next(0, 40_000) : 52_000 + random.Next(0, 45_000);
+
+            var plot = Plot.Create(palmGrove.Id, number, type, area, price, "USD");
+            plot.PhaseId = palmPhase.Id;
+            plot.BlockId = block.Id;
+            plot.Facing = i % 2 == 0 ? "North" : "East";
+            plot.CentroidLatitude = palmGrove.Latitude + (decimal)(random.NextDouble() - 0.5) * 0.01m;
+            plot.CentroidLongitude = palmGrove.Longitude + (decimal)(random.NextDouble() - 0.5) * 0.01m;
+            plot.Notes = "Serviced plot with water and power reticulation.";
+            plots.Add(plot);
+        }
+
+        for (var i = 1; i <= 12; i++)
+        {
+            var plot = Plot.Create(riverside.Id, $"R-{i:00}", PlotType.Commercial,
+                700 + random.Next(0, 500), 165_000 + random.Next(0, 60_000), "USD");
+            plot.Facing = "South";
+            plot.CentroidLatitude = riverside.Latitude + (decimal)(random.NextDouble() - 0.5) * 0.01m;
+            plot.CentroidLongitude = riverside.Longitude + (decimal)(random.NextDouble() - 0.5) * 0.01m;
+            plots.Add(plot);
+        }
+
+        db.Plots.AddRange(plots);
+
+        var sold = plots[4];
+        sold.Reserve("Seeded sale", null);
+        sold.MarkSold("Seeded sale", null);
+        var reserved = plots[2];
+        reserved.Reserve("Seeded reservation", null);
+
+        var reservation = Reservation.Create(reserved, "Grace Kimaro", "grace.kimaro@example.com",
+            "+255 754 100 200", 5_000m, now.AddDays(-2), 96, "Corporate buyer, awaiting board sign-off.");
+        reservation.Source = "Referral";
+        db.Reservations.Add(reservation);
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedCrmAsync(CancellationToken ct)
+    {
+        var leads = new[]
+        {
+            Lead.Create("Neema", "Mushi", "neema.mushi@example.com", "+255 712 300 401", LeadSourceType.Website,
+                "3-bedroom plot in Palm Grove", 45_000m, 70_000m),
+            Lead.Create("Joseph", "Mbeki", "joseph.mbeki@example.com", "+255 754 220 118", LeadSourceType.Referral,
+                "Commercial plot for a logistics yard", 120_000m, 180_000m),
+            Lead.Create("Aisha", "Salim", "aisha.salim@example.com", "+255 786 554 900", LeadSourceType.Campaign,
+                "Family home, phased payment plan", 40_000m, 60_000m),
+            Lead.Create("Peter", "Nyaga", "peter.nyaga@example.com", "+254 722 445 667", LeadSourceType.Broker,
+                "Two adjacent plots for resale", 90_000m, 140_000m),
+            Lead.Create("Fatuma", "Ali", "fatuma.ali@example.com", "+255 715 998 220", LeadSourceType.WalkIn,
+                "First-time buyer, needs financing", 30_000m, 50_000m),
+            Lead.Create("Michael", "Brown", "michael.brown@example.com", "+44 7700 900123", LeadSourceType.Social,
+                "Diaspora investor, quarterly site visits", 150_000m, 300_000m),
+            Lead.Create("Rehema", "Joseph", "rehema.joseph@example.com", "+255 767 332 210", LeadSourceType.Phone,
+                "Plot near the school", 50_000m, 65_000m),
+            Lead.Create("Baraka", "Mtei", "baraka.mtei@example.com", "+255 713 887 001", LeadSourceType.Website,
+                "Mixed-use development interest", 200_000m, 400_000m)
+        };
+
+        leads[0].ChangeStatus(LeadStatus.Qualified, null);
+        leads[1].ChangeStatus(LeadStatus.Contacted, null);
+        leads[2].ChangeStatus(LeadStatus.VisitScheduled, null);
+        leads[3].ChangeStatus(LeadStatus.Negotiation, null);
+        leads[4].ChangeStatus(LeadStatus.Contacted, null);
+        leads[5].ChangeStatus(LeadStatus.Qualified, null);
+        leads[6].ChangeStatus(LeadStatus.Lost, "Budget below the smallest available plot.");
+        leads[7].ChangeStatus(LeadStatus.Won, null);
+
+        foreach (var lead in leads) lead.Score = lead.Status switch
+        {
+            LeadStatus.Won => 95,
+            LeadStatus.Negotiation => 80,
+            LeadStatus.VisitScheduled => 65,
+            LeadStatus.Qualified => 55,
+            LeadStatus.Contacted => 35,
+            _ => 20
+        };
+
+        db.Leads.AddRange(leads);
+
+        db.LeadActivities.AddRange(
+            new LeadActivity { LeadId = leads[0].Id, Type = ActivityType.Call, Subject = "Intro call", Notes = "Discussed plot sizes and financing.", DueAt = clock.UtcNow.AddDays(-1) },
+            new LeadActivity { LeadId = leads[0].Id, Type = ActivityType.SiteVisit, Subject = "Site visit booked", DueAt = clock.UtcNow.AddDays(3) },
+            new LeadActivity { LeadId = leads[2].Id, Type = ActivityType.Email, Subject = "Sent payment plan", DueAt = clock.UtcNow.AddDays(-2), CompletedAt = clock.UtcNow.AddDays(-2) },
+            new LeadActivity { LeadId = leads[3].Id, Type = ActivityType.Meeting, Subject = "Negotiation meeting", DueAt = clock.UtcNow.AddDays(1) });
+
+        db.Opportunities.AddRange(
+            new Opportunity { LeadId = leads[1].Id, Name = "Riverside logistics yard", Stage = "Proposal", Amount = 160_000m, Currency = "USD", Probability = 60, ExpectedCloseDate = DateOnly.FromDateTime(clock.UtcNow.AddDays(45).UtcDateTime) },
+            new Opportunity { LeadId = leads[5].Id, Name = "Diaspora portfolio purchase", Stage = "Qualification", Amount = 260_000m, Currency = "USD", Probability = 35, ExpectedCloseDate = DateOnly.FromDateTime(clock.UtcNow.AddDays(90).UtcDateTime) },
+            new Opportunity { LeadId = leads[7].Id, Name = "Mixed-use land parcel", Stage = "Won", Amount = 380_000m, Currency = "USD", Probability = 100, ExpectedCloseDate = DateOnly.FromDateTime(clock.UtcNow.AddDays(-10).UtcDateTime) });
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedCustomersAsync(CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+
+        var grace = Customer.Create("CUS-000001", CustomerType.Individual, "Grace", "Kimaro",
+            null, null, "grace.kimaro@example.com", "+255 754 100 200", "Tanzania", "USD", null, "Referral");
+        grace.UpdateAddress("12 Msasani Peninsula", "Plot 4", "Dar es Salaam", "Dar es Salaam", "Tanzania", "14111");
+        grace.UpdateProfileDetails(new DateOnly(1987, 4, 12), "Female", "Tanzanian", "Finance Manager", "Serengeti Bank");
+        grace.UpdateCompliance("NationalId", "19870412-00123", new DateOnly(2031, 4, 12), null, "22110033445", RiskRating.Low);
+        grace.UpdatePreferences(true, "Email", "English", "Africa/Dar_es_Salaam", 25_000m, "USD");
+        grace.ChangeStatus(CustomerStatus.Active, "KYC verified and reservation confirmed.");
+        grace.SetHealth(86, RiskRating.Low);
+        grace.Notes = "Corporate buyer; board sign-off pending for the Palm Grove reservation.";
+        var graceId = grace.AddKycDocument(KycDocumentType.NationalId, "NIDA-19870412-00123",
+            "grace-national-id.pdf", new DateOnly(2021, 4, 12), new DateOnly(2031, 4, 12),
+            "Verified against the national identity registry.");
+        grace.VerifyKycDocument(graceId.Id, null, now);
+
+        var baraka = Customer.Create("CUS-000002", CustomerType.Individual, "Baraka", "Mtei",
+            null, null, "baraka.mtei@example.com", "+255 713 887 001", "Tanzania", "USD", null, "Website");
+        baraka.UpdateAddress("Njiro Road", null, "Arusha", "Arusha Urban", "Tanzania", "23103");
+        baraka.UpdateProfileDetails(new DateOnly(1979, 9, 3), "Male", "Tanzanian", "Managing Director", "Mtei Holdings");
+        baraka.UpdateCompliance("Passport", "TZ8842190", new DateOnly(2029, 9, 3), null, "22119988776", RiskRating.Medium);
+        baraka.UpdatePreferences(true, "Phone", "English", "Africa/Dar_es_Salaam", 80_000m, "USD");
+        baraka.ChangeStatus(CustomerStatus.Active, "Converted from a won CRM lead.");
+        baraka.SetHealth(74, RiskRating.Medium);
+        baraka.Notes = "Mixed-use land parcel; legal review of the title is in progress.";
+        var barakaPassport = baraka.AddKycDocument(KycDocumentType.Passport, "TZ8842190",
+            "baraka-passport.pdf", new DateOnly(2019, 9, 3), new DateOnly(2029, 9, 3), null);
+        baraka.VerifyKycDocument(barakaPassport.Id, null, now);
+
+        var neema = Customer.Create("CUS-000003", CustomerType.Individual, "Neema", "Mushi",
+            null, null, "neema.mushi@example.com", "+255 712 300 401", "Tanzania", "USD", null, "Website");
+        neema.UpdateAddress("Mbezi Beach", null, "Dar es Salaam", "Kinondoni", "Tanzania", "14122");
+        neema.UpdateProfileDetails(new DateOnly(1991, 2, 18), "Female", "Tanzanian", "Architect", "Mushi Studio");
+        neema.UpdatePreferences(true, "WhatsApp", "English", "Africa/Dar_es_Salaam", 15_000m, "USD");
+        neema.ChangeStatus(CustomerStatus.Onboarding, "Qualified lead, awaiting KYC.");
+        neema.SetHealth(68, RiskRating.Medium);
+        neema.Notes = "Looking for a 3-bedroom plot in Palm Grove on a phased payment plan.";
+        neema.AddKycDocument(KycDocumentType.NationalId, "NIDA-19910218-00456",
+            "neema-national-id.pdf", new DateOnly(2022, 2, 18), new DateOnly(2032, 2, 18), "Awaiting verification.");
+
+        var kilimanjaro = Customer.Create("CUS-000004", CustomerType.Company, null, null,
+            "Kilimanjaro Logistics Ltd", "TZ-2019-88421", "ops@kilimanjaro-logistics.co.tz",
+            "+255 22 550 7788", "Tanzania", "USD", null, "Broker");
+        kilimanjaro.UpdateAddress("Nyerere Road", "Warehouse 7", "Dar es Salaam", "Ilala", "Tanzania", "12106");
+        kilimanjaro.UpdateCompliance("RegistrationNumber", "TZ-2019-88421", null, "100-884-219", null, RiskRating.Medium);
+        kilimanjaro.UpdatePreferences(false, "Email", "English", "Africa/Dar_es_Salaam", 250_000m, "USD");
+        kilimanjaro.ChangeStatus(CustomerStatus.Onboarding, "Corporate account under review.");
+        kilimanjaro.SetHealth(61, RiskRating.Medium);
+        kilimanjaro.Notes = "Interested in a commercial plot for a logistics yard at Riverside Business Park.";
+        kilimanjaro.AddKycDocument(KycDocumentType.CacCertificate, "BRELA-88421",
+            "kilimanjaro-certificate.pdf", new DateOnly(2019, 6, 1), null, "Company registration certificate.");
+
+        var michael = Customer.Create("CUS-000005", CustomerType.Individual, "Michael", "Brown",
+            null, null, "michael.brown@example.com", "+44 7700 900123", "United Kingdom", "USD", null, "Social");
+        michael.UpdateAddress("18 King William Street", null, "London", "Greater London", "United Kingdom", "EC4N 7BP");
+        michael.UpdateProfileDetails(new DateOnly(1972, 11, 30), "Male", "British", "Investor", "Brown Capital");
+        michael.UpdateCompliance("Passport", "GB552210987", new DateOnly(2030, 11, 30), null, null, RiskRating.Low);
+        michael.UpdatePreferences(true, "Email", "English", "Europe/London", 300_000m, "USD");
+        michael.ChangeStatus(CustomerStatus.Active, "Diaspora investor with a verified passport.");
+        michael.SetHealth(90, RiskRating.Low);
+        michael.Notes = "Quarterly site visits; prefers WhatsApp updates while abroad.";
+        var michaelPassport = michael.AddKycDocument(KycDocumentType.Passport, "GB552210987",
+            "michael-passport.pdf", new DateOnly(2020, 11, 30), new DateOnly(2030, 11, 30), null);
+        michael.VerifyKycDocument(michaelPassport.Id, null, now);
+
+        var fatuma = Customer.Create("CUS-000006", CustomerType.Individual, "Fatuma", "Ali",
+            null, null, "fatuma.ali@example.com", "+255 715 998 220", "Tanzania", "USD", null, "WalkIn");
+        fatuma.UpdateAddress("Tabata Relini", null, "Dar es Salaam", "Ilala", "Tanzania", "12108");
+        fatuma.UpdateProfileDetails(new DateOnly(1995, 7, 21), "Female", "Tanzanian", "Teacher", "Tabata Secondary School");
+        fatuma.UpdatePreferences(true, "Sms", "Swahili", "Africa/Dar_es_Salaam", 5_000m, "USD");
+        fatuma.ChangeStatus(CustomerStatus.Onboarding, "First-time buyer exploring financing options.");
+        fatuma.SetHealth(42, RiskRating.High);
+        fatuma.Notes = "Budget constrained; needs a mortgage pre-approval before reserving.";
+
+        db.Customers.AddRange(grace, baraka, neema, kilimanjaro, michael, fatuma);
+        await db.SaveChangesAsync(ct);
+
+        db.CustomerInteractions.AddRange(
+            CustomerInteraction.Log(grace.Id, InteractionChannel.Call, InteractionDirection.Outbound,
+                "Reservation follow-up", "Confirmed deposit receipt and board sign-off timeline.",
+                "Board decision expected next week.", 18, now.AddDays(-1), null, now.AddDays(4)),
+            CustomerInteraction.Log(grace.Id, InteractionChannel.Email, InteractionDirection.Outbound,
+                "Statement and payment plan", "Sent the reservation statement and the phased payment schedule.",
+                "Awaiting acknowledgement.", null, now.AddDays(-4), null, null),
+            CustomerInteraction.Log(baraka.Id, InteractionChannel.Meeting, InteractionDirection.Inbound,
+                "Title review meeting", "Legal team walked through the title transfer process.",
+                "Title review underway.", 45, now.AddDays(-6), null, null),
+            CustomerInteraction.Log(neema.Id, InteractionChannel.WhatsApp, InteractionDirection.Inbound,
+                "Plot availability question", "Answered questions about A-block plot sizes and pricing.",
+                "Site visit to be scheduled.", null, now.AddDays(-2), null, now.AddDays(2)),
+            CustomerInteraction.Log(kilimanjaro.Id, InteractionChannel.Email, InteractionDirection.Outbound,
+                "Corporate KYC checklist", "Requested the board resolution and directors' identification.",
+                "Documents pending.", null, now.AddDays(-3), null, now.AddDays(3)),
+            CustomerInteraction.Log(fatuma.Id, InteractionChannel.Call, InteractionDirection.Outbound,
+                "Financing options", "Explained mortgage pre-approval requirements.",
+                "Customer to revert with bank feedback.", 12, now.AddDays(-5), null, now.AddDays(7)));
+
+        var reservation = await db.Reservations.FirstOrDefaultAsync(r => r.CustomerEmail == grace.Email, ct);
+        if (reservation is not null) reservation.CustomerId = grace.Id;
+
+        var wonLead = await db.Leads.FirstOrDefaultAsync(l => l.Email == baraka.Email, ct);
+        wonLead?.Convert(baraka.Id, now);
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedSalesAsync(CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var year = now.Year;
+
+        var developments = await db.Developments.ToListAsync(ct);
+        var palmGrove = developments.FirstOrDefault(d => d.Code == "PGE-01");
+        var riverside = developments.FirstOrDefault(d => d.Code == "RBP-02");
+        if (palmGrove is null || riverside is null) return;
+
+        var customers = await db.Customers.ToListAsync(ct);
+        var grace = customers.FirstOrDefault(c => c.Number == "CUS-000001");
+        var baraka = customers.FirstOrDefault(c => c.Number == "CUS-000002");
+        var neema = customers.FirstOrDefault(c => c.Number == "CUS-000003");
+        var kilimanjaro = customers.FirstOrDefault(c => c.Number == "CUS-000004");
+        var michael = customers.FirstOrDefault(c => c.Number == "CUS-000005");
+        var fatuma = customers.FirstOrDefault(c => c.Number == "CUS-000006");
+        if (grace is null || baraka is null || michael is null) return;
+
+        var salesRep = await db.Users.FirstOrDefaultAsync(u => u.Email == "sales@rems.local", ct);
+        var salesRepId = salesRep?.Id;
+
+        var plots = await db.Plots.ToListAsync(ct);
+        var availablePalm = plots
+            .Where(p => p.DevelopmentId == palmGrove.Id && p.Status == PlotStatus.Available)
+            .OrderBy(p => p.PlotNumber)
+            .ToList();
+        var availableRiver = plots
+            .Where(p => p.DevelopmentId == riverside.Id && p.Status == PlotStatus.Available)
+            .OrderBy(p => p.PlotNumber)
+            .ToList();
+        if (availablePalm.Count < 4 || availableRiver.Count < 2) return;
+
+        var reservation = await db.Reservations
+            .FirstOrDefaultAsync(r => r.CustomerEmail == grace.Email, ct);
+        var gracePlot = reservation is not null
+            ? plots.FirstOrDefault(p => p.Id == reservation.PlotId)
+            : null;
+        gracePlot ??= availablePalm[0];
+
+        var michaelPlot = availablePalm.First(p => p.Id != gracePlot.Id);
+        var barakaPlot = availableRiver[0];
+
+        // ----- Grace: an active contract with two settled instalments -------------
+        var graceContractDate = today.AddMonths(-5);
+        var graceDeposit = decimal.Round(gracePlot.Price * 0.2m, 2, MidpointRounding.AwayFromZero);
+        var graceContract = Contract.Create(
+            $"CTR-{year}-0001", grace.Id, palmGrove.Id, gracePlot.Id, null,
+            reservation?.Id, ContractType.PlotSale, gracePlot.Currency, gracePlot.Price,
+            0m, 0m, graceDeposit, salesRepId,
+            "Standard 12-month instalment plan with a 5-day grace period.",
+            "Board approval on file.", now);
+        graceContract.ContractDate = graceContractDate;
+        graceContract.ReplaceLines(
+        [
+            ContractLine.Create($"Plot {gracePlot.PlotNumber} — {palmGrove.Name}",
+                QuoteLineType.Plot, gracePlot.Id, 1, gracePlot.Price, 0m, 0m)
+        ]);
+        var gracePlan = PaymentPlan.Create(
+            graceContract.Id, graceContract.ContractValue, graceDeposit, 12,
+            PaymentPlanFrequency.Monthly, graceContractDate.AddMonths(1), graceContractDate, null, 5);
+        graceContract.PaymentPlans.Add(gracePlan);
+        graceContract.RecordDeposit(graceDeposit);
+        graceContract.Submit(now.AddMonths(-5));
+        graceContract.Activate(now.AddMonths(-5));
+        graceContract.EffectiveDate = graceContractDate;
+        graceContract.ActivatedAt = now.AddMonths(-5);
+        graceContract.SignedAt = now.AddMonths(-5);
+        graceContract.SignedByCustomer = true;
+
+        var graceInstalments = gracePlan.Instalments.OrderBy(i => i.Number).ToArray();
+        graceInstalments[0].RecordPayment(graceInstalments[0].AmountDue,
+            now.AddMonths(-4), $"MPESA-{year}-4101", "Mobile money", salesRepId);
+        graceInstalments[1].RecordPayment(graceInstalments[1].AmountDue,
+            now.AddMonths(-3), $"MPESA-{year}-4102", "Mobile money", salesRepId);
+
+        if (gracePlot.Status == PlotStatus.Available)
+        {
+            gracePlot.Reserve($"Contract {graceContract.Number}", salesRepId);
+        }
+        gracePlot.MarkSold($"Contract {graceContract.Number} activated", salesRepId);
+        db.Contracts.Add(graceContract);
+
+        // ----- Michael: diaspora buyer, one instalment settled --------------------
+        var michaelContractDate = today.AddMonths(-2);
+        var michaelDeposit = decimal.Round(michaelPlot.Price * 0.25m, 2, MidpointRounding.AwayFromZero);
+        var michaelContract = Contract.Create(
+            $"CTR-{year}-0002", michael.Id, palmGrove.Id, michaelPlot.Id, null, null,
+            ContractType.PlotSale, michaelPlot.Currency, michaelPlot.Price, 0m, 0m, michaelDeposit,
+            salesRepId, "Diaspora buyer; quarterly remittances.", "Priority allocation for a corner plot.", now);
+        michaelContract.ContractDate = michaelContractDate;
+        michaelContract.ReplaceLines(
+        [
+            ContractLine.Create($"Plot {michaelPlot.PlotNumber} — {palmGrove.Name}",
+                QuoteLineType.Plot, michaelPlot.Id, 1, michaelPlot.Price, 0m, 0m)
+        ]);
+        var michaelPlan = PaymentPlan.Create(
+            michaelContract.Id, michaelContract.ContractValue, michaelDeposit, 18,
+            PaymentPlanFrequency.Monthly, michaelContractDate.AddMonths(1), michaelContractDate, null, 3);
+        michaelContract.PaymentPlans.Add(michaelPlan);
+        michaelContract.RecordDeposit(michaelDeposit);
+        michaelContract.Submit(now.AddMonths(-2));
+        michaelContract.Activate(now.AddMonths(-2));
+        michaelContract.EffectiveDate = michaelContractDate;
+        michaelContract.ActivatedAt = now.AddMonths(-2);
+        michaelContract.SignedAt = now.AddMonths(-2);
+        michaelContract.SignedByCustomer = true;
+
+        var michaelInstalments = michaelPlan.Instalments.OrderBy(i => i.Number).ToArray();
+        michaelInstalments[0].RecordPayment(michaelInstalments[0].AmountDue,
+            now.AddMonths(-1), $"SWIFT-{year}-8802", "Bank transfer", salesRepId);
+
+        michaelPlot.Reserve($"Contract {michaelContract.Number}", salesRepId);
+        michaelPlot.MarkSold($"Contract {michaelContract.Number} activated", salesRepId);
+        db.Contracts.Add(michaelContract);
+
+        // ----- Baraka: mixed-use buyer, freshly activated --------------------------
+        var barakaDeposit = decimal.Round(barakaPlot.Price * 0.2m, 2, MidpointRounding.AwayFromZero);
+        var barakaContract = Contract.Create(
+            $"CTR-{year}-0003", baraka.Id, riverside.Id, barakaPlot.Id, null, null,
+            ContractType.PlotSale, barakaPlot.Currency, barakaPlot.Price, 0m, 0m, barakaDeposit,
+            salesRepId, "Commercial plot for a logistics yard.", "Title transfer coordinated with legal.", now);
+        barakaContract.ReplaceLines(
+        [
+            ContractLine.Create($"Plot {barakaPlot.PlotNumber} — {riverside.Name}",
+                QuoteLineType.Plot, barakaPlot.Id, 1, barakaPlot.Price, 0m, 0m)
+        ]);
+        var barakaPlan = PaymentPlan.Create(
+            barakaContract.Id, barakaContract.ContractValue, barakaDeposit, 24,
+            PaymentPlanFrequency.Monthly, today.AddMonths(1), barakaContract.ContractDate, 2m, 5);
+        barakaContract.PaymentPlans.Add(barakaPlan);
+        barakaContract.RecordDeposit(barakaDeposit);
+        barakaContract.Submit(now);
+        barakaContract.Activate(now);
+        barakaContract.SignedAt = now;
+        barakaContract.SignedByCustomer = true;
+
+        barakaPlot.Reserve($"Contract {barakaContract.Number}", salesRepId);
+        barakaPlot.MarkSold($"Contract {barakaContract.Number} activated", salesRepId);
+        db.Contracts.Add(barakaContract);
+
+        // ----- Open quotes ---------------------------------------------------------
+        var quote1Plot = availablePalm.First(p => p.Id != gracePlot.Id && p.Id != michaelPlot.Id);
+        var quote1 = Quote.Create(
+            $"QUO-{year}-0001", neema?.Id, null, palmGrove.Id, quote1Plot.Id, quote1Plot.Currency,
+            21, salesRepId, "Prices valid for 21 days.", "Phased payment requested.", now);
+        quote1.ReplaceLines(
+        [
+            QuoteLine.Create($"Plot {quote1Plot.PlotNumber} — {palmGrove.Name}",
+                QuoteLineType.Plot, quote1Plot.Id, 1, quote1Plot.Price, 3m, 0m),
+            QuoteLine.Create("Legal and title transfer fees", QuoteLineType.Fee, null, 1, 1_500m, 0m, 0m)
+        ]);
+        quote1.Send(now.AddDays(-3));
+        db.Quotes.Add(quote1);
+
+        var quote2 = Quote.Create(
+            $"QUO-{year}-0002", kilimanjaro?.Id, null, riverside.Id, availableRiver[1].Id,
+            availableRiver[1].Currency, 30, salesRepId, "Commercial terms subject to board approval.",
+            "Logistics yard with room for expansion.", now);
+        quote2.ReplaceLines(
+        [
+            QuoteLine.Create($"Plot {availableRiver[1].PlotNumber} — {riverside.Name}",
+                QuoteLineType.Plot, availableRiver[1].Id, 1, availableRiver[1].Price, 0m, 0m)
+        ]);
+        db.Quotes.Add(quote2);
+
+        var quote3Plot = availablePalm.First(p =>
+            p.Id != gracePlot.Id && p.Id != michaelPlot.Id && p.Id != quote1Plot.Id);
+        var quote3 = Quote.Create(
+            $"QUO-{year}-0003", fatuma?.Id, null, palmGrove.Id, quote3Plot.Id, quote3Plot.Currency,
+            14, salesRepId, null, "First-time buyer exploring mortgage pre-approval.", now);
+        quote3.ReplaceLines(
+        [
+            QuoteLine.Create($"Plot {quote3Plot.PlotNumber} — {palmGrove.Name}",
+                QuoteLineType.Plot, quote3Plot.Id, 1, quote3Plot.Price, 5m, 0m)
+        ]);
+        db.Quotes.Add(quote3);
+
+        // ----- Targets -------------------------------------------------------------
+        var monthStart = new DateOnly(today.Year, today.Month, 1);
+        var monthEnd = monthStart.AddMonths(1).AddDays(-1);
+        var period = monthStart.ToString("MMM yyyy");
+
+        db.SalesTargets.AddRange(
+            SalesTarget.Create(period, monthStart, monthEnd, SalesTargetScope.Team,
+                "Sales team", null, 1_500_000m, 8, "USD", "Monthly revenue target."),
+            SalesTarget.Create(period, monthStart, monthEnd, SalesTargetScope.Development,
+                palmGrove.Name, palmGrove.Id, 800_000m, 4, "USD", "Palm Grove allocation target."));
+
+        if (salesRep is not null)
+        {
+            db.SalesTargets.Add(SalesTarget.Create(period, monthStart, monthEnd, SalesTargetScope.Rep,
+                salesRep.DisplayName, salesRep.Id, 400_000m, 2, "USD", "Individual quota."));
+        }
+
+        // ----- Discount approval in flight ----------------------------------------
+        db.DiscountRequests.Add(DiscountRequest.Create(
+            null, barakaContract.Id, DiscountRequestType.Percent, 5m,
+            "Repeat corporate buyer requesting a settlement discount.",
+            salesRepId, now.AddDays(-1)));
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static IEnumerable<string> ExpandPermissions(IEnumerable<string> patterns)
+    {
+        foreach (var pattern in patterns)
+        {
+            if (pattern is "*")
+            {
+                foreach (var permission in PermissionCatalog.All) yield return permission.Code;
+            }
+            else if (pattern.EndsWith(".*", StringComparison.Ordinal))
+            {
+                var prefix = pattern[..^1];
+                foreach (var permission in PermissionCatalog.All
+                             .Where(p => p.Code.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                {
+                    yield return permission.Code;
+                }
+            }
+            else
+            {
+                yield return pattern;
+            }
+        }
+    }
+
+    private static IEnumerable<string> ExpandModules(IEnumerable<string> patterns)
+    {
+        foreach (var pattern in patterns)
+        {
+            if (pattern is "*")
+            {
+                foreach (var module in ModuleCatalog.All) yield return module.Code;
+            }
+            else if (pattern.EndsWith(".*", StringComparison.Ordinal))
+            {
+                var prefix = pattern[..^1];
+                foreach (var module in ModuleCatalog.All
+                             .Where(m => m.Code.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                {
+                    yield return module.Code;
+                }
+            }
+            else
+            {
+                yield return pattern;
+            }
+        }
+    }
+
+    private sealed record RoleDefinition(
+        string Code,
+        string Name,
+        string Description,
+        string[] PermissionPatterns,
+        string[] ModulePatterns);
+}

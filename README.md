@@ -1,0 +1,372 @@
+# Real Estate Management System (REMS)
+
+A working, modular real-estate platform built with **ASP.NET Core Web API (.NET 10)** and a
+standalone **Blazor WebAssembly** client. The product name, theme, roles, permissions and
+per-user module access are configuration, not code.
+
+The repository currently implements four full business modules — **Properties**, **CRM**,
+**Customers** and **Sales / Revenue Operations** — plus the **Administration** core (users, roles,
+permissions, branding, audit). The remaining fourteen modules exist in the module catalogue,
+permission catalogue and navigation, and are routed to a roadmap screen until they are built.
+
+The full business requirements document is in [`docs/BRD.md`](docs/BRD.md).
+
+---
+
+## 1. Quick start
+
+### Prerequisites
+
+- .NET SDK 10.0 (the solution targets `net10.0`)
+- SQL Server LocalDB (`MSSQLLocalDB`) for local development
+- A browser
+
+### Run the API
+
+```powershell
+cd src/Rems.Api
+dotnet run --launch-profile http
+```
+
+- API: <http://localhost:5221>
+- OpenAPI / Scalar: <http://localhost:5221/scalar/v1>
+- Health: <http://localhost:5221/health>
+
+On first start the API applies EF Core migrations and seeds the module catalogue, permissions,
+roles, branding, demo users and demo estate/CRM/customer/sales data. The seeder is idempotent.
+
+### Run the client
+
+```powershell
+cd src/Rems.Web
+dotnet run --launch-profile http
+```
+
+- Client: <http://localhost:5183>
+
+The client reads `wwwroot/appsettings.json`:
+
+```json
+{ "ApiBaseUrl": "http://localhost:5221" }
+```
+
+### Demo accounts
+
+Demo accounts use the password **`Admin#12345`** unless the table states otherwise.
+
+| Account | Role | Modules |
+|---|---|---|
+| `admin@rems.local` | System Administrator | all |
+| `sales@rems.local` | Sales Representative | `properties`, `crm`, `sales` (Customers explicitly denied) |
+| `estate@rems.local` | Estate Manager | `properties` |
+| `auditor@rems.local` | Auditor | `core` (read-only) |
+| `care@rems.local` | Sales Representative (module-scoped) | `customers` only — password **`Care#12345`** |
+
+Sign in as `sales@rems.local` to see the revenue desk: Properties, CRM and Sales appear, while
+Customers is denied and `/api/v1/core/users` returns **403**. Sign in as `admin@rems.local` to
+manage access, branding and the audit trail.
+
+`care@rems.local` demonstrates the explicit allow-list: although its role carries a broader
+bundle, the user has one direct module grant (`customers`), so Properties and CRM disappear from
+navigation and their APIs return **403**. It can read and update customers and log interactions,
+but the API returns masked identification/BVN values and rejects KYC verification unless
+`customers.sensitive.read` or `customers.kyc.verify` is granted directly.
+
+The seeder also creates six demo customers (individuals and a company), KYC documents,
+interactions, a linked reservation and a converted CRM lead so the 360° view has real data.
+
+---
+
+## 2. Solution layout
+
+```
+rems/
+├─ Rems.sln
+├─ Directory.Build.props          # net10.0, nullable, warnings as errors off, implicit usings
+├─ Directory.Packages.props       # central package versions (no monetised packages)
+├─ src/
+│  ├─ Rems.SharedKernel/          # Entity, AggregateRoot, Result, PagedResult, messaging contracts,
+│  │                              # domain events, ICurrentUser, IClock, exceptions
+│  ├─ Rems.Core/                  # module & permission catalogues, identity/access entities,
+│  │                              # AppProfile, AuditEntry, OutboxMessage, dispatcher + pipeline,
+│  │                              # auth/me/users/roles/settings/audit/dashboard features
+│  ├─ Rems.Infrastructure/        # RemsDbContext, configurations, migrations, audit interceptor,
+│  │                              # access service, JWT tokens, Dapper connection factory, seeder,
+│  │                              # reservation expiry worker
+│  ├─ Rems.Modules.Properties/    # developments, phases, blocks, plots, reservations
+│  ├─ Rems.Modules.Crm/           # leads, activities, opportunities
+│  ├─ Rems.Modules.Customers/     # customer master, KYC documents, interactions, 360 view
+│  ├─ Rems.Modules.Sales/         # quotes, contracts, payment plans, targets, discounts
+│  ├─ Rems.Api/                   # minimal API host, JWT, CORS, OpenAPI/Scalar, exception mapping
+│  └─ Rems.Web/                   # Blazor WASM UI, design system, pages, API client
+└─ tests/
+   ├─ Rems.UnitTests/             # domain invariants and catalogue consistency
+   └─ Rems.ArchitectureTests/     # dependency direction, no repositories, handler boundaries
+```
+
+### Dependency direction
+
+```
+SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales)
+                     ↑
+                Infrastructure
+                     ↑
+                    Api  ←  Web (HTTP only)
+```
+
+Modules depend on `IApplicationDbContext` and `IClock` from Core — never on the concrete
+`RemsDbContext`, Infrastructure, the API, or each other. There is **no repository layer**:
+handlers query and persist through `IApplicationDbContext`; Dapper is available for read models.
+
+---
+
+## 3. Architecture
+
+### Vertical slices + in-house dispatcher
+
+Each feature is a folder with its command/query record, validator, handler and DTOs. The
+dispatcher (`ISender`) resolves handlers from DI and runs a pipeline:
+
+1. **Logging** — request name and timing
+2. **Authorization** — `ISecuredRequest` module + permission gates
+3. **Validation** — FluentValidation
+4. **Performance** — slow-request warning
+
+No MediatR, AutoMapper, MassTransit, Hangfire or other monetised dependency is used. Mapping is
+manual and explicit.
+
+### Data access
+
+- EF Core for writes and transactional reads
+- One `RemsDbContext` in phase 1, with entities isolated by schema:
+  `core`, `audit`, `prop`, `crm`, `crx`, `sor`
+- Soft delete, `RowVersion` concurrency tokens, `CreatedAt/By`, `ModifiedAt/By`
+- `AuditSaveChangesInterceptor` writes an immutable audit row for every change, including a
+  SHA-256 hash chain (`PrevHash` → `RowHash`)
+- Domain events are collected into an outbox table for future asynchronous processing
+- `ReservationExpiryWorker` expires holds and releases plots
+
+### Validation layers
+
+1. **UI** — required fields and friendly messages before calling the API
+2. **Application** — FluentValidation on every command/query
+3. **Domain** — aggregate methods enforce invariants (for example, a plot cannot be sold
+   unless it is reserved)
+
+Errors are returned as RFC 7807 problem details; domain error codes are preserved.
+
+### Authentication and access
+
+- JWT bearer tokens (HS256) with configurable issuer, audience, key and expiry
+- Password hashing with `PasswordHasher<AppUser>`
+- Access is computed from role bundles + direct user permissions + direct module grants;
+  explicit **deny wins**
+- A per-user module assignment is an **allow-list**: selecting only Customers for a Sales
+  Representative hides Properties and CRM from that user, and their APIs return **403**
+- `RequireExplicitModuleAssignment` (default `true`) means a user sees nothing until granted
+- Every module endpoint carries `.RequireModule("…")` and `.RequirePermission("…")`
+- The client hides unassigned modules from navigation and the dashboard module list
+
+### Configuration, not code
+
+`AppProfile` stores the product name (default **Real Estate Management System**), short name,
+tagline, primary/accent colours, support email, locale, time zone, fiscal-year start and the
+module-assignment policy. The client applies the colours at runtime through CSS variables.
+
+---
+
+## 4. What is implemented
+
+### Administration (`core`, `/admin`)
+
+- Login, current user, navigation, branding
+- Users: list/search/paginate, create, manage roles, direct permissions and module grants
+- Roles: catalogue, permissions per role, create role
+- Permissions and modules catalogues
+- Branding & settings editor
+- Audit trail with filters, pagination and hash-chain verification
+- Dashboard metrics and charts
+
+### Properties (`/properties`)
+
+- Developments (code, location, status, map coordinates)
+- Plot inventory (type, area, price, status, facing, GeoJSON geometry, centroid)
+- Reservations with deposits, hold windows, extensions and expiry
+- Status history on every plot transition
+- Create development, create plot, reserve plot, cancel reservation
+
+### CRM (`/crm`)
+
+- Leads with source, score, budget, interest and marketing consent
+- Stage changes with lost reasons
+- Activities (call, email, meeting, site visit, task, note) with due dates
+- Lead history expansion and conversion to customer
+- Pipeline summary
+
+### Customers (`/customers`, schema `crx`)
+
+- Customer master for individuals and companies: contacts, address, nationality,
+  occupation/employer, preferred channel and language, tags and notes
+- Lifecycle status (`Prospect`, `Onboarding`, `Active`, `Suspended`, `Closed`, `Blacklisted`)
+  with a reason on every change, plus risk rating, credit limit and currency
+- KYC documents (national ID, passport, driving licence, voter ID, business licence, TIN,
+  proof of address, bank statement, other) with issue/expiry dates, verification and rejection
+- Interaction log across call, email, meeting, SMS, WhatsApp, portal and walk-in channels,
+  with direction, outcome, duration and follow-up date
+- 360° customer view: profile, KYC, interactions, linked CRM leads and property reservations
+  (Dapper read model spanning `crm.Leads` and `prop.Reservations`)
+- Idempotent CRM lead → customer conversion through the `ICustomerProvisioner` core contract,
+  so CRM never references the Customers assembly
+- Customer numbers are generated as `CUS-######`; the list supports search, type/status/KYC/risk
+  filters and pagination
+- Identification number and BVN are encrypted at rest with AES-256-GCM and masked in API
+  responses unless the caller has `customers.sensitive.read`; `TaxId` is masked in audit
+  payloads but not encrypted
+
+### Sales / Revenue Operations (`/sales`, schema `sor`)
+
+- Dashboard with contracted value, collected, outstanding, average contract, overdue exposure,
+  bookings by month, contracts by status, target attainment, rep leaderboard and top developments
+- Quotes with priced lines (plot, unit, service, fee, discount), validity, tax, terms, rep and a
+  `Draft → Sent → Accepted → Converted` lifecycle; accepted quotes convert to draft contracts
+- Contracts for plot sale, unit sale, off-plan, resale and lease-to-own, with lines, deposit,
+  discount, tax and special conditions; `Draft → PendingApproval → Active → Suspended →
+  Completed/Cancelled`
+- One live contract per plot, enforced in the handler and supported by a filtered unique index;
+  activation marks the plot sold and cancellation returns it to market through
+  `ISalesInventoryCoordinator`
+- Payment plans with deposit, 1–240 instalments, monthly/quarterly/bi-annual/annual frequency,
+  escalation, grace period, live preview and a deterministic schedule whose final instalment
+  absorbs rounding
+- Instalment payments with amount, reference, method and recorder; balance and status are derived
+  (`Pending`, `Due`, `PartPaid`, `Paid`, `Overdue`, `Waived`, `Cancelled`), and a payment can never
+  exceed the outstanding balance
+- Deposit recording with short-payment and duplicate-payment protection
+- Sales targets by period and scope (`Rep`, `Team`, `Branch`, `Development`) with attainment
+- Discount requests (percentage or amount) with a mandatory reason, approval/rejection and a full
+  decision trail
+- Cross-module lookups for customers, developments, plots and users via Dapper, so Sales never
+  references another module's assembly
+- Tabbed UI: Overview, Quotes, Contracts, Targets and Approvals, with create/detail modals,
+  quote conversion, contract transitions, payment-plan preview, deposit/payment capture and
+  discount decisions
+
+### Module catalogue
+
+`core`, `properties`, `crm`, `customers`, `sales`, `accounting`, `procurement`, `inventory`,
+`investment`, `budgeting`, `assets`, `hr`, `documents`, `messaging`, `marketing`, `workspace`,
+`helpdesk`, `reports`, `settings` — 19 modules in total. Four business modules plus the core are
+implemented; the other fourteen are visible only when granted and lead to a roadmap screen.
+
+---
+
+## 5. API surface (implemented)
+
+| Area | Endpoint |
+|---|---|
+| Auth | `POST /api/v1/auth/login`, `GET /api/v1/auth/branding` |
+| Me | `GET /api/v1/core/me`, `GET /api/v1/core/me/navigation` |
+| Dashboard | `GET /api/v1/core/dashboard` |
+| Users | `GET/POST /api/v1/core/users`, `GET/PUT /api/v1/core/users/{id}/access` |
+| Roles | `GET/POST /api/v1/core/roles`, `GET /api/v1/core/permissions`, `GET /api/v1/core/modules` |
+| Settings | `GET/PUT /api/v1/core/settings/profile` |
+| Audit | `GET /api/v1/core/audit`, `GET /api/v1/core/audit/verify` |
+| Properties | `/api/v1/properties/developments`, `/plots`, `/reservations` |
+| CRM | `/api/v1/crm/leads`, `/leads/{id}/activities`, `/leads/{id}/status`, `/leads/{id}/convert`, `/opportunities` |
+| Customers | `/api/v1/customers`, `/{id}`, `/{id}/360`, `/{id}/kyc`, `/{id}/kyc/{documentId}/verify`, `/{id}/kyc/{documentId}/reject`, `/{id}/interactions`, `/{id}/status`, `/summary` |
+| Sales | `/api/v1/sales/dashboard`, `/quotes`, `/quotes/{id}`, `/quotes/{id}/send`, `/accept`, `/reject`, `/convert`, `/contracts`, `/contracts/{id}`, `/submit`, `/activate`, `/suspend`, `/resume`, `/cancel`, `/complete`, `/contracts/{id}/payment-plan`, `/payments`, `/deposit`, `/targets`, `/discounts`, `/lookups/customers`, `/lookups/developments`, `/lookups/plots`, `/lookups/users` |
+
+All list endpoints are paginated (`page`, `pageSize`, `search`, module-specific filters).
+
+---
+
+## 6. Build and test
+
+```powershell
+dotnet build Rems.sln
+
+dotnet test tests/Rems.UnitTests/Rems.UnitTests.csproj
+dotnet test tests/Rems.ArchitectureTests/Rems.ArchitectureTests.csproj
+```
+
+The unit tests cover plot lifecycle invariants, reservation rules, development creation,
+catalogue consistency, customer aggregate/KYC/interaction rules, idempotent lead conversion,
+AES-256-GCM secret protection, sales quote/contract/payment-plan/target/discount invariants, and
+EF Core aggregate-child tracking (new status-history, reservation-extension, KYC and instalment
+rows are inserted, never updated). The architecture tests enforce:
+
+- SharedKernel has no platform dependencies
+- Core does not reference Infrastructure, the API or modules
+- Modules do not reference each other, Infrastructure or the API
+- No `*Repository` types exist
+- Handlers never take a concrete `DbContext`
+- Every module exposes an endpoint registration entry point
+
+### Migrations
+
+```powershell
+cd src/Rems.Api
+dotnet ef migrations add <Name> --project ../Rems.Infrastructure --startup-project .
+dotnet ef database update --project ../Rems.Infrastructure --startup-project .
+```
+
+The API also migrates automatically on startup.
+
+---
+
+## 7. Configuration reference
+
+`src/Rems.Api/appsettings.json`:
+
+```jsonc
+{
+  "ConnectionStrings": {
+    "Default": "Server=(localdb)\\MSSQLLocalDB;Database=RemsDb;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True"
+  },
+  "Jwt": {
+    "Issuer": "rems",
+    "Audience": "rems-web",
+    "SigningKey": "<development key — replace in production>",
+    "ExpiryMinutes": 480
+  },
+  "Cors": {
+    "AllowedOrigins": ["http://localhost:5183", "https://localhost:7134"]
+  }
+}
+```
+
+Change the JWT signing key and connection string before any non-development deployment. The
+current key is committed only so the demo runs out of the box.
+
+---
+
+## 8. Deliberate scope
+
+- **Multitenancy is out of scope** for this phase; the data model is single-organisation.
+- One shared `RemsDbContext` is used; module schemas keep boundaries enforceable and a split
+  into per-module contexts remains possible without changing handlers.
+- Fourteen catalogue modules are planned, not built. They are navigable to a roadmap page and
+  their permissions can already be granted.
+- Invoicing, revenue recognition, the configurable approval engine, contract amendments,
+  cancellations/refunds, document generation/e-signature, title transfer, handover and
+  commissions are deliberately deferred; the sales desk, contracts and collection schedule are
+  complete.
+- Customer statements, dunning, promise-to-pay, disputes and the customer self-service portal
+  are deliberately deferred; the customer master, KYC, interactions and 360° view are complete.
+- No git history is included; the repository is a plain working tree.
+
+---
+
+## 9. Design system
+
+The client uses a custom CSS design system (`wwwroot/css/app.css`) with no Bootstrap or UI
+component library:
+
+- White sidebar and card surfaces, teal brand, amber accent
+- Runtime `--brand` / `--accent` variables driven by the app profile
+- Cards, stat tiles, tables, chips, tabs, modals, toasts, bar charts, paginated lists
+- Responsive shell with a collapsible sidebar
+- Split-screen login with live branding
+
+Product name, colours and tagline are editable at **Administration → Branding & settings** and
+take effect across the shell immediately.

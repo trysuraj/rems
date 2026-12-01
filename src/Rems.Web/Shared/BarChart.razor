@@ -1,0 +1,34 @@
+@if (Points.Count == 0)
+{
+    <p class="muted small">No data recorded yet.</p>
+}
+else
+{
+    <div class="bar-chart">
+        @foreach (var point in Points)
+        {
+            <div class="bar-row">
+                <span class="bar-label">@Label(point.Label)</span>
+                <div class="bar-track">
+                    <div class="bar-fill" style="width: @(Percentage(point.Value))%"></div>
+                </div>
+                <span class="bar-value">@point.Value</span>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<ChartPoint> Points { get; set; } = [];
+
+    private int _max => Points.Count == 0 ? 1 : Math.Max(Points.Max(p => p.Value), 1);
+
+    private int Percentage(int value) => (int)Math.Round(value * 100.0 / _max);
+
+    private static string Label(string label)
+    {
+        if (string.IsNullOrWhiteSpace(label)) return label;
+        var spaced = System.Text.RegularExpressions.Regex.Replace(label, "(\\B[A-Z])", " $1");
+        return spaced.Length > 18 ? spaced[..18] : spaced;
+    }
+}

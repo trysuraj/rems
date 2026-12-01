@@ -1,0 +1,113 @@
+﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject AppState State
+@inject AuthService Auth
+@inject NavigationManager Navigation
+
+<div class="shell" style="--brand:@State.PrimaryColor; --accent:@State.AccentColor">
+    <aside class="sidebar @(_menuOpen ? "is-open" : string.Empty)">
+        <a class="brand" href="/">
+            <span class="brand-mark">@BrandMark</span>
+            <span class="brand-copy">
+                <strong>@State.ProductName</strong>
+                <small>@State.ProductShortName workspace</small>
+            </span>
+        </a>
+
+        <NavMenu />
+
+        <div class="sidebar-footer">
+            <div class="tenant-chip">
+                <span class="dot"></span>
+                <div>
+                    <strong>@State.ProductShortName</strong>
+                    <small>Single organisation</small>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <div class="main">
+        <header class="topbar">
+            <button class="icon-button menu-toggle" @onclick="ToggleMenu" aria-label="Toggle navigation"><AppIcon Name="menu" Size="20" /></button>
+            <div class="topbar-context">
+                <span class="eyebrow">Workspace</span>
+                <span class="topbar-tagline">@State.Tagline</span>
+            </div>
+
+            <AuthorizeView>
+                <Authorized>
+                    <div class="topbar-actions">
+                        <div class="user-chip">
+                            <span class="avatar">@Initials</span>
+                            <div class="user-copy">
+                                <strong>@(State.Me?.DisplayName ?? "Signed in")</strong>
+                                <small>@(State.Me?.JobTitle ?? State.Me?.Email)</small>
+                            </div>
+                        </div>
+                        <button class="btn btn-ghost" @onclick="SignOutAsync"><AppIcon Name="logout" Size="16" /> Sign out</button>
+                    </div>
+                </Authorized>
+            </AuthorizeView>
+        </header>
+
+        <main class="content">
+            @Body
+        </main>
+    </div>
+
+    @if (_menuOpen)
+    {
+        <div class="scrim" @onclick="CloseMenu"></div>
+    }
+</div>
+
+@code {
+    private bool _menuOpen;
+
+    private string BrandMark =>
+        string.IsNullOrWhiteSpace(State.ProductShortName)
+            ? "R"
+            : State.ProductShortName[..Math.Min(2, State.ProductShortName.Length)];
+
+    private string Initials
+    {
+        get
+        {
+            var name = State.Me?.DisplayName;
+            if (string.IsNullOrWhiteSpace(name)) return "?";
+            var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return parts.Length == 1
+                ? parts[0][..1].ToUpperInvariant()
+                : (parts[0][..1] + parts[^1][..1]).ToUpperInvariant();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        State.Changed += OnStateChanged;
+        try
+        {
+            await State.LoadAsync();
+        }
+        catch (ApiException ex) when (ex.IsUnauthorized || ex.IsForbidden)
+        {
+            await Auth.LogoutAsync();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+    }
+
+    private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void ToggleMenu() => _menuOpen = !_menuOpen;
+
+    private void CloseMenu() => _menuOpen = false;
+
+    private async Task SignOutAsync()
+    {
+        await Auth.LogoutAsync();
+        Navigation.NavigateTo("/login", replace: true);
+    }
+
+    public void Dispose() => State.Changed -= OnStateChanged;
+}

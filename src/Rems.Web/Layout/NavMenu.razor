@@ -1,0 +1,52 @@
+﻿@inject AppState State
+@implements IDisposable
+
+<nav class="nav">
+    <NavLink class="nav-item" href="/" Match="NavLinkMatch.All">
+        <span class="nav-icon nav-icon-home"><AppIcon Name="dashboard" Size="17" /></span>
+        <span class="nav-label">Dashboard</span>
+    </NavLink>
+
+    @foreach (var item in State.Navigation.Where(i => !i.Code.Equals("core", StringComparison.OrdinalIgnoreCase)))
+    {
+        <NavLink class="nav-item" href="@HrefFor(item)">
+            <span class="nav-icon"><AppIcon Name="@IconFor(item)" Size="17" /></span>
+            <span class="nav-label">@item.Name</span>
+        </NavLink>
+    }
+
+    @if (State.HasModule("core"))
+    {
+        <div class="nav-section">Administration</div>
+
+        <NavLink class="nav-item nav-sub" href="/admin/users">
+            <span class="nav-icon"><AppIcon Name="people" Size="15" /></span><span class="nav-label">Users</span>
+        </NavLink>
+        <NavLink class="nav-item nav-sub" href="/admin/roles">
+            <span class="nav-icon"><AppIcon Name="shield-check" Size="15" /></span><span class="nav-label">Roles &amp; permissions</span>
+        </NavLink>
+        <NavLink class="nav-item nav-sub" href="/admin/settings">
+            <span class="nav-icon"><AppIcon Name="sliders" Size="15" /></span><span class="nav-label">Branding &amp; settings</span>
+        </NavLink>
+        <NavLink class="nav-item nav-sub" href="/admin/audit">
+            <span class="nav-icon"><AppIcon Name="audit" Size="15" /></span><span class="nav-label">Audit trail</span>
+        </NavLink>
+    }
+</nav>
+
+@code {
+    private static readonly HashSet<string> Implemented =
+        new(StringComparer.OrdinalIgnoreCase) { "properties", "crm", "customers", "sales" };
+
+    protected override void OnInitialized() => State.Changed += OnStateChanged;
+
+    private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private static string HrefFor(NavigationItem item) =>
+        Implemented.Contains(item.Code) ? item.Route : $"/coming-soon/{item.Code}";
+
+    private static string IconFor(NavigationItem item) =>
+        string.IsNullOrWhiteSpace(item.Icon) ? item.Code : item.Icon;
+
+    public void Dispose() => State.Changed -= OnStateChanged;
+}

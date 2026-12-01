@@ -1,0 +1,173 @@
+<svg class="app-icon @Class"
+     width="@Size"
+     height="@Size"
+     viewBox="0 0 24 24"
+     fill="none"
+     stroke="currentColor"
+     stroke-width="@StrokeWidth"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     aria-hidden="true"
+     focusable="false">
+    @((MarkupString)Shape(Name))
+</svg>
+
+@code {
+    [Parameter] public string? Name { get; set; }
+    [Parameter] public int Size { get; set; } = 18;
+    [Parameter] public double StrokeWidth { get; set; } = 1.8;
+    [Parameter] public string? Class { get; set; }
+
+    private static string Shape(string? name) => name?.Trim().ToLowerInvariant() switch
+    {
+        "grid" or "dashboard" =>
+            """<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>""",
+
+        "buildings" or "building" or "properties" =>
+            """<path d="M4 21h16"/><path d="M6 21V4a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v17"/><path d="M15 9h3a1 1 0 0 1 1 1v11"/><path d="M9 7h3M9 11h3M9 15h3"/>""",
+
+        "person-lines-fill" or "crm" or "lead" =>
+            """<circle cx="9" cy="8" r="3"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/><path d="M16 7h5M16 11h4M16 15h3"/>""",
+
+        "people-fill" or "people" or "customers" or "users" =>
+            """<circle cx="9" cy="8" r="3"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/><path d="M15.5 5.6a3 3 0 0 1 0 4.8"/><path d="M17.5 14.7A4.6 4.6 0 0 1 21 19.2"/>""",
+
+        "user-plus" or "new-user" =>
+            """<circle cx="9" cy="8" r="3"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/><path d="M18 8v6M15 11h6"/>""",
+
+        "receipt" or "sales" or "sor" =>
+            """<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6M9 16h3"/>""",
+
+        "calculator" or "accounting" =>
+            """<rect x="5" y="3" width="14" height="18" rx="2"/><rect x="8" y="6" width="8" height="4" rx="1"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/>""",
+
+        "cart" or "procurement" =>
+            """<circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/><path d="M3 4h2l2.4 10.4a2 2 0 0 0 2 1.6h7.6a2 2 0 0 0 2-1.6L21 7H6"/>""",
+
+        "box-seam" or "box" or "inventory" =>
+            """<path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><path d="M3.3 8.3L12 13l8.7-4.7M12 13v8"/><path d="M7.5 5.5l9 5"/>""",
+
+        "graph-up-arrow" or "trend" or "investment" =>
+            """<path d="M3 17l5-5 4 4 8-8"/><path d="M15 8h5v5"/>""",
+
+        "wallet2" or "wallet" or "budgeting" =>
+            """<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H19a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5.5A2.5 2.5 0 0 1 3 17.5v-10z"/><path d="M3 8h18"/><path d="M16 13h3"/>""",
+
+        "tools" or "assets" or "wrench" =>
+            """<path d="M14.5 4.5a4.5 4.5 0 0 0-5.9 5.9L3 16v3.5A1.5 1.5 0 0 0 4.5 21H8l5.6-5.6a4.5 4.5 0 0 0 5.9-5.9l-3 3-2.6-2.6 3-3z"/>""",
+
+        "person-badge" or "hr" or "people-module" =>
+            """<rect x="4" y="4" width="16" height="17" rx="2"/><circle cx="12" cy="10" r="2.5"/><path d="M8 17a4 4 0 0 1 8 0"/><path d="M9 4V2h6v2"/>""",
+
+        "folder2-open" or "folder" or "documents" =>
+            """<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>""",
+
+        "chat-dots" or "chat" or "messaging" =>
+            """<path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/>""",
+
+        "megaphone" or "marketing" =>
+            """<path d="M4 9v6a2 2 0 0 0 2 2h2l10 4V3L8 7H6a2 2 0 0 0-2 2z"/><path d="M8 17v3a2 2 0 0 0 4 0v-1"/><path d="M20 8a4 4 0 0 1 0 8"/>""",
+
+        "kanban" or "workspace" or "columns" =>
+            """<rect x="3" y="4" width="5" height="16" rx="1.2"/><rect x="10" y="4" width="5" height="10" rx="1.2"/><rect x="17" y="4" width="4" height="13" rx="1.2"/>""",
+
+        "life-preserver" or "helpdesk" or "help" =>
+            """<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M5.6 5.6l3.8 3.8M14.6 14.6l3.8 3.8M18.4 5.6l-3.8 3.8M9.4 14.6l-3.8 3.8"/>""",
+
+        "bar-chart" or "reports" or "chart" =>
+            """<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>""",
+
+        "gear" or "settings" or "settings-module" =>
+            """<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5v.1h-4v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1-2.8-2.8.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H2v-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1 2.8-2.8.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.5V2h4v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1 2.8 2.8-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1h.1v4h-.1a1.7 1.7 0 0 0-1.5 1z"/>""",
+
+        "shield-check" or "shield" or "roles" or "permissions" =>
+            """<path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/>""",
+
+        "key" or "access" =>
+            """<circle cx="8" cy="12" r="4"/><path d="M12 12h9M17 12v3M20 12v2"/>""",
+
+        "sliders" or "branding" =>
+            """<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--surface)"/><circle cx="15" cy="12" r="2" fill="var(--surface)"/><circle cx="7" cy="18" r="2" fill="var(--surface)"/>""",
+
+        "audit" or "history" or "clipboard-check" =>
+            """<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11l2 2 4-4"/>""",
+
+        "search" or "magnifier" =>
+            """<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/>""",
+
+        "plus" or "add" =>
+            """<path d="M12 5v14M5 12h14"/>""",
+
+        "close" or "x" =>
+            """<path d="M6 6l12 12M18 6L6 18"/>""",
+
+        "menu" or "hamburger" =>
+            """<path d="M4 7h16M4 12h16M4 17h16"/>""",
+
+        "logout" or "sign-out" =>
+            """<path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5"/><path d="M14 8l4 4-4 4M18 12H9"/>""",
+
+        "check" or "tick" =>
+            """<path d="M4 12.5l5 5L20 6.5"/>""",
+
+        "chevron-left" =>
+            """<path d="M15 6l-6 6 6 6"/>""",
+
+        "chevron-right" =>
+            """<path d="M9 6l6 6-6 6"/>""",
+
+        "arrow-left" =>
+            """<path d="M20 12H4M10 6l-6 6 6 6"/>""",
+
+        "arrow-right" =>
+            """<path d="M4 12h16M14 6l6 6-6 6"/>""",
+
+        "map-pin" or "location" =>
+            """<path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>""",
+
+        "calendar" or "date" =>
+            """<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>""",
+
+        "filter" =>
+            """<path d="M3 5h18l-7 8v6l-4 2v-8L3 5z"/>""",
+
+        "download" or "export" =>
+            """<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>""",
+
+        "alert" or "warning" =>
+            """<path d="M12 3l10 18H2L12 3z"/><path d="M12 9v5M12 18h.01"/>""",
+
+        "refresh" =>
+            """<path d="M20 5v5h-5M4 19v-5h5"/><path d="M5.5 9a7 7 0 0 1 11.4-2.6L20 10M18.5 15a7 7 0 0 1-11.4 2.6L4 14"/>""",
+
+        "mail" or "email" =>
+            """<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>""",
+
+        "phone" or "call" =>
+            """<path d="M5 4h3l2 5-3 2a12 12 0 0 0 6 6l2-3 5 2v3a1 1 0 0 1-1 1A17 17 0 0 1 4 5a1 1 0 0 1 1-1z"/>""",
+
+        "file-text" or "quote" or "document" =>
+            """<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8l-5-5z"/><path d="M14 3v5h5M8 13h8M8 17h5"/>""",
+
+        "contract" or "agreement" =>
+            """<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8l-5-5z"/><path d="M14 3v5h5"/><path d="M8 13l2 2 4-4M8 18h5"/>""",
+
+        "target" or "goal" =>
+            """<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>""",
+
+        "tag" or "discount" =>
+            """<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9z"/><circle cx="8" cy="8" r="1.5"/>""",
+
+        "credit-card" or "payment" =>
+            """<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h3"/>""",
+
+        "clock" or "due" =>
+            """<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>""",
+
+        "inbox" or "empty" =>
+            """<path d="M4 5h16v10h-4l-2 3H10l-2-3H4V5z"/><path d="M4 15h4l2 3h4l2-3h4"/>""",
+
+        _ =>
+            """<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12h8M12 8v8"/>"""
+    };
+}

@@ -1,0 +1,149 @@
+@page "/login"
+@layout LoginLayout
+@attribute [AllowAnonymous]
+@inject ApiClient Api
+@inject AuthService Auth
+@inject AuthenticationStateProvider AuthState
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in</PageTitle>
+
+<div class="login-shell" style="--brand:@_primary; --accent:@_accent">
+    <section class="login-visual">
+        <div class="login-visual-inner">
+            <span class="pill">@(_branding?.ProductShortName ?? "REMS") platform</span>
+            <h1>@(_branding?.ProductName ?? "Real Estate Management System")</h1>
+            <p>@(_branding?.Tagline ?? "Developments, sales and operations in one platform.")</p>
+
+            <ul class="login-points">
+                <li><span><AppIcon Name="buildings" Size="14" /></span> Developments, plots and reservations in one place.</li>
+                <li><span><AppIcon Name="crm" Size="14" /></span> A CRM pipeline wired to the estate inventory.</li>
+                <li><span><AppIcon Name="shield-check" Size="14" /></span> Module access and audit evidence on every action.</li>
+            </ul>
+
+            <div class="login-metric-row">
+                <div><strong>19</strong><small>modules</small></div>
+                <div><strong>3</strong><small>validation layers</small></div>
+                <div><strong>100%</strong><small>audited</small></div>
+            </div>
+        </div>
+    </section>
+
+    <section class="login-form-panel">
+        <div class="login-form-card">
+            <div class="login-brand">
+                <span class="brand-mark">@_mark</span>
+                <div>
+                    <strong>@(_branding?.ProductName ?? "Real Estate Management System")</strong>
+                    <small>Sign in to your workspace</small>
+                </div>
+            </div>
+
+            <h2>Welcome back</h2>
+            <p class="muted">Use your work account to continue.</p>
+
+            @if (!string.IsNullOrWhiteSpace(_error))
+            {
+                <div class="alert alert-danger">@_error</div>
+            }
+
+            <EditForm Model="_model" OnValidSubmit="SignInAsync">
+                <DataAnnotationsValidator />
+
+                <label class="field">
+                    <span>Email address</span>
+                    <InputText @bind-Value="_model.Email" type="email" autocomplete="username" placeholder="you@company.com" />
+                </label>
+
+                <label class="field">
+                    <span>Password</span>
+                    <InputText @bind-Value="_model.Password" type="password" autocomplete="current-password" placeholder="••••••••" />
+                </label>
+
+                <button class="btn btn-primary btn-block" type="submit" disabled="@_busy">
+                    @if (_busy)
+                    {
+                        <span class="spinner spinner-sm"></span>
+                        <text>Signing in…</text>
+                    }
+                    else
+                    {
+                        <AppIcon Name="logout" Size="16" />
+                        <text>Sign in</text>
+                    }
+                </button>
+            </EditForm>
+
+            <div class="demo-hint">
+                <strong>Demo accounts</strong>
+                <span>admin@rems.local · Admin#12345</span>
+                <span>sales@rems.local · Admin#12345</span>
+                <span>auditor@rems.local · Admin#12345</span>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    private readonly LoginModel _model = new();
+    private BrandingDto? _branding;
+    private bool _busy;
+    private string? _error;
+
+    private string _primary => _branding?.PrimaryColor ?? "#0f766e";
+    private string _accent => _branding?.AccentColor ?? "#f59e0b";
+    private string _mark => string.IsNullOrWhiteSpace(_branding?.ProductShortName)
+        ? "R"
+        : _branding!.ProductShortName[..Math.Min(2, _branding.ProductShortName.Length)];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _branding = await Api.GetAsync<BrandingDto>("/api/v1/auth/branding");
+        }
+        catch
+        {
+            _branding = null;
+        }
+
+        var state = await AuthState.GetAuthenticationStateAsync();
+        if (state.User.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo("/");
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            await Auth.LoginAsync(_model.Email, _model.Password);
+            Navigation.NavigateTo(string.IsNullOrWhiteSpace(ReturnUrl) ? "/" : "/" + ReturnUrl.TrimStart('/'));
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to reach the API. Check that the server is running.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public sealed class LoginModel
+    {
+        public string Email { get; set; } = "admin@rems.local";
+        public string Password { get; set; } = "Admin#12345";
+    }
+}

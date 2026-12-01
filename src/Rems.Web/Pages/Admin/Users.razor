@@ -1,0 +1,518 @@
+@page "/admin/users"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Users</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Users" Subtitle="Accounts, role bundles and per-user module access.">
+        <Actions>
+            @if (State.Can("core.users.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenCreate"><AppIcon Name="user-plus" Size="16" /> New user</button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (State.Me is not null && !State.HasModule("core"))
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h2>Administration is not assigned to you</h2>
+            <p>The <code>core</code> module is hidden from your navigation and its APIs are blocked.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <section class="card">
+            <div class="table-toolbar">
+                <input class="search" type="search" placeholder="Search name or email…" @bind="_search" @bind:event="oninput" @onkeyup="OnSearchKey" />
+                <button class="btn btn-ghost btn-sm" @onclick="() => LoadUsers(1)">Search</button>
+                <span class="muted small" style="margin-left:auto;">@(_users?.TotalCount ?? 0) accounts</span>
+            </div>
+
+            @if (_loading)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading users…</div>
+            }
+            else if (_users is null || _users.Items.Count == 0)
+            {
+                <div class="table-empty">No users match the search.</div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>User</th>
+                                <th>Roles</th>
+                                <th>Modules</th>
+                                <th>Last sign-in</th>
+                                <th>Status</th>
+                                <th class="actions-cell">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var user in _users.Items)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="primary-cell">@user.DisplayName</div>
+                                        <div class="muted small">@user.Email</div>
+                                    </td>
+                                    <td>
+                                        <div class="row-wrap">
+                                            @foreach (var role in user.Roles)
+                                            {
+                                                <span class="badge badge-brand">@role</span>
+                                            }
+                                            @if (user.Roles.Count == 0)
+                                            {
+                                                <span class="muted small">No role</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div class="row-wrap">
+                                            @foreach (var module in user.Modules.Take(4))
+                                            {
+                                                <span class="badge badge-neutral">@module</span>
+                                            }
+                                            @if (user.Modules.Count > 4)
+                                            {
+                                                <span class="badge badge-neutral">+@(user.Modules.Count - 4)</span>
+                                            }
+                                            @if (user.Modules.Count == 0)
+                                            {
+                                                <span class="badge badge-danger">None</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td class="small nowrap">@(user.LastLoginAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Never")</td>
+                                    <td>
+                                        @if (user.IsSystemAdmin)
+                                        {
+                                            <span class="badge badge-info">System admin</span>
+                                        }
+                                        else if (user.IsActive)
+                                        {
+                                            <span class="badge badge-success">Active</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-danger">Disabled</span>
+                                        }
+                                    </td>
+                                    <td class="actions-cell">
+                                        @if (State.Can("core.users.assign-module"))
+                                        {
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenAccess(user)">Manage access</button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <Pager Page="_users.Page" TotalPages="_users.TotalPages" TotalCount="_users.TotalCount" OnChange="LoadUsers" />
+            }
+        </section>
+    }
+</div>
+
+@if (_showCreate)
+{
+    <div class="modal-backdrop" @onclick="() => _showCreate = false">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>New user</h2>
+                    <p>Roles bundle permissions; modules control what appears in the sidebar.</p>
+                </div>
+                <button class="icon-button" @onclick="() => _showCreate = false">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom: 1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Email</span>
+                        <input type="email" @bind="_createForm.Email" placeholder="name@company.com" maxlength="200" />
+                    </label>
+                    <label class="field">
+                        <span>Display name</span>
+                        <input @bind="_createForm.DisplayName" maxlength="160" />
+                    </label>
+                    <label class="field">
+                        <span>Job title</span>
+                        <input @bind="_createForm.JobTitle" maxlength="120" />
+                    </label>
+                    <label class="field">
+                        <span>Phone</span>
+                        <input type="tel" @bind="_createForm.PhoneNumber" maxlength="40" />
+                    </label>
+                    <label class="field">
+                        <span>Temporary password</span>
+                        <input type="password" @bind="_createForm.Password" autocomplete="new-password" />
+                    </label>
+                    <label class="field">
+                        <span>Account state</span>
+                        <select @bind="_createForm.IsActive">
+                            <option value="true">Active</option>
+                            <option value="false">Disabled</option>
+                        </select>
+                    </label>
+                </div>
+
+                <div class="field">
+                    <span>Roles</span>
+                    <div class="chip-select">
+                        @foreach (var role in _roles)
+                        {
+                            <button type="button" class="chip @(_createRoles.Contains(role.Code) ? "on" : "")" @onclick="() => Toggle(_createRoles, role.Code)">
+                                @role.Name
+                            </button>
+                        }
+                        @if (_roles.Count == 0)
+                        {
+                            <span class="muted small">No roles available.</span>
+                        }
+                    </div>
+                </div>
+
+                <div class="field">
+                    <span>Modules this user may open</span>
+                    <div class="chip-select">
+                        @foreach (var module in _modules)
+                        {
+                            <button type="button" class="chip @(_createModules.Contains(module.Code) ? "on" : "")" @onclick="() => Toggle(_createModules, module.Code)">
+                                <span class="mono">@module.ShortCode</span> @module.Name
+                            </button>
+                        }
+                    </div>
+                    <span class="hint">Unselected modules stay invisible in the UI and return 403 from the API.</span>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="() => _showCreate = false">Cancel</button>
+                <button class="btn btn-primary" @onclick="CreateUserAsync" disabled="@_saving">
+                    @(_saving ? "Creating…" : "Create user")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_accessTarget is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseAccess">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Manage access</h2>
+                    <p>@_accessTarget.DisplayName · @_accessTarget.Email</p>
+                </div>
+                <button class="icon-button" @onclick="CloseAccess">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom: 1rem;">@_formError</div>
+                }
+
+                @if (_accessLoading)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading current access…</div>
+                }
+                else
+                {
+                    @if (_accessTarget.IsSystemAdmin)
+                    {
+                        <div class="alert alert-info" style="margin-bottom: 1rem;">
+                            This account is a system administrator and always has every module and permission.
+                        </div>
+                    }
+
+                    <div class="field">
+                        <span>Roles</span>
+                        <div class="chip-select">
+                            @foreach (var role in _roles)
+                            {
+                                <button type="button" class="chip @(_accessRoles.Contains(role.Code) ? "on" : "")" @onclick="() => Toggle(_accessRoles, role.Code)">
+                                    @role.Name
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <span>Assigned modules</span>
+                        <div class="chip-select">
+                            @foreach (var module in _modules)
+                            {
+                                <button type="button" class="chip @(_accessModules.Contains(module.Code) ? "on" : "")" @onclick="() => Toggle(_accessModules, module.Code)">
+                                    <span class="mono">@module.ShortCode</span> @module.Name
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    @if (_accessDirectPermissions.Count > 0)
+                    {
+                        <p class="muted small">
+                            This account also has @_accessDirectPermissions.Count direct permission grant(s). They are preserved when you save.
+                        </p>
+                    }
+                }
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseAccess">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveAccessAsync" disabled="@(_saving || _accessLoading)">
+                    @(_saving ? "Saving…" : "Save access")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_toastVisible)
+{
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+}
+
+@code {
+    private PagedResult<UserSummaryDto>? _users;
+    private List<RoleDto> _roles = [];
+    private List<ModuleDto> _modules = [];
+    private bool _loading;
+    private string? _error;
+    private string _search = string.Empty;
+
+    private bool _showCreate;
+    private bool _saving;
+    private string? _formError;
+    private CreateUserForm _createForm = new();
+    private HashSet<string> _createRoles = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _createModules = new(StringComparer.OrdinalIgnoreCase);
+
+    private UserSummaryDto? _accessTarget;
+    private UserDetailDto? _accessDetail;
+    private bool _accessLoading;
+    private HashSet<string> _accessRoles = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _accessModules = new(StringComparer.OrdinalIgnoreCase);
+    private List<PermissionGrantDto> _accessDirectPermissions = [];
+
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadUsers(1);
+        await LoadLookupsAsync();
+    }
+
+    private async Task LoadUsers(int page)
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var search = Uri.EscapeDataString(_search);
+            _users = await Api.GetAsync<PagedResult<UserSummaryDto>>($"/api/v1/core/users?search={search}&page={page}&pageSize=12");
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadLookupsAsync()
+    {
+        try
+        {
+            _roles = (await Api.GetAsync<List<RoleDto>>("/api/v1/core/roles")).ToList();
+        }
+        catch (ApiException)
+        {
+            _roles = [];
+        }
+
+        try
+        {
+            _modules = (await Api.GetAsync<List<ModuleDto>>("/api/v1/core/modules")).ToList();
+        }
+        catch (ApiException)
+        {
+            _modules = [];
+        }
+    }
+
+    private async Task OnSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadUsers(1);
+    }
+
+    private void OpenCreate()
+    {
+        _createForm = new CreateUserForm();
+        _createRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _createModules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _formError = null;
+        _showCreate = true;
+    }
+
+    private async Task OpenAccess(UserSummaryDto user)
+    {
+        _accessTarget = user;
+        _accessDetail = null;
+        _accessLoading = true;
+        _formError = null;
+        _accessRoles = new HashSet<string>(user.Roles, StringComparer.OrdinalIgnoreCase);
+        _accessModules = new HashSet<string>(user.Modules, StringComparer.OrdinalIgnoreCase);
+        _accessDirectPermissions = [];
+
+        try
+        {
+            _accessDetail = await Api.GetAsync<UserDetailDto>($"/api/v1/core/users/{user.Id}");
+            _accessRoles = new HashSet<string>(_accessDetail.Roles, StringComparer.OrdinalIgnoreCase);
+            _accessModules = new HashSet<string>(_accessDetail.Modules, StringComparer.OrdinalIgnoreCase);
+            _accessDirectPermissions = _accessDetail.DirectPermissions.ToList();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _accessLoading = false;
+        }
+    }
+
+    private void CloseAccess()
+    {
+        _accessTarget = null;
+        _accessDetail = null;
+    }
+
+    private static void Toggle(HashSet<string> set, string code)
+    {
+        if (!set.Remove(code)) set.Add(code);
+    }
+
+    private async Task CreateUserAsync()
+    {
+        _formError = null;
+
+        if (string.IsNullOrWhiteSpace(_createForm.Email) ||
+            string.IsNullOrWhiteSpace(_createForm.DisplayName) ||
+            string.IsNullOrWhiteSpace(_createForm.Password))
+        {
+            _formError = "Email, display name and password are required.";
+            return;
+        }
+
+        if (_createForm.Password.Length < 8)
+        {
+            _formError = "The password must be at least 8 characters.";
+            return;
+        }
+
+        if (_createModules.Count == 0)
+        {
+            _formError = "Assign at least one module so the account can do something.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await Api.PostAsync<UserDetailDto>("/api/v1/core/users", new
+            {
+                email = _createForm.Email.Trim(),
+                displayName = _createForm.DisplayName.Trim(),
+                jobTitle = _createForm.JobTitle,
+                phoneNumber = _createForm.PhoneNumber,
+                password = _createForm.Password,
+                isActive = !string.Equals(_createForm.IsActive, "false", StringComparison.OrdinalIgnoreCase),
+                roleCodes = _createRoles.ToArray(),
+                moduleCodes = _createModules.ToArray(),
+                directPermissions = Array.Empty<object>()
+            });
+
+            _showCreate = false;
+            Notify("User created with the selected roles and modules.");
+            await LoadUsers(1);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task SaveAccessAsync()
+    {
+        if (_accessTarget is null) return;
+
+        _formError = null;
+        _saving = true;
+        try
+        {
+            await Api.PutAsync<UserDetailDto>($"/api/v1/core/users/{_accessTarget.Id}/access", new
+            {
+                roleCodes = _accessRoles.ToArray(),
+                moduleCodes = _accessModules.ToArray(),
+                directPermissions = _accessDirectPermissions
+            });
+
+            _accessTarget = null;
+            Notify("Access updated. The change applies to the next request.");
+            await LoadUsers(_users?.Page ?? 1);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class CreateUserForm
+    {
+        public string Email { get; set; } = string.Empty;
+        public string DisplayName { get; set; } = string.Empty;
+        public string? JobTitle { get; set; }
+        public string? PhoneNumber { get; set; }
+        public string Password { get; set; } = string.Empty;
+        public string IsActive { get; set; } = "true";
+    }
+}

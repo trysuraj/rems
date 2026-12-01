@@ -1,0 +1,20 @@
+<div class="stat-card @Tone @(string.IsNullOrWhiteSpace(Icon) ? string.Empty : "has-icon")">
+    @if (!string.IsNullOrWhiteSpace(Icon))
+    {
+        <span class="stat-icon"><AppIcon Name="@Icon" Size="18" /></span>
+    }
+    <span class="stat-label">@Label</span>
+    <strong class="stat-value">@Value</strong>
+    @if (!string.IsNullOrWhiteSpace(Hint))
+    {
+        <span class="stat-hint">@Hint</span>
+    }
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = string.Empty;
+    [Parameter] public string Value { get; set; } = string.Empty;
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public string Tone { get; set; } = string.Empty;
+    [Parameter] public string? Icon { get; set; }
+}

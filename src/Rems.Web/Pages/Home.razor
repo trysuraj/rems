@@ -1,0 +1,215 @@
+﻿@page "/"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Dashboard</PageTitle>
+
+<div class="page">
+    <PageHeader Title="@Greeting" Subtitle="@Subtitle">
+        <Actions>
+            @if (State.HasModule("properties"))
+            {
+                <a class="btn btn-ghost" href="/properties"><AppIcon Name="buildings" Size="16" /> Open properties</a>
+            }
+            @if (State.HasModule("crm"))
+            {
+                <a class="btn btn-primary" href="/crm"><AppIcon Name="crm" Size="16" /> Open CRM</a>
+            }
+            @if (State.HasModule("customers"))
+            {
+                <a class="btn btn-ghost" href="/customers"><AppIcon Name="people" Size="16" /> Open customers</a>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger">@_error</div>
+    }
+
+    @if (_loading)
+    {
+        <div class="card card-pad">
+            <div class="loading-row"><span class="spinner"></span> Loading your workspace…</div>
+        </div>
+    }
+    else if (State.Me is not null && State.Navigation.Count == 0)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">!</span>
+            <h2>No modules assigned yet</h2>
+            <p>
+                Your account is active but no modules have been assigned. Ask an administrator to grant the
+                modules you need — they will appear in the sidebar immediately after assignment.
+            </p>
+        </div>
+    }
+    else if (_data is not null)
+    {
+        <div class="grid grid-4">
+            @if (State.HasModule("properties"))
+            {
+                <StatCard Label="Available plots" Value="@_data.AvailablePlots.ToString("N0")" Icon="buildings" Hint="@($"{_data.Plots:N0} plots across {_data.Developments:N0} developments")" />
+                <StatCard Label="Active reservations" Value="@_data.ActiveReservations.ToString("N0")" Icon="calendar" Hint="@($"{_data.ReservedPlots:N0} plots currently on hold")" Tone="accent" />
+            }
+            @if (State.HasModule("crm"))
+            {
+                <StatCard Label="Open leads" Value="@_data.OpenLeads.ToString("N0")" Icon="crm" Hint="@($"{_data.Leads:N0} leads in total · {_data.WonLeads:N0} won")" Tone="info" />
+                <StatCard Label="Pipeline value" Value="@($"${_data.PipelineValue:N0}")" Icon="trend" Hint="Open opportunities, all stages" Tone="accent" />
+            }
+            @if (State.HasModule("customers"))
+            {
+                <StatCard Label="Customers" Value="@_data.Customers.ToString("N0")" Icon="people" Hint="@($"{_data.ActiveCustomers:N0} active · {_data.PendingKyc:N0} awaiting KYC")" Tone="info" />
+            }
+        </div>
+
+        <div class="grid grid-sidebar">
+            <div class="stack">
+                @if (State.HasModule("properties") && _data.PlotsByStatus.Count > 0)
+                {
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Portfolio by status</h2>
+                                <p>Live plot inventory across every development.</p>
+                            </div>
+                            <span class="badge badge-brand">@_data.Plots.ToString("N0") plots</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="_data.PlotsByStatus" />
+                        </div>
+                    </section>
+                }
+
+                @if (State.HasModule("crm") && _data.LeadsByStatus.Count > 0)
+                {
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Leads by stage</h2>
+                                <p>Where the sales conversation is today.</p>
+                            </div>
+                            <span class="badge badge-info">@_data.Leads.ToString("N0") leads</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="_data.LeadsByStatus" />
+                        </div>
+                    </section>
+                }
+
+                @if (State.HasModule("properties") && _data.PlotsByStatus.Count == 0 && State.HasModule("crm") && _data.LeadsByStatus.Count == 0)
+                {
+                    <div class="card empty-card">
+                        <span class="empty-icon">—</span>
+                        <h2>Nothing to chart yet</h2>
+                        <p>Create a development or capture a lead and the dashboard will fill in automatically.</p>
+                    </div>
+                }
+            </div>
+
+            <div class="stack">
+                <section class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Your modules</h2>
+                            <p>Granted to your account.</p>
+                        </div>
+                    </div>
+                    <div class="card-body stack">
+                        @foreach (var module in State.Navigation)
+                        {
+                            <div class="row" style="justify-content: space-between;">
+                                <div class="row">
+                                    <span class="nav-icon" style="background: var(--brand-soft); color: var(--brand-dark);"><AppIcon Name="@IconFor(module)" Size="15" /></span>
+                                    <span class="small">@module.Name</span>
+                                </div>
+                                @if (module.Code is "properties" or "crm")
+                                {
+                                    <a class="btn btn-ghost btn-sm" href="@module.Route">Open</a>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-neutral">Read-only</span>
+                                }
+                            </div>
+                        }
+                        @if (State.Navigation.Count == 0)
+                        {
+                            <p class="muted small">No modules assigned.</p>
+                        }
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Session</h2>
+                            <p>Signed-in identity.</p>
+                        </div>
+                    </div>
+                    <div class="card-body stack">
+                        <div class="row" style="justify-content: space-between;">
+                            <span class="muted small">Name</span><strong class="small">@State.Me?.DisplayName</strong>
+                        </div>
+                        <div class="row" style="justify-content: space-between;">
+                            <span class="muted small">Email</span><strong class="small">@State.Me?.Email</strong>
+                        </div>
+                        <div class="row" style="justify-content: space-between;">
+                            <span class="muted small">Roles</span>
+                            <span class="small">@string.Join(", ", State.Me?.Roles ?? [])</span>
+                        </div>
+                        <div class="row" style="justify-content: space-between;">
+                            <span class="muted small">Permissions</span>
+                            <span class="badge badge-brand">@(State.Me?.Permissions.Count ?? 0)</span>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private DashboardDto? _data;
+    private bool _loading = true;
+    private string? _error;
+
+    private static string IconFor(NavigationItem item) =>
+        string.IsNullOrWhiteSpace(item.Icon) ? item.Code : item.Icon;
+
+    private string Greeting
+    {
+        get
+        {
+            var hour = DateTime.Now.Hour;
+            var salutation = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+            var first = State.Me?.DisplayName?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            return string.IsNullOrWhiteSpace(first) ? $"{salutation}" : $"{salutation}, {first}";
+        }
+    }
+
+    private string Subtitle =>
+        $"{DateTime.Now:dddd, d MMMM yyyy} · {State.ProductName}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await State.LoadAsync();
+            _data = await Api.GetAsync<DashboardDto>("/api/v1/core/dashboard");
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (Exception)
+        {
+            _error = "The dashboard could not be loaded. Check that the API is running.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

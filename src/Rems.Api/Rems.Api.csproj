@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Rems.Api</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Scalar.AspNetCore" />
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="Serilog.Sinks.Console" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Rems.SharedKernel\Rems.SharedKernel.csproj" />
+    <ProjectReference Include="..\Rems.Core\Rems.Core.csproj" />
+    <ProjectReference Include="..\Rems.Infrastructure\Rems.Infrastructure.csproj" />
+    <ProjectReference Include="..\Rems.Modules.Properties\Rems.Modules.Properties.csproj" />
+    <ProjectReference Include="..\Rems.Modules.Crm\Rems.Modules.Crm.csproj" />
+    <ProjectReference Include="..\Rems.Modules.Customers\Rems.Modules.Customers.csproj" />
+    <ProjectReference Include="..\Rems.Modules.Sales\Rems.Modules.Sales.csproj" />
+  </ItemGroup>
+
+</Project>

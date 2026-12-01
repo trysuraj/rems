@@ -1,0 +1,374 @@
+@page "/admin/roles"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Roles &amp; permissions</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Roles &amp; permissions" Subtitle="Reusable bundles of permissions and modules. Users can hold several roles.">
+        <Actions>
+            @if (State.Can("core.roles.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenCreate"><AppIcon Name="shield-check" Size="16" /> New role</button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (State.Me is not null && !State.HasModule("core"))
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h2>Administration is not assigned to you</h2>
+            <p>The <code>core</code> module is hidden from your navigation and its APIs are blocked.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <section class="card">
+            <div class="card-head">
+                <div>
+                    <h2>Role catalogue</h2>
+                    <p>@_roles.Count role templates · @_permissions.Count permissions available.</p>
+                </div>
+                <span class="badge badge-brand">@_modules.Count modules</span>
+            </div>
+
+            @if (_loading)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading roles…</div>
+            }
+            else if (_roles.Count == 0)
+            {
+                <div class="table-empty">No roles defined yet.</div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Role</th>
+                                <th>Code</th>
+                                <th>Users</th>
+                                <th>Permissions</th>
+                                <th>Modules</th>
+                                <th>Type</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var role in _roles)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="primary-cell">@role.Name</div>
+                                        <div class="muted small">@role.Description</div>
+                                    </td>
+                                    <td><span class="badge badge-neutral mono">@role.Code</span></td>
+                                    <td>@role.UserCount</td>
+                                    <td><span class="badge badge-info">@role.PermissionCount</span></td>
+                                    <td>
+                                        <div class="row-wrap">
+                                            @foreach (var module in role.Modules.Take(4))
+                                            {
+                                                <span class="badge badge-neutral">@module</span>
+                                            }
+                                            @if (role.Modules.Count > 4)
+                                            {
+                                                <span class="badge badge-neutral">+@(role.Modules.Count - 4)</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td>
+                                        @if (role.IsSystem)
+                                        {
+                                            <span class="badge badge-warning">System</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-success">Custom</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <div>
+                    <h2>Permission catalogue</h2>
+                    <p>Every permission the API enforces, grouped by module.</p>
+                </div>
+                <select @bind="_permissionFilter" style="max-width: 220px;">
+                    <option value="">All modules</option>
+                    @foreach (var module in _modules)
+                    {
+                        <option value="@module.Code">@module.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="card-body">
+                @foreach (var group in FilteredPermissions.GroupBy(p => p.ModuleCode).OrderBy(g => g.Key))
+                {
+                    <div style="margin-bottom: 1rem;">
+                        <div class="row" style="margin-bottom: .4rem;">
+                            <strong class="small">@group.Key</strong>
+                            <span class="muted small">@group.Count() permissions</span>
+                        </div>
+                        <div class="row-wrap">
+                            @foreach (var permission in group.OrderBy(p => p.Code))
+                            {
+                                <span class="badge badge-neutral mono" title="@permission.Description">@permission.Code</span>
+                            }
+                        </div>
+                    </div>
+                }
+                @if (!FilteredPermissions.Any())
+                {
+                    <p class="muted small">No permissions match this filter.</p>
+                }
+            </div>
+        </section>
+    }
+</div>
+
+@if (_showCreate)
+{
+    <div class="modal-backdrop" @onclick="() => _showCreate = false">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>New role</h2>
+                    <p>Pick the modules first, then the permissions this role should carry.</p>
+                </div>
+                <button class="icon-button" @onclick="() => _showCreate = false">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom: 1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Code</span>
+                        <input @bind="_createForm.Code" placeholder="SALES_LEAD" maxlength="60" />
+                    </label>
+                    <label class="field">
+                        <span>Name</span>
+                        <input @bind="_createForm.Name" placeholder="Sales Lead" maxlength="120" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Description</span>
+                        <textarea @bind="_createForm.Description" maxlength="500" placeholder="What this role is responsible for."></textarea>
+                    </label>
+                </div>
+
+                <div class="field">
+                    <span>Modules</span>
+                    <div class="chip-select">
+                        @foreach (var module in _modules)
+                        {
+                            <button type="button" class="chip @(_selectedModules.Contains(module.Code) ? "on" : "")" @onclick="() => ToggleModule(module.Code)">
+                                <span class="mono">@module.ShortCode</span> @module.Name
+                            </button>
+                        }
+                    </div>
+                </div>
+
+                <div class="field">
+                    <span>Permissions</span>
+                    <div class="row" style="margin-bottom: .4rem;">
+                        <button type="button" class="btn btn-ghost btn-sm" @onclick="SelectReadOnlyForModules">Add read for selected modules</button>
+                        <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _selectedPermissions.Clear()">Clear</button>
+                        <span class="muted small">@_selectedPermissions.Count selected</span>
+                    </div>
+                    <div class="chip-select" style="max-height: 260px;">
+                        @foreach (var permission in VisiblePermissions)
+                        {
+                            <button type="button" class="chip @(_selectedPermissions.Contains(permission.Code) ? "on" : "")" @onclick="() => TogglePermission(permission.Code)">
+                                <span class="mono">@permission.Code</span>
+                            </button>
+                        }
+                        @if (!VisiblePermissions.Any())
+                        {
+                            <span class="muted small">Select a module to see its permissions.</span>
+                        }
+                    </div>
+                    <span class="hint">Permissions are intersected with assigned modules at sign-in time.</span>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="() => _showCreate = false">Cancel</button>
+                <button class="btn btn-primary" @onclick="CreateRoleAsync" disabled="@_saving">
+                    @(_saving ? "Creating…" : "Create role")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_toastVisible)
+{
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+}
+
+@code {
+    private List<RoleDto> _roles = [];
+    private List<ModuleDto> _modules = [];
+    private List<PermissionDto> _permissions = [];
+    private bool _loading;
+    private string? _error;
+    private string _permissionFilter = string.Empty;
+
+    private bool _showCreate;
+    private bool _saving;
+    private string? _formError;
+    private RoleForm _createForm = new();
+    private HashSet<string> _selectedModules = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _selectedPermissions = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private IEnumerable<PermissionDto> FilteredPermissions =>
+        string.IsNullOrWhiteSpace(_permissionFilter)
+            ? _permissions
+            : _permissions.Where(p => p.ModuleCode == _permissionFilter);
+
+    private IEnumerable<PermissionDto> VisiblePermissions =>
+        _selectedModules.Count == 0
+            ? _permissions
+            : _permissions.Where(p => _selectedModules.Contains(p.ModuleCode));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _roles = (await Api.GetAsync<List<RoleDto>>("/api/v1/core/roles")).ToList();
+            _modules = (await Api.GetAsync<List<ModuleDto>>("/api/v1/core/modules")).ToList();
+            _permissions = (await Api.GetAsync<List<PermissionDto>>("/api/v1/core/permissions")).ToList();
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenCreate()
+    {
+        _createForm = new RoleForm();
+        _selectedModules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _selectedPermissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _formError = null;
+        _showCreate = true;
+    }
+
+    private void ToggleModule(string code)
+    {
+        if (!_selectedModules.Remove(code))
+        {
+            _selectedModules.Add(code);
+        }
+        else
+        {
+            foreach (var permission in _permissions.Where(p => p.ModuleCode == code).Select(p => p.Code))
+            {
+                _selectedPermissions.Remove(permission);
+            }
+        }
+    }
+
+    private void TogglePermission(string code)
+    {
+        if (!_selectedPermissions.Remove(code)) _selectedPermissions.Add(code);
+    }
+
+    private void SelectReadOnlyForModules()
+    {
+        foreach (var permission in _permissions
+                     .Where(p => p.Action is "read" or "export")
+                     .Where(p => _selectedModules.Count == 0 || _selectedModules.Contains(p.ModuleCode)))
+        {
+            _selectedPermissions.Add(permission.Code);
+        }
+    }
+
+    private async Task CreateRoleAsync()
+    {
+        _formError = null;
+
+        if (string.IsNullOrWhiteSpace(_createForm.Code) || string.IsNullOrWhiteSpace(_createForm.Name))
+        {
+            _formError = "Code and name are required.";
+            return;
+        }
+
+        if (_selectedModules.Count == 0)
+        {
+            _formError = "Select at least one module.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await Api.PostAsync<RoleDto>("/api/v1/core/roles", new
+            {
+                code = _createForm.Code.Trim().ToUpperInvariant(),
+                name = _createForm.Name.Trim(),
+                description = _createForm.Description ?? string.Empty,
+                moduleCodes = _selectedModules.ToArray(),
+                permissionCodes = _selectedPermissions.ToArray()
+            });
+
+            _showCreate = false;
+            Notify("Role created. Assign it to users from the Users page.");
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class RoleForm
+    {
+        public string Code { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string? Description { get; set; }
+    }
+}

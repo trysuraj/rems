@@ -1,0 +1,16 @@
+@if (Visible)
+{
+    <div class="toast @Tone" role="status">
+        <span>@Message</span>
+        <button class="toast-close" @onclick="Dismiss">×</button>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public string Message { get; set; } = string.Empty;
+    [Parameter] public string Tone { get; set; } = "toast-success";
+    [Parameter] public EventCallback OnDismiss { get; set; }
+
+    private Task Dismiss() => OnDismiss.InvokeAsync();
+}

@@ -1,0 +1,115 @@
+namespace Rems.Core.Access;
+
+public sealed record PermissionDescriptor(
+    string Code,
+    string ModuleCode,
+    string Resource,
+    string Action,
+    string Description,
+    bool IsSensitive = false);
+
+public static class PermissionCatalog
+{
+    public static readonly IReadOnlyList<PermissionDescriptor> All = Build();
+
+    public static readonly IReadOnlyDictionary<string, PermissionDescriptor> ByCode =
+        All.ToDictionary(p => p.Code, StringComparer.OrdinalIgnoreCase);
+
+    public static IReadOnlyList<string> CodesForModule(string moduleCode) =>
+        All.Where(p => p.ModuleCode.Equals(moduleCode, StringComparison.OrdinalIgnoreCase))
+           .Select(p => p.Code)
+           .ToArray();
+
+    private static IReadOnlyList<PermissionDescriptor> Build()
+    {
+        var list = new List<PermissionDescriptor>();
+
+        void Add(string module, string resource, params string[] actions)
+        {
+            foreach (var action in actions)
+            {
+                var code = $"{module}.{resource}.{action}";
+                list.Add(new PermissionDescriptor(code, module, resource, action,
+                    $"{action} {resource.Replace('-', ' ')} in {module}.",
+                    IsSensitive: resource == "sensitive"));
+            }
+        }
+
+        // Platform administration
+        Add("core", "users", "read", "create", "update", "delete", "invite", "assign-role", "assign-permission", "assign-module", "revoke-sessions");
+        Add("core", "roles", "read", "create", "update", "delete", "clone", "assign");
+        Add("core", "permissions", "read", "configure");
+        Add("core", "modules", "read", "configure", "assign");
+        Add("core", "audit", "read", "export", "verify");
+        Add("core", "settings", "read", "configure");
+        Add("core", "health", "read");
+        Add("core", "files", "read", "upload", "download", "delete");
+
+        // Properties
+        Add("properties", "developments", "read", "create", "update", "delete");
+        Add("properties", "phases", "read", "create", "update", "delete");
+        Add("properties", "blocks", "read", "create", "update", "delete");
+        Add("properties", "plots", "read", "create", "update", "delete");
+        Add("properties", "units", "read", "create", "update", "delete");
+        Add("properties", "reservations", "read", "create", "update", "cancel", "extend", "convert");
+        Add("properties", "allocations", "read", "create", "approve");
+        Add("properties", "transfers", "read", "create", "approve");
+        Add("properties", "handovers", "read", "create", "certify");
+
+        // CRM
+        Add("crm", "leads", "read", "create", "update", "delete", "assign", "convert", "import", "export");
+        Add("crm", "activities", "read", "create", "update", "delete");
+        Add("crm", "opportunities", "read", "create", "update", "delete");
+        Add("crm", "inspections", "read", "create", "update", "cancel");
+        Add("crm", "pipelines", "read", "configure");
+        Add("crm", "teams", "read", "create", "update");
+
+        // Customers (CRM-Plus)
+        Add("customers", "customers", "read", "create", "update", "delete", "export", "merge");
+        Add("customers", "kyc", "read", "create", "verify");
+        Add("customers", "interactions", "read", "create");
+        Add("customers", "sensitive", "read");
+
+        // Sales / Revenue Operations (SOR)
+        Add("sales", "quotes", "read", "create", "update", "delete", "send", "accept", "reject", "convert");
+        Add("sales", "contracts", "read", "create", "update", "delete", "submit", "activate", "suspend", "resume", "cancel", "complete");
+        Add("sales", "payment-plans", "read", "preview", "create");
+        Add("sales", "instalments", "read", "pay", "waive");
+        Add("sales", "discounts", "read", "request", "approve", "reject");
+        Add("sales", "targets", "read", "create", "update", "delete");
+        Add("sales", "dashboard", "read");
+        Add("sales", "lookups", "read");
+
+        // Every other shipped module gets a read + manage baseline so role composition works
+        // before the module is implemented.
+        foreach (var module in ModuleCatalog.All.Where(m => !m.IsCore))
+        {
+            var resource = module.Code switch
+            {
+                "properties" => null,
+                "crm" => null,
+                "customers" => null,
+                "sales" => null,
+                "hr" => "employees",
+                "documents" => "documents",
+                "settings" => "lookups",
+                _ => module.Code + "-records"
+            };
+
+            if (resource is null) continue;
+
+            var moduleKey = module.Code;
+            if (moduleKey == "hr") moduleKey = "hr";
+
+            Add(moduleKey, resource, "read", "create", "update", "delete", "export", "configure");
+        }
+
+        return list
+            .GroupBy(p => p.Code, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .OrderBy(p => p.ModuleCode)
+            .ThenBy(p => p.Resource)
+            .ThenBy(p => p.Action)
+            .ToArray();
+    }
+}

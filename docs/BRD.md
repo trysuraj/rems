@@ -1,0 +1,1353 @@
+# Business Requirements Document (BRD)
+
+## Real Estate Management System (REMS)
+
+| Document control | |
+|---|---|
+| **Document ID** | REMS-BRD-001 |
+| **Title** | Business Requirements Document — Real Estate Management System |
+| **Version** | 1.0 |
+| **Status** | Baseline |
+| **Date** | 1 December 2026 |
+| **Product owner** | Product & Platform Office |
+| **Audience** | Executive sponsor, product owner, engineering, QA, operations, audit, implementation partners |
+| **Classification** | Internal |
+| **Related documents** | `README.md`; `carrotsuite/docs/01-product-vision.md`; `carrotsuite/docs/05-core-platform.md`; `carrotsuite/docs/07-sales-revenue-operations.md`; `carrotsuite/docs/08-audit-and-compliance.md`; `carrotsuite/docs/09-security.md`; `carrotsuite/docs/11-approval-workflow-engine.md`; module documents 01–19 |
+
+### Revision history
+
+| Version | Date | Author | Change |
+|---|---|---|---|
+| 0.1 | 27 Nov 2026 | Product Office | Initial problem, personas and module scope |
+| 0.5 | 29 Nov 2026 | Product Office | Platform, Properties, CRM and Customers requirements |
+| 0.9 | 30 Nov 2026 | Product Office | Sales / Revenue Operations requirements and access model |
+| 1.0 | 1 Dec 2026 | Product Office | Baseline for the implemented platform and forward roadmap |
+
+### Approval
+
+| Role | Name | Decision | Date |
+|---|---|---|---|
+| Executive sponsor | Managing Director | Pending sign-off | |
+| Product owner | Head of Product | Baseline accepted | 1 Dec 2026 |
+| Technical authority | Principal Engineer | Baseline accepted | 1 Dec 2026 |
+| Business authority | Sales Director | Pending sign-off | |
+| Compliance | Internal Auditor | Pending sign-off | |
+
+---
+
+## 1. Executive summary
+
+The **Real Estate Management System (REMS)** is a modular operating platform for property
+development companies. It replaces the spreadsheet, WhatsApp and shared-folder patchwork that
+typically surrounds plot inventory, sales, customer onboarding and revenue collection with one
+auditable system of record.
+
+The platform is delivered as a **modular monolith**: one ASP.NET Core Web API, one Blazor
+WebAssembly client and one SQL Server database, divided into independent business modules. Each
+module owns its data, exposes its own API surface and is written as vertical slices. Modules are
+switched on per user through a configurable access model, so a sales representative, an estate
+manager and an auditor see different applications built from the same product.
+
+**Phase 1 is implemented and operational.** It contains:
+
+1. **Administration** — authentication, application branding, users, roles, direct permissions,
+   per-user module allow-lists, audit evidence and the platform dashboard.
+2. **Properties** — developments, phases, blocks, plots, reservations, plot status history and
+   map-ready geometry.
+3. **CRM** — leads, lead activities, stage changes, conversion and opportunities.
+4. **Customers** — customer master, KYC documents, customer lifecycle, interaction history,
+   360° view and encrypted sensitive identifiers.
+5. **Sales / Revenue Operations** — quotations, contracts, payment plans, instalment schedules,
+   deposit and payment recording, sales targets, discount approvals, sales dashboard and
+   cross-module lookups.
+
+The remaining fourteen catalogue modules — Accounting, Procurement, Inventory, Investment,
+Budgeting, Assets, HR, Documents, Messaging, Marketing, Workspace, Help Desk, Reports and
+Settings — are registered in the module and permission catalogues and are deliberately routed to
+a roadmap screen until they are built. Their permissions can already be composed into roles.
+
+The business outcome is a single source of truth in which **every plot, quotation, contract,
+instalment, customer interaction and access change is attributable, permissioned and audited**.
+
+---
+
+## 2. Business context and objectives
+
+### 2.1 Problem statement
+
+Property developers commonly operate with:
+
+- Plot inventory and price lists held in spreadsheets that are copied, stale and contradictory.
+- Generic accounting systems that understand invoices but not plots, reservations, off-plan
+  schedules or handover.
+- CRM tools that stop at "deal won", leaving contracts, collections and customer care
+  unmanaged.
+- Approvals performed by walking paper to a director, with no threshold, route or evidence.
+- Contract, KYC and allocation documents scattered across shared folders and personal inboxes.
+- No reliable answer to "which plots are available?", "what have we contracted?", "what is
+  overdue?" or "who changed this record?".
+
+The consequences are double-selling, missed instalments, disputed discounts and commissions,
+slow approvals, failed audits and no executive visibility.
+
+### 2.2 Business objectives
+
+| ID | Objective | Measure of success |
+|---|---|---|
+| **BO-01** | Establish one authoritative record for property inventory and availability | Zero duplicate or ghost plot sales; availability reconciled daily |
+| **BO-02** | Shorten the lead-to-contract cycle | Median cycle time reduced by at least 30% |
+| **BO-03** | Make pricing and discount decisions controlled and evidenced | 100% of manual discounts carry a request, reason, decision and approver |
+| **BO-04** | Make payment plans accurate and collection-ready | Schedule totals reconcile to contract value to the cent; no manual schedule spreadsheets |
+| **BO-05** | Give every user only the modules and actions they need | 100% of module API calls enforced server-side; unassigned modules absent from navigation |
+| **BO-06** | Produce audit-grade evidence for every material change | Every create/update/delete carries actor, time, IP, old/new values and hash-chain integrity |
+| **BO-07** | Give management live revenue visibility | Dashboard contracted, collected, outstanding and target attainment available on login |
+| **BO-08** | Make the product configurable, not bespoke | Product name, colours, roles, permissions and module assignment change without a rebuild |
+| **BO-09** | Keep the platform commercially clean | No monetised runtime dependency; permissive licences only |
+| **BO-10** | Provide a foundation that absorbs the remaining modules without redesign | New modules follow the same slice, schema, access and audit contracts |
+
+### 2.3 Target users and segments
+
+| Segment | Size | Primary trigger |
+|---|---|---|
+| Serviced-plot developer | 20–200 staff, 1–10 estates | Plot inventory chaos and missed collections |
+| Mixed developer (plots + built units) | 50–500 staff | Needs sales, construction and handover in one system |
+| Real-estate agency / channel network | 10–150 staff | Lead distribution, commission transparency and campaign ROI |
+| Property management arm | 20–300 staff | Post-sale care, service charges and help desk |
+| Fund / SPV with developments | 10–80 staff | Investor reporting and project-level performance |
+
+### 2.4 Success metrics
+
+| Metric | Target | Measurement |
+|---|---|---|
+| Instalment collection rate | +15 percentage points within 12 months | Collected ÷ due, by period |
+| Duplicate plot sales | Zero | One live contract per plot; database-enforced |
+| Time to approve a standard discount | < 1 business day | Request → decision timestamps |
+| Customer 360 retrieval | < 3 seconds | Page/API timing |
+| Contracted value visible on login | Real time | Sales dashboard |
+| Audit reconstruction | 100% of changes traceable | Audit verify endpoint and manual review |
+| Platform availability | 99.9% monthly | Operations monitoring |
+| API latency | p95 < 300 ms reads, < 500 ms writes | Load and production telemetry |
+| Unauthorised module access | Zero successful calls | 403 response audit and penetration test |
+
+---
+
+## 3. Scope
+
+### 3.1 In scope — Phase 1 (implemented)
+
+| Area | Capability |
+|---|---|
+| Platform | Login, JWT sessions, current-user profile, navigation, branding, dashboard |
+| Administration | Users, roles, permissions, module allow-lists, audit trail, audit verification, settings |
+| Properties | Developments, phases, blocks, plots, plot status history, reservations, expiry |
+| CRM | Leads, lead lifecycle, activities, conversion to customer, opportunities |
+| Customers | Customer master, lifecycle, KYC, interactions, 360° view, encrypted identifiers |
+| Sales | Quotes, quote lines, quote lifecycle, contracts, contract lines, contract lifecycle, payment plans, instalments, deposits, payments, targets, discount requests, sales dashboard, lookups |
+| Security | Server-side module and permission enforcement, deny precedence, sensitive-field masking |
+| Audit | Hash-chained audit rows for every material change, with filters and verification |
+| UX | Responsive Blazor client, custom design system, white sidebar and card surfaces, teal/amber brand |
+| Quality | Unit tests for domain invariants; architecture tests for dependency direction and boundaries |
+
+### 3.2 Deferred — Phase 2 and later
+
+These are designed for, referenced in the data model or explicitly excluded from the current build.
+They are documented as roadmap items, not delivered behaviour.
+
+- Invoicing, receipts, credit notes and accounting posting.
+- Revenue recognition schedules and accounting period close.
+- A configurable, multi-step approval engine for contracts, amendments and cancellations.
+- Contract amendments after activation.
+- Cancellation refund calculation and approval workflow.
+- Title transfer, handover coordination and allocation letters.
+- Commission attribution, clawbacks and marketer payouts.
+- Sales orders as a separate pre-contract object.
+- Payment plan templates and custom (explicit-date) schedules.
+- Late fees, waiver workflow and dunning.
+- Customer statements and a customer self-service portal.
+- Document generation, PDF templates, storage and e-signature.
+- Email/SMS/WhatsApp notifications.
+- Payment gateway and bank reconciliation.
+- Multi-currency exchange-rate capture at activation.
+- The remaining fourteen modules (Accounting, Procurement, Inventory, Investment, Budgeting,
+  Assets, HR, Documents, Messaging, Marketing, Workspace, Help Desk, Reports, Settings).
+
+### 3.3 Out of scope — all phases
+
+- Multitenancy, tenant isolation and per-tenant databases. The product is single-organisation in
+  this phase; one deployment serves one organisation.
+- Full construction ERP (BoQ estimating, BIM, MRP).
+- Statutory payroll filing for every jurisdiction.
+- Native iOS/Android applications. The responsive web client is the delivery channel.
+- Blockchain title registry or AI underwriting.
+
+### 3.4 Scope decisions
+
+| Decision | Rationale |
+|---|---|
+| Modular monolith, not microservices | Lower operational cost, transactional consistency, simpler deployment; module schemas and contracts preserve a future split |
+| One shared `RemsDbContext` | Cross-module transactions and one migration stream; schema isolation keeps boundaries visible |
+| No repository layer | Reduces abstraction noise; handlers use `IApplicationDbContext` and Dapper read models directly |
+| Manual mapping | Removes a monetised dependency and keeps DTO shape explicit |
+| Per-user module assignment is an allow-list | Least privilege by default; explicit grants override role bundles |
+| Sales reads other modules through Dapper/contracts | Avoids assembly references between modules and keeps read models fast |
+| Deferred accounting integration | Sales must be usable and auditable before ledger design is finalised |
+
+---
+
+## 4. Stakeholders and personas
+
+### 4.1 Stakeholders
+
+| Stakeholder | Interest | Responsibility |
+|---|---|---|
+| Executive sponsor / Managing Director | Revenue visibility, risk, adoption | Approves scope and budget; consumes dashboards |
+| Sales Director | Targets, pricing, contract throughput | Owns sales process and discount policy |
+| Sales Manager | Team pipeline, quotes, contracts | Day-to-day revenue operations |
+| Sales Representative | Leads, quotes, contracts, customers | Creates and progresses deals |
+| Estate Manager | Inventory, reservations, allocations | Maintains plot availability and status |
+| Finance Controller / CFO | Contract value, collections, controls | Defines payment-plan and revenue policy |
+| Customer Care Officer | Customer onboarding, KYC, interactions | Maintains customer master and care history |
+| Internal / external Auditor | Evidence and access control | Reviews audit trail and permissions |
+| System Administrator | Users, roles, modules, branding | Provisions access; owns configuration |
+| IT Operations | Availability, backup, security | Runs the platform and responds to incidents |
+| Implementation partner | Delivery and configuration | Maps the organisation's roles and data |
+| Customer (indirect) | Accurate contract, schedule and service | Receives quotes, contracts and receipts |
+
+### 4.2 Personas and jobs to be done
+
+| Persona | Modules | Primary jobs |
+|---|---|---|
+| **Managing Director** | Core, Sales, Reports (future) | See contracted value, collections, outstanding and target attainment; approve exceptions |
+| **Sales Director** | Sales, Customers, Properties | Set targets, control discount policy, review performance |
+| **Sales Manager** | Sales, CRM, Properties, Customers | Convert pipeline, approve discounts, keep contracts moving |
+| **Sales Representative** | CRM, Properties, Customers, Sales | Qualify leads, quote, contract, onboard customers, record payments |
+| **Estate Manager** | Properties | Maintain developments and plots; reserve, release and track status |
+| **Customer Care Officer** | Customers | Onboard, verify KYC, log interactions, resolve care issues |
+| **Auditor** | Core (read) | Trace every change; verify hash chain; review access |
+| **System Administrator** | Core | Create users, compose roles, assign modules, configure branding |
+
+### 4.3 Access personas in the seeded build
+
+| Account | Role | Effective scope |
+|---|---|---|
+| `admin@rems.local` | Platform Administrator | All modules and permissions |
+| `sales@rems.local` | Sales Representative | CRM, Properties, Sales; Customers explicitly denied |
+| `estate@rems.local` | Estate Manager | Properties |
+| `auditor@rems.local` | Auditor | Read-only catalogue plus audit |
+| `care@rems.local` | Sales Representative with explicit allow-list | Customers only; sensitive fields masked by default |
+
+---
+
+## 5. Solution overview
+
+### 5.1 Product model
+
+The product is a single application shell with nineteen catalogue modules. A user sees only the
+modules assigned to them. The application name, short name, tagline, primary colour and accent
+colour are stored as data and applied at runtime; the default display name is **Real Estate
+Management System** and the default short name is **REMS**.
+
+The **plot is the spine** of the data model. Reservations, quotations, contracts, payment plans
+and (in later phases) invoices, documents and handovers all reference a development and,
+where applicable, a plot. The **customer** is the commercial party, and the **contract** is the
+financial agreement that binds the two.
+
+### 5.2 Module map
+
+| # | Module | Code | Schema | Route | Phase 1 status |
+|---|---|---|---|---|---|
+| 1 | Administration | `core` | `core`, `audit` | `/admin` | Implemented |
+| 2 | Properties | `properties` | `prop` | `/properties` | Implemented |
+| 3 | CRM | `crm` | `crm` | `/crm` | Implemented |
+| 4 | Customers | `customers` | `crx` | `/customers` | Implemented |
+| 5 | Sales / Revenue Operations | `sales` | `sor` | `/sales` | Implemented |
+| 6 | Accounting | `accounting` | future | `/accounting` | Planned |
+| 7 | Procurement | `procurement` | future | `/procurement` | Planned |
+| 8 | Inventory | `inventory` | future | `/inventory` | Planned |
+| 9 | Investment | `investment` | future | `/investment` | Planned |
+| 10 | Budgeting | `budgeting` | future | `/budgeting` | Planned |
+| 11 | Assets | `assets` | future | `/assets` | Planned |
+| 12 | People / HR | `hr` | future | `/people` | Planned |
+| 13 | Documents | `documents` | future | `/documents` | Planned |
+| 14 | Messaging | `messaging` | future | `/messaging` | Planned |
+| 15 | Marketing | `marketing` | future | `/marketing` | Planned |
+| 16 | Workspace | `workspace` | future | `/workspace` | Planned |
+| 17 | Help Desk | `helpdesk` | future | `/helpdesk` | Planned |
+| 18 | Reports | `reports` | future | `/reports` | Planned |
+| 19 | Settings | `settings` | future | `/settings` | Planned |
+
+### 5.3 Architecture summary
+
+```
+Blazor WebAssembly client
+        │ HTTPS / JSON
+        ▼
+ASP.NET Core Web API (minimal APIs, JWT)
+        │
+        ├── Core (identity, access, audit, dispatcher, dashboard)
+        ├── Modules (Properties, CRM, Customers, Sales)
+        ├── Infrastructure (EF Core, Dapper, migrations, seeding, interceptors)
+        └── SQL Server (schemas: core, audit, prop, crm, crx, sor)
+```
+
+- **Vertical slices**: each feature contains its command/query, validator, handler and DTOs.
+- **In-house dispatcher**: logging → module/permission authorisation → FluentValidation →
+  handler → performance warning. No MediatR.
+- **EF Core for writes and transactional reads; Dapper for cross-module read models.**
+- **Manual mapping**: no AutoMapper.
+- **Outbox table** for domain events emitted inside transactions.
+- **Audit interceptor** writes an append-only, hash-chained row for every change.
+- **Architecture tests** enforce dependency direction, absence of repositories and module
+  endpoint registration.
+
+### 5.4 Deployment model
+
+| Component | Phase 1 |
+|---|---|
+| API | ASP.NET Core, .NET 10, Kestrel; one process |
+| Client | Blazor WebAssembly static assets |
+| Database | SQL Server (LocalDB in development) |
+| Authentication | JWT bearer, HS256, configurable issuer/audience/key/expiry |
+| API documentation | OpenAPI + Scalar |
+| Logging | Serilog structured logs |
+| Hosting | Single organisation; reverse proxy/TLS at the edge for production |
+
+### 5.5 Configuration model
+
+| Setting | Storage | Effect |
+|---|---|---|
+| Product name, short name, tagline | `core.AppProfile` | Shell heading, login, browser title |
+| Primary and accent colours | `core.AppProfile` | Runtime CSS variables |
+| Support email, locale, time zone, fiscal-year start | `core.AppProfile` | Display and future date logic |
+| Explicit module assignment required | `core.AppProfile` | Whether a user with no grants sees nothing |
+| Roles and role bundles | `core.Roles`, `core.RolePermissions`, `core.RoleModules` | Baseline access |
+| Direct user permissions and module grants | `core.UserPermissions`, `core.UserModules` | Additions and explicit allows/denies |
+| JWT and database connection | API configuration | Environment-specific |
+
+---
+
+## 6. Functional requirements
+
+### 6.0 Requirement conventions
+
+- **Priority**: Must (release-blocking), Should (important), Could (desirable).
+- **Status**: Implemented, Partial, Planned.
+- Each requirement is testable and has a stable identifier.
+
+### 6.1 Platform foundation (`core`)
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-CORE-001 | A user signs in with email and password and receives a JWT access token. | Must | Implemented |
+| FR-CORE-002 | Invalid credentials return a generic failure without revealing whether the email exists. | Must | Implemented |
+| FR-CORE-003 | The client restores the session from stored credentials and redirects unauthenticated users to sign-in. | Must | Implemented |
+| FR-CORE-004 | The shell displays the configured product name, short name, tagline and brand colours. | Must | Implemented |
+| FR-CORE-005 | The signed-in user can retrieve their profile, roles, permissions and effective modules. | Must | Implemented |
+| FR-CORE-006 | Navigation is generated from the user's effective module list, not from the full catalogue. | Must | Implemented |
+| FR-CORE-007 | The dashboard shows inventory, pipeline, sales and access summaries appropriate to the user's modules. | Should | Implemented |
+| FR-CORE-008 | The application profile can be edited at runtime without a rebuild. | Must | Implemented |
+| FR-CORE-009 | A System Administrator can list, search and paginate users. | Must | Implemented |
+| FR-CORE-010 | A System Administrator can create a user with one or more roles and an explicit module allow-list. | Must | Implemented |
+| FR-CORE-011 | A System Administrator can assign direct permissions and module grants/denies to an existing user. | Must | Implemented |
+| FR-CORE-012 | Roles can be listed, inspected and created with permission and module bundles. | Must | Implemented |
+| FR-CORE-013 | The permission and module catalogues are available to the client for administration. | Must | Implemented |
+| FR-CORE-014 | The audit trail can be filtered, paginated and exported, and its hash chain verified. | Must | Implemented |
+| FR-CORE-015 | A user can sign out and the client clears session state. | Must | Implemented |
+| FR-CORE-016 | Health and readiness endpoints report service and database status. | Should | Implemented |
+| FR-CORE-017 | Unhandled errors return RFC 7807 problem details without leaking internals. | Must | Implemented |
+
+### 6.2 Access control
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-ACL-001 | Effective permissions are the union of role permissions and direct user permissions. | Must | Implemented |
+| FR-ACL-002 | An explicit deny on a permission overrides any grant. | Must | Implemented |
+| FR-ACL-003 | Effective modules are role modules unless the user has explicit module rows, in which case explicit allows and denies form an allow-list. | Must | Implemented |
+| FR-ACL-004 | Every module endpoint requires both a module and a permission; a missing grant returns 403. | Must | Implemented |
+| FR-ACL-005 | The client hides modules that the user cannot access. | Must | Implemented |
+| FR-ACL-006 | A user can hold multiple roles and multiple direct permissions simultaneously. | Must | Implemented |
+| FR-ACL-007 | Sensitive customer fields are masked unless the caller holds the sensitive-read permission. | Must | Implemented |
+| FR-ACL-008 | Access changes are audited with actor, before/after values and timestamp. | Must | Implemented |
+| FR-ACL-009 | The system supports explicit grant expiry (data model prepared; UI not yet exposed). | Could | Partial |
+| FR-ACL-010 | A user with no module assignment and explicit assignment required sees an empty workspace. | Must | Implemented |
+
+### 6.3 Properties (`properties`)
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-PRP-001 | Create and list developments with code, name, city, region, description and coordinates. | Must | Implemented |
+| FR-PRP-002 | Maintain phases and blocks under a development. | Should | Implemented (data model) |
+| FR-PRP-003 | Create and list plots with plot number, type, area, price, currency, facing and development. | Must | Implemented |
+| FR-PRP-004 | Store plot geometry (GeoJSON) and centroid coordinates for mapping. | Should | Implemented |
+| FR-PRP-005 | Plot status follows Available → Reserved → Sold/Allocated → Handed Over, with Blocked and Withdrawn branches. | Must | Implemented |
+| FR-PRP-006 | Every plot status transition records from, to, actor, time and reason. | Must | Implemented |
+| FR-PRP-007 | Reserve an available plot for a named customer with a deposit and a hold window. | Must | Implemented |
+| FR-PRP-008 | Extend or cancel a reservation; expiry releases the plot automatically. | Must | Implemented |
+| FR-PRP-009 | Update a plot's price with permission and audit. | Should | Implemented |
+| FR-PRP-010 | Query plots by development, status and search text with pagination. | Must | Implemented |
+| FR-PRP-011 | Prevent a plot being sold unless it is reserved or allocated. | Must | Implemented |
+
+### 6.4 CRM (`crm`)
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-CRM-001 | Capture leads with name, contact, source, interest, budget range and marketing consent. | Must | Implemented |
+| FR-CRM-002 | A lead requires at least one name and at least one contact channel. | Must | Implemented |
+| FR-CRM-003 | Lead status follows New → Contacted → Qualified → Visit Scheduled → Negotiation → Won/Lost, with Merged. | Must | Implemented |
+| FR-CRM-004 | Moving a lead to Lost requires a reason; terminal leads cannot change status without reopening. | Must | Implemented |
+| FR-CRM-005 | Log activities of type call, email, meeting, site visit, task or note with subject, notes and due date. | Must | Implemented |
+| FR-CRM-006 | Complete an activity and retain its completion timestamp. | Must | Implemented |
+| FR-CRM-007 | Convert a lead to a customer idempotently; repeat conversion returns the same customer. | Must | Implemented |
+| FR-CRM-008 | Maintain opportunities with stage, amount, currency, probability and expected close date. | Should | Implemented |
+| FR-CRM-009 | View lead detail with its activity timeline. | Must | Implemented |
+| FR-CRM-010 | Pipeline summaries appear on the dashboard. | Should | Implemented |
+
+### 6.5 Customers (`customers`)
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-CRX-001 | Create individual, company, joint or trust customers with a generated customer number. | Must | Implemented |
+| FR-CRX-002 | A customer requires at least one contact channel and a country. | Must | Implemented |
+| FR-CRX-003 | Maintain contact, address, profile, compliance and preference details. | Must | Implemented |
+| FR-CRX-004 | Customer lifecycle: Onboarding, Active, Suspended, Closed, Blacklisted; blacklisting requires a reason. | Must | Implemented |
+| FR-CRX-005 | Record KYC documents by type with issue/expiry dates and evidence reference. | Must | Implemented |
+| FR-CRX-006 | Verify or reject KYC documents; rejection requires a reason. | Must | Implemented |
+| FR-CRX-007 | Derive the customer KYC status from document evidence. | Must | Implemented |
+| FR-CRX-008 | Log interactions across call, email, meeting, SMS, WhatsApp, walk-in, portal and letter. | Must | Implemented |
+| FR-CRX-009 | Provide a 360° view combining profile, KYC, interactions, CRM leads and property reservations. | Must | Implemented |
+| FR-CRX-010 | Encrypt identification numbers and BVN at rest with AES-256-GCM. | Must | Implemented |
+| FR-CRX-011 | Mask identification numbers, BVN and tax identifiers in responses and audit payloads unless authorised. | Must | Implemented |
+| FR-CRX-012 | Search and filter customers by status, KYC status, risk and free text with pagination. | Must | Implemented |
+| FR-CRX-013 | Show customer summary counts for the dashboard. | Should | Implemented |
+| FR-CRX-014 | Support merging duplicate customers with an audit trail. | Could | Planned |
+
+### 6.6 Sales / Revenue Operations (`sales`)
+
+Sales owns the commercial agreement after CRM: the priced offer, the binding contract, the
+collection schedule, the cash recorded against it, discount decisions and performance targets.
+It reads inventory, customers and users across module boundaries without taking an assembly
+dependency on them.
+
+#### 6.6.1 Sales dashboard
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-SOR-001 | Show contracted value, collected amount, outstanding balance and average contract value. | Must | Implemented |
+| FR-SOR-002 | Show contract counts by status and contracted value by month. | Must | Implemented |
+| FR-SOR-003 | Show target attainment for the current period. | Must | Implemented |
+| FR-SOR-004 | Show a sales-rep leaderboard ranked by contract count and value. | Should | Implemented |
+| FR-SOR-005 | Show top developments by contract count and value. | Should | Implemented |
+| FR-SOR-006 | Flag count and value of overdue instalments. | Must | Implemented |
+| FR-SOR-007 | Dashboard data respects the caller's module access. | Must | Implemented |
+
+#### 6.6.2 Quotations
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-SOR-010 | Create a quote for a customer or lead, a development and an optional plot. | Must | Implemented |
+| FR-SOR-011 | Generate a quote number in the form `QUO-YYYY-####`. | Must | Implemented |
+| FR-SOR-012 | Support line types Plot, Unit, Service, Fee and Discount with quantity, unit price, discount % and tax. | Must | Implemented |
+| FR-SOR-013 | Calculate line totals and header subtotal, discount, tax and total consistently. | Must | Implemented |
+| FR-SOR-014 | Default the plot line from the selected plot's current price when no lines are supplied. | Should | Implemented |
+| FR-SOR-015 | Quote validity is 1–120 days; expiry is evaluated against the current date. | Must | Implemented |
+| FR-SOR-016 | Quote lifecycle: Draft → Sent → Accepted / Rejected / Expired; accepted → Converted. | Must | Implemented |
+| FR-SOR-017 | Only a draft quote is editable. | Must | Implemented |
+| FR-SOR-018 | Sending requires at least one line and an unexpired quote. | Must | Implemented |
+| FR-SOR-019 | Accepting requires a sent, unexpired quote. | Must | Implemented |
+| FR-SOR-020 | Rejecting a draft or sent quote records a reason. | Must | Implemented |
+| FR-SOR-021 | Convert an accepted quote into a draft contract, carrying customer, development, plot, lines, totals and rep. | Must | Implemented |
+| FR-SOR-022 | List quotes by status and search text with pagination. | Must | Implemented |
+| FR-SOR-023 | View quote detail with lines and party names. | Must | Implemented |
+| FR-SOR-024 | Record the sales representative on every quote. | Should | Implemented |
+| FR-SOR-025 | A quote cannot reference a plot from a different development. | Must | Implemented |
+| FR-SOR-026 | A quote cannot have a negative total. | Must | Implemented |
+| FR-SOR-027 | PDF generation and delivery tracking. | Should | Planned |
+
+#### 6.6.3 Contracts
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-SOR-030 | Create a contract for a customer, development and optional plot, with type, value, discount, tax, deposit and terms. | Must | Implemented |
+| FR-SOR-031 | Generate a contract number in the form `CTR-YYYY-####`. | Must | Implemented |
+| FR-SOR-032 | Contract types: Plot Sale, Unit Sale, Off-Plan, Resale, Lease-to-Own. | Must | Implemented |
+| FR-SOR-033 | Contract lifecycle: Draft → Pending Approval → Active → Completed, with Suspended and Cancelled branches. | Must | Implemented |
+| FR-SOR-034 | A plot may have only one live contract (Draft, Pending Approval, Active or Suspended). | Must | Implemented |
+| FR-SOR-035 | Only a draft contract is editable; edits after activation require an amendment (planned). | Must | Implemented (edits) / Planned (amendments) |
+| FR-SOR-036 | Submission requires at least one line. | Must | Implemented |
+| FR-SOR-037 | Activation requires at least one line and activates draft payment plans. | Must | Implemented |
+| FR-SOR-038 | Activation marks the plot Sold and returns the plot to market if a live contract is cancelled. | Must | Implemented |
+| FR-SOR-039 | Suspend an active contract with a reason; resume a suspended contract. | Must | Implemented |
+| FR-SOR-040 | Cancel a contract with a reason and supersede active or draft payment plans. | Must | Implemented |
+| FR-SOR-041 | Complete an active contract and complete its active payment plans. | Must | Implemented |
+| FR-SOR-042 | Record a deposit at or above the contractual deposit; reject duplicate or short deposits. | Must | Implemented |
+| FR-SOR-043 | List contracts by status and search text with pagination. | Must | Implemented |
+| FR-SOR-044 | View contract detail with lines, payment plan, instalments and financial summary. | Must | Implemented |
+| FR-SOR-045 | A contract cannot reference a plot from a different development. | Must | Implemented |
+| FR-SOR-046 | Contract value must be positive; discount and tax cannot be negative; deposit cannot exceed value. | Must | Implemented |
+| FR-SOR-047 | Contract generation from an approved template, e-signature and immutable signed copy. | Should | Planned |
+| FR-SOR-048 | Contract amendment workflow preserving history. | Should | Planned |
+| FR-SOR-049 | Title transfer and handover coordination. | Should | Planned |
+
+#### 6.6.4 Payment plans and instalments
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-SOR-060 | Create a payment plan from a contract value, deposit, instalment count, frequency, start date, escalation and grace period. | Must | Implemented |
+| FR-SOR-061 | Preview a schedule before saving it. | Must | Implemented |
+| FR-SOR-062 | Frequencies: Monthly, Quarterly, Bi-Annual, Annual; custom schedules are rejected. | Must | Implemented |
+| FR-SOR-063 | Instalment count is 1–240; deposit is at least zero and below contract value; first due date is not before the contract date. | Must | Implemented |
+| FR-SOR-064 | Escalation is 0–100%; grace period is 0–30 days. | Must | Implemented |
+| FR-SOR-065 | Schedule amounts sum exactly to the financed amount; the final instalment absorbs rounding. | Must | Implemented |
+| FR-SOR-066 | Multiple plan versions may exist; the latest non-superseded plan is current. | Must | Implemented |
+| FR-SOR-067 | Instalment status is derived: Pending, Due, Part Paid, Paid, Overdue, Waived, Cancelled. | Must | Implemented |
+| FR-SOR-068 | Record a payment against an instalment with amount, reference, method and actor. | Must | Implemented |
+| FR-SOR-069 | A payment cannot exceed the outstanding balance and cannot be recorded against a paid, waived or cancelled instalment. | Must | Implemented |
+| FR-SOR-070 | Each payment is stored as an individual receipt line with timestamp and recorder. | Must | Implemented |
+| FR-SOR-071 | Overdue is recalculated when the schedule is read and when a payment is recorded. | Should | Implemented |
+| FR-SOR-072 | Waive an instalment with a note. | Should | Implemented (domain) |
+| FR-SOR-073 | Late-fee application and waiver workflow. | Could | Planned |
+| FR-SOR-074 | Invoice generation per instalment, idempotent and linked to accounting. | Must | Planned |
+| FR-SOR-075 | Payment reminders and dunning. | Should | Planned |
+
+#### 6.6.5 Sales targets
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-SOR-080 | Create a target for a period label, start and end date, scope, amount, units and currency. | Must | Implemented |
+| FR-SOR-081 | Scopes: Rep, Team, Branch, Development. | Must | Implemented |
+| FR-SOR-082 | Rep and Development scopes require a scope reference. | Must | Implemented |
+| FR-SOR-083 | Target amounts and units cannot be negative; period end must be after start. | Must | Implemented |
+| FR-SOR-084 | List, update and delete targets with pagination. | Must | Implemented |
+| FR-SOR-085 | Show attainment against the target covering the current date. | Must | Implemented |
+| FR-SOR-086 | Achievement basis is contracted value; a collected-value option is configurable in a later phase. | Should | Partial |
+
+#### 6.6.6 Discount requests
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-SOR-090 | Request a percentage or amount discount against a quote or contract with a mandatory reason. | Must | Implemented |
+| FR-SOR-091 | Percentage discounts cannot exceed 100%; amount discounts must be positive. | Must | Implemented |
+| FR-SOR-092 | Request lifecycle: Pending → Approved / Rejected / Cancelled. | Must | Implemented |
+| FR-SOR-093 | Only a pending request can be approved or rejected; the decision records actor, time and notes. | Must | Implemented |
+| FR-SOR-094 | List requests by status with pagination. | Must | Implemented |
+| FR-SOR-095 | Route requests by threshold and role (e.g. ≤5% Sales Manager, ≤10% Sales Director, >10% CFO). | Should | Planned |
+| FR-SOR-096 | Apply an approved discount to the quote/contract total automatically. | Should | Partial (record only) |
+
+#### 6.6.7 Cross-module lookups
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-SOR-100 | Search customers for quote/contract selection with a bounded limit. | Must | Implemented |
+| FR-SOR-101 | List developments and plots for selection, filtered by development. | Must | Implemented |
+| FR-SOR-102 | List users who can act as sales representatives. | Must | Implemented |
+| FR-SOR-103 | Lookups require the `sales.lookups.read` permission and return only the fields needed by the UI. | Must | Implemented |
+
+### 6.7 Audit and compliance
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-AUD-001 | Every create, update and delete writes an immutable audit row. | Must | Implemented |
+| FR-AUD-002 | Audit rows capture actor, email, timestamp, entity, entity id, module, action, IP and user agent. | Must | Implemented |
+| FR-AUD-003 | Audit rows capture old values, new values and changed columns, with sensitive fields masked. | Must | Implemented |
+| FR-AUD-004 | Audit rows are hash-chained (`PrevHash` → `RowHash`) using SHA-256. | Must | Implemented |
+| FR-AUD-005 | An authorised user can verify the chain and identify the first broken row. | Must | Implemented |
+| FR-AUD-006 | The audit list supports filters, search and pagination. | Must | Implemented |
+| FR-AUD-007 | Audit evidence is exportable for external review. | Should | Implemented (endpoint) |
+| FR-AUD-008 | Domain events are written to an outbox in the same transaction as the change. | Should | Implemented |
+| FR-AUD-009 | Audit retention and legal hold policies are configurable. | Could | Planned |
+
+### 6.8 Reporting and analytics
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-RPT-001 | Executive dashboard shows inventory, pipeline, contracted, collected and outstanding values. | Must | Implemented |
+| FR-RPT-002 | Sales dashboard shows monthly bookings, status mix, target attainment and leaderboards. | Must | Implemented |
+| FR-RPT-003 | Customer dashboard shows total, active, KYC-pending and high-risk customers. | Should | Implemented |
+| FR-RPT-004 | Lists support search, filters, sorting and pagination everywhere. | Must | Implemented |
+| FR-RPT-005 | Standard export to CSV/Excel for lists and audit. | Should | Partial |
+| FR-RPT-006 | Saved report views, scheduling and a KPI library. | Could | Planned |
+| FR-RPT-007 | Collections ageing, cancellation analysis, discount analysis, price realisation and backlog reports. | Should | Planned |
+
+### 6.9 Future modules
+
+The remaining fourteen modules are represented in the catalogue with names, short codes, routes,
+descriptions and baseline permissions. Selecting one when granted routes to a roadmap screen.
+Each will be delivered as a vertical-slice module with its own schema, contract and audit trail.
+
+| Module | First-release intent (roadmap) |
+|---|---|
+| Accounting | Chart of accounts, journals, receivables, receipts, period close |
+| Procurement | Vendors, RFQs, purchase orders, goods receipt, three-way match |
+| Inventory | Stores, items, issues, transfers, counts, reorder |
+| Investment | Investors, commitments, capital calls, distributions, IRR |
+| Budgeting | Budgets, forecasts, commitments, variance |
+| Assets | Asset register, maintenance, depreciation |
+| HR | Employees, leave, timesheets, payroll preparation |
+| Documents | Library, versions, templates, retention, e-signature |
+| Messaging | Email/SMS/WhatsApp templates, queues, delivery status |
+| Marketing | Campaigns, audiences, attribution, channel ROI |
+| Workspace | Projects, tasks, snags, site diaries, milestones |
+| Help Desk | Tickets, SLA, knowledge base, CSAT |
+| Reports | KPI library, saved views, scheduled exports, board packs |
+| Settings | Lookups, sequences, custom fields, localisation |
+
+### 6.10 User experience requirements
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-UX-001 | The shell is responsive from phone to 4K desktop with a collapsible sidebar. | Must | Implemented |
+| FR-UX-002 | The visual language is consistent across modules: cards, tables, tabs, chips, modals and toasts. | Must | Implemented |
+| FR-UX-003 | The sidebar is a white surface matching the cards, with a light divider and dark text. | Must | Implemented |
+| FR-UX-004 | Brand colour and accent are applied at runtime from configuration. | Must | Implemented |
+| FR-UX-005 | Lists show empty, loading and error states with a retry path. | Must | Implemented |
+| FR-UX-006 | Destructive and financial actions require explicit confirmation or a reason. | Must | Implemented |
+| FR-UX-007 | Forms validate in the browser before calling the API and surface field-level errors. | Must | Implemented |
+| FR-UX-008 | The UI is keyboard navigable and form controls have labels. | Should | Partial |
+| FR-UX-009 | The UI meets WCAG 2.1 AA contrast and focus requirements. | Should | Partial |
+| FR-UX-010 | Users can work comfortably on a phone for quote preview, contract status and payment recording. | Should | Implemented (responsive) |
+
+---
+
+## 7. Business rules
+
+### 7.1 Global rules
+
+1. A record is never hard-deleted through the application; soft delete and audit apply.
+2. Money is stored as decimal with an explicit currency; totals are rounded to two decimal
+   places using away-from-zero rounding.
+3. All timestamps are stored in UTC and rendered in the configured time zone.
+4. Every list is paginated; unbounded queries are not exposed.
+5. A caller must pass both the module gate and the permission gate.
+6. Explicit deny wins over any grant, whether role-derived or direct.
+7. A user's explicit module rows replace role module bundles as an allow-list.
+8. Records carry created/modified timestamps and actor identifiers, plus a row version for
+   optimistic concurrency.
+9. Every state transition that matters to the business is validated in the domain, not only in
+   the UI.
+10. Errors use stable domain codes and RFC 7807 problem details.
+
+### 7.2 Properties rules
+
+1. A plot must belong to a development; a reservation must reference an existing plot.
+2. Only Available or Blocked plots can be reserved.
+3. Only Reserved plots can be released; only Reserved or Allocated plots can be sold.
+4. A Handed Over or Withdrawn plot cannot return to market.
+5. Every status change appends a history row; history is never rewritten.
+6. Reservation expiry releases the plot and marks the reservation Expired.
+7. Plot area must be greater than zero; price cannot be negative.
+
+### 7.3 CRM rules
+
+1. A lead needs at least one name and at least one contact channel.
+2. Minimum budget cannot exceed maximum budget.
+3. Lost requires a reason.
+4. Won, Lost and Merged are terminal for normal transitions.
+5. A lost lead cannot be converted.
+6. Conversion is idempotent: a converted lead keeps its original customer id.
+
+### 7.4 Customer rules
+
+1. A customer needs an email address or phone number, and a country.
+2. Blacklisting requires a reason.
+3. KYC rejection requires a reason.
+4. Date of birth cannot be in the future.
+5. Credit limit cannot be negative.
+6. Sensitive identifiers are encrypted at rest and masked unless the caller holds
+   `customers.sensitive.read`.
+7. A customer's KYC status is derived from its verified documents, not typed manually.
+
+### 7.5 Sales rules
+
+**Quotes**
+
+1. A quote needs a customer or a lead, and a development.
+2. Validity is 1–120 days; expired quotes cannot be sent, accepted or converted.
+3. Only drafts are editable.
+4. Sending requires at least one line.
+5. A quote line needs a description, positive quantity, non-negative price and tax, and a
+   discount between 0 and 100%.
+6. A quote's total cannot be negative.
+7. A quote's plot must belong to its development.
+8. Only an accepted quote can be converted, and conversion is a one-way transition.
+
+**Contracts**
+
+1. A contract needs a customer, a development, a positive value, a non-negative discount and
+   tax, and a deposit between zero and the contract value.
+2. One plot may carry only one live contract.
+3. Only drafts are editable; after activation, changes require an amendment (planned).
+4. Submission and activation require at least one line.
+5. Activation sets the effective date and activates draft payment plans.
+6. Cancellation supersedes draft and active payment plans and returns the plot to market.
+7. Completion completes active payment plans.
+8. A suspended contract keeps its schedule but pauses normal progression.
+9. A deposit must meet the contractual amount, can be recorded once, and must be positive.
+
+**Payment plans**
+
+1. Instalment count is 1–240.
+2. Deposit must be at least zero and below the contract value.
+3. The first instalment cannot fall before the contract date.
+4. Frequency is Monthly, Quarterly, Bi-Annual or Annual; Custom is rejected.
+5. Escalation is 0–100%; grace period is 0–30 days.
+6. Schedule amounts must sum to the financed amount; the final instalment absorbs rounding.
+7. The latest non-superseded plan is the current plan.
+8. A plan can be superseded without losing history.
+
+**Instalments and payments**
+
+1. A payment must be positive and cannot exceed the outstanding balance.
+2. Paid, Waived and Cancelled instalments cannot take payments.
+3. Every payment is separately recorded with amount, time, reference, method and actor.
+4. Status is derived: Paid when balance is zero, Overdue when past due with a balance,
+   Part Paid when partially settled, Due on the due date, otherwise Pending.
+5. A paid instalment cannot be waived.
+
+**Targets**
+
+1. Period end must be after period start.
+2. Rep and Development scopes require a reference.
+3. Target amount and units cannot be negative.
+4. A target covers a date inclusively between start and end.
+
+**Discounts**
+
+1. A request must reference a quote or a contract.
+2. The value must be positive; a percentage cannot exceed 100%.
+3. A reason is mandatory.
+4. Only a pending request can be approved or rejected.
+5. Decisions record the actor, time and notes.
+
+### 7.6 Approval policy
+
+Phase 1 records discount decisions and contract submission state. A configurable multi-step
+approval engine is planned. The target policy is documented here so the data model and UX can
+evolve without rework:
+
+| Action | Target route |
+|---|---|
+| Discount ≤ 5% | Sales Manager |
+| Discount 5–10% | Sales Director |
+| Discount > 10% | CFO |
+| Payment-plan override | Sales Director → Finance Manager |
+| Contract with special conditions | Sales Manager → Legal |
+| Standard contract activation | Sales Manager (auto when template-compliant) |
+| Amendment (price/plan) | Sales Manager → Finance (CFO if value increases) |
+| Cancellation | Sales Manager → Finance Manager → CFO |
+| Refund | Finance Manager → CFO |
+| Title transfer | Legal → Finance → Director |
+| Early handover | Project Manager → Sales Director |
+
+Approval levels must be configurable by amount, module, entity and organisation without code
+changes. Every approval step must capture actor, decision, time, comment and evidence.
+
+---
+
+## 8. Data requirements
+
+### 8.1 Ownership and schemas
+
+| Schema | Owner | Content |
+|---|---|---|
+| `core` | Administration | Users, roles, permissions, module grants, profile, sessions/refresh data |
+| `audit` | Administration | Append-only audit entries and outbox messages |
+| `prop` | Properties | Developments, phases, blocks, plots, status history, reservations |
+| `crm` | CRM | Leads, activities, opportunities |
+| `crx` | Customers | Customers, KYC documents, interactions |
+| `sor` | Sales | Quotes, quote lines, contracts, contract lines, payment plans, instalments, payments, targets, discount requests |
+
+No module writes another module's tables directly. Cross-module reads use Dapper projections or
+core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
+
+### 8.2 Core entities
+
+| Entity | Key attributes |
+|---|---|
+| `AppUser` | Email, display name, job title, password hash, active flag, system-admin flag |
+| `AppRole` | Code, name, description, system flag, active flag |
+| `Permission` | Code, module, resource, action, description, sensitive flag |
+| `Module` | Code, short code, name, description, route, sort order, core flag |
+| `RolePermission` / `RoleModule` | Role bundles |
+| `UserPermission` / `UserModule` | Direct grants and denies per user |
+| `AppProfile` | Product name, short name, tagline, colours, locale, time zone, fiscal year, module-assignment policy |
+| `AuditEntry` | Actor, time, action, entity, module, old/new values, IP, user agent, correlation, hashes |
+| `OutboxMessage` | Event type, payload, occurred/processed timestamps, attempts, error |
+
+### 8.3 Property entities
+
+| Entity | Key attributes |
+|---|---|
+| `Development` | Code, name, city, region, address, description, status, coordinates, boundary GeoJSON |
+| `Phase` | Development, code, name, start/end dates |
+| `Block` | Phase, code, name |
+| `Plot` | Development, phase/block, number, type, area, price, currency, status, facing, geometry, centroid |
+| `PlotStatusHistory` | From, to, changed at/by, reason |
+| `Reservation` | Reference, plot, customer identity, deposit, status, reserved/expires times, extensions |
+
+### 8.4 CRM entities
+
+| Entity | Key attributes |
+|---|---|
+| `Lead` | Name, contact, source, status, score, owner, interest, budget range, currency, consent, converted customer, lost reason |
+| `LeadActivity` | Type, subject, notes, due/completed times, owner |
+| `Opportunity` | Name, lead, stage, amount, currency, probability, expected close, owner |
+
+### 8.5 Customer entities
+
+| Entity | Key attributes |
+|---|---|
+| `Customer` | Number, type, names/company, contacts, address, profile, identification (encrypted), tax/BVN (encrypted), KYC status, risk, lifecycle, owner, source, credit limit, health, consent, preferences, portal fields |
+| `KycDocument` | Type, reference, issue/expiry, status, verified by/at, rejection reason |
+| `CustomerInteraction` | Channel, direction, subject, notes, outcome, duration, follow-up, actor |
+
+### 8.6 Sales entities
+
+| Entity | Key attributes |
+|---|---|
+| `Quote` | Number, customer/lead, development, plot, dates, currency, subtotal/discount/tax/total, status, rep, terms, notes, sent/accepted times, rejection reason |
+| `QuoteLine` | Description, item type, reference, quantity, unit price, discount %, discount amount, tax, line total, sort |
+| `Contract` | Number, customer, development, plot, quote/reservation, type, status, dates, currency, value, discount, tax, deposit, deposit-paid, rep, terms, special conditions, lifecycle timestamps/reasons |
+| `ContractLine` | Description, item type, reference, quantity, unit price, discount, tax, line total, sort |
+| `PaymentPlan` | Contract, deposit %, deposit amount, financed amount, count, frequency, start, escalation, grace, status, total scheduled |
+| `Instalment` | Plan, contract, number, due date, amount due, amount paid, balance, status, paid at, late fee, notes |
+| `InstalmentPayment` | Instalment, amount, paid at, reference, method, recorded by |
+| `SalesTarget` | Period, start/end, scope, scope name/reference, amount, units, currency, notes |
+| `DiscountRequest` | Quote/contract, type, value, reason, status, requester/time, decider/time, notes |
+
+### 8.7 Numbering
+
+| Record | Format | Generation |
+|---|---|---|
+| Customer | `CUS-######` | Per organisation, atomic sequence |
+| Quote | `QUO-YYYY-####` | Per year, atomic sequence |
+| Contract | `CTR-YYYY-####` | Per year, atomic sequence |
+| Reservation | Module-defined reference | Per organisation |
+
+Numbers are immutable, unique and never reused, including after cancellation.
+
+### 8.8 Audit and history
+
+- Every change writes an audit row through a `SaveChangesInterceptor`.
+- Rows include `PrevHash` and `RowHash`; the next row's previous hash must equal the prior row's
+  hash.
+- Verification walks the chain in order and reports the first mismatch.
+- Old and new values are JSON; sensitive fields are masked before writing.
+- Audit rows are append-only; no update or delete path exists in the application.
+- Plot status history, KYC decisions, payment receipts and contract lifecycle timestamps provide
+  business-level history in addition to the audit chain.
+
+### 8.9 Concurrency and integrity
+
+- Aggregate roots carry a row version for optimistic concurrency.
+- Unique filtered indexes prevent a second live contract for the same plot.
+- Foreign keys and check-like domain validation protect referential and financial integrity.
+- Cross-module identifiers are stored as GUIDs without database foreign keys across schemas,
+  preserving module independence.
+- Transactions cover multi-table writes (contract + lines, plan + instalments, payment +
+  receipt).
+
+### 8.10 Sensitive data
+
+| Data | At rest | In API | In audit |
+|---|---|---|---|
+| Identification number | AES-256-GCM encrypted | Masked unless authorised | Masked |
+| BVN | AES-256-GCM encrypted | Masked unless authorised | Masked |
+| Tax ID | Plain | Masked unless authorised | Masked |
+| Password | ASP.NET Core password hash | Never returned | Never logged |
+| JWT signing key | Configuration/secret store | Never returned | Never logged |
+
+### 8.11 Retention
+
+- Business records (contracts, payments, KYC decisions, audit) are retained for the statutory
+  period defined by the organisation, with legal hold support planned.
+- Soft-deleted records remain recoverable and auditable.
+- Audit evidence must not be purged while related business records are within retention.
+
+---
+
+## 9. Non-functional requirements
+
+### 9.1 Performance
+
+| ID | Requirement | Target |
+|---|---|---|
+| NFR-PERF-001 | Read API latency | p95 < 300 ms |
+| NFR-PERF-002 | Write API latency | p95 < 500 ms |
+| NFR-PERF-003 | Payment schedule generation (120 instalments) | < 100 ms |
+| NFR-PERF-004 | Dashboard first load | < 3 s on a standard connection |
+| NFR-PERF-005 | List pages | Paginated; no unbounded table scans |
+| NFR-PERF-006 | Search | Indexed columns; response < 500 ms at 100k rows |
+
+### 9.2 Scalability
+
+- Horizontal scaling of the stateless API behind a load balancer.
+- Database indexing on tenant-independent keys, statuses, dates and search columns.
+- Read models via Dapper can be materialised or cached without changing handlers.
+- Target working set: 100+ concurrent users, 100k plots, 250k contracts, 5M instalments per
+  organisation.
+
+### 9.3 Availability and recovery
+
+| ID | Requirement | Target |
+|---|---|---|
+| NFR-AVL-001 | Monthly availability | 99.9% |
+| NFR-AVL-002 | Recovery point objective | ≤ 15 minutes |
+| NFR-AVL-003 | Recovery time objective | ≤ 4 hours |
+| NFR-AVL-004 | Backups | Daily full, frequent transaction-log backups; restore tested quarterly |
+| NFR-AVL-005 | Health endpoint | Reports API and database readiness |
+
+### 9.4 Security
+
+| ID | Requirement |
+|---|---|
+| NFR-SEC-001 | All traffic over TLS in non-development environments. |
+| NFR-SEC-002 | JWT signed with a strong key from a secret store; short-lived access tokens with refresh planned. |
+| NFR-SEC-003 | Passwords hashed with ASP.NET Core Identity's password hasher; no plaintext storage. |
+| NFR-SEC-004 | Authorisation enforced server-side on every module endpoint. |
+| NFR-SEC-005 | Least privilege by default; explicit module assignment required. |
+| NFR-SEC-006 | Sensitive identifiers encrypted at rest and masked in responses. |
+| NFR-SEC-007 | Input validation at UI, application and domain layers. |
+| NFR-SEC-008 | Parameterised SQL only; no string-concatenated queries. |
+| NFR-SEC-009 | CORS restricted to configured client origins. |
+| NFR-SEC-010 | Security headers and rate limiting at the edge (production). |
+| NFR-SEC-011 | Dependency licences reviewed; no monetised runtime packages. |
+| NFR-SEC-012 | Audit of access changes, authentication events and privileged actions. |
+
+### 9.5 Usability and accessibility
+
+- Consistent navigation, terminology and visual hierarchy across modules.
+- Clear empty, loading, error and success states.
+- Confirmation or reason capture for destructive and financial actions.
+- Keyboard access to primary flows; visible focus; labelled inputs.
+- Target WCAG 2.1 AA for colour contrast and semantics.
+- Responsive layout usable on a phone at a site viewing.
+
+### 9.6 Compatibility
+
+- Current evergreen Chrome, Edge, Firefox and Safari.
+- Blazor WebAssembly requires a modern browser with WebAssembly support.
+- API is JSON over HTTPS and versioned under `/api/v1`.
+
+### 9.7 Maintainability
+
+- Vertical slices with one feature per folder.
+- Dependency direction enforced by architecture tests.
+- No repository layer, no AutoMapper, no mediator package.
+- Central package management and a single build.
+- Migrations are additive and applied automatically on startup in development.
+- Structured logs with correlation identifiers.
+
+### 9.8 Observability
+
+- Serilog request logging with method, path, status and duration.
+- Slow-request warnings from the dispatcher pipeline.
+- Correlation id propagated to audit rows.
+- Health endpoint for liveness/readiness.
+- Audit verification endpoint for integrity checks.
+
+### 9.9 Compliance and privacy
+
+- Lawful basis and consent recorded for marketing.
+- Data minimisation: collect only what the process needs.
+- Subject access and erasure handled through retention and masking policy; hard delete is not
+  exposed.
+- Financial and KYC evidence retained according to statute.
+- Access to sensitive data is itself audited.
+
+---
+
+## 10. Integration requirements
+
+### 10.1 Internal module contracts
+
+| Contract | Provider | Consumer | Purpose |
+|---|---|---|---|
+| `ICustomerProvisioner` | Customers | CRM | Convert a lead into a customer without an assembly reference |
+| `ISalesInventoryCoordinator` | Properties | Sales | Mark a plot sold on activation and return it to market on cancellation |
+| `IApplicationDbContext` | Core | All modules | Persistence without a repository layer |
+| `ISender` / pipeline | Core | All modules | Dispatch, authorisation, validation and timing |
+| Dapper directory | Sales | Properties, Customers, Core | Cross-module read models for quotes, contracts and dashboards |
+
+### 10.2 External integrations (planned)
+
+| Integration | Direction | Phase |
+|---|---|---|
+| Payment gateway / bank feed | Inbound receipts and reconciliation | Phase 2 |
+| Email / SMS / WhatsApp | Outbound notifications and reminders | Phase 2 |
+| Document storage and e-signature | Contract and KYC evidence | Phase 2 |
+| Accounting export / ledger | Invoices, receipts, revenue | Phase 2 |
+| Mapping tiles | Development and plot maps | Phase 2 (permissive provider) |
+| Identity provider (OIDC/SAML) | Enterprise single sign-on | Phase 3 |
+| BI / warehouse | Read-only analytics | Phase 3 |
+
+No integration may become a hard dependency of the core sales flow; each must be retryable and
+auditable.
+
+### 10.3 API standards
+
+- Base path `/api/v1`.
+- JSON request/response; camelCase.
+- Bearer authentication.
+- Pagination via `page` and `pageSize`; bounded maximum page size.
+- Search via `search`; module-specific filters as query parameters.
+- Errors as RFC 7807 problem details with a stable code.
+- `201 Created` with a location for creates; `204 No Content` for deletes.
+- OpenAPI available at `/openapi` and Scalar UI at `/scalar/v1`.
+
+---
+
+## 11. Reporting and KPIs
+
+### 11.1 Phase 1 dashboards
+
+| Dashboard | Content |
+|---|---|
+| Platform dashboard | Available plots, active reservations, open leads, pipeline value, plots by status, module list |
+| Sales dashboard | Contracted value, collected, outstanding, average contract, bookings by month, contracts by status, target attainment, rep leaderboard, top developments, overdue instalments |
+| Customer summary | Total, active, KYC pending, high risk |
+
+### 11.2 KPI definitions (Phase 1)
+
+| KPI | Definition |
+|---|---|
+| Contracted value | Sum of `ContractValue` for contracts in Active, Completed or Suspended status as displayed |
+| Collected | Sum of instalment payments recorded against active contracts |
+| Outstanding | Scheduled amount minus collected |
+| Average contract value | Contracted value ÷ contract count |
+| Target attainment | Contracted value in the target period ÷ target amount |
+| Overdue | Instalments with due date before today and a positive balance |
+| Pipeline value | Sum of open opportunity amounts |
+| Available plots | Plots in Available status |
+| KYC pending | Customers whose KYC status is Pending or Not Started |
+
+### 11.3 Planned reports
+
+- Collections ageing and expected cash.
+- Bookings by development, rep, channel and period.
+- Discount and price-realisation analysis.
+- Cancellation and refund analysis.
+- Payment-plan mix and compliance.
+- Sales cycle and conversion funnel.
+- Backlog (signed but not handed over).
+- Revenue recognised versus deferred.
+- Title transfer and handover status.
+
+---
+
+## 12. Assumptions
+
+1. The organisation operates a single legal entity in one base currency per deployment; contracts
+   may carry a currency code but exchange-rate policy is deferred.
+2. Users have unique email addresses and are created by an administrator; self-registration is
+   not offered.
+3. The organisation defines its own roles and module assignments during onboarding.
+4. Plot inventory is entered and maintained in Properties; Sales does not create plots.
+5. A customer may exist before a contract, but a contract requires an existing customer record.
+6. KYC verification is a manual decision by an authorised officer in Phase 1.
+7. Discounts are requested and decided inside the platform; the accounting effect is recorded in
+   Phase 2.
+8. Contracts are generated from data in the platform; document templating is Phase 2.
+9. The deployment provides TLS, backups and monitoring at the infrastructure layer.
+10. Browser clients have network access to the API and can store a session token.
+11. The default fiscal year starts in January and can be configured.
+12. The platform is English-first; additional locales are a configuration and content task.
+
+---
+
+## 13. Dependencies
+
+| Dependency | Type | Impact if unavailable |
+|---|---|---|
+| .NET 10 runtime and SDK | Technical | Cannot build or run |
+| SQL Server 2019+ (LocalDB in development) | Technical | No persistence, migrations or audit |
+| Modern browser with WebAssembly | Technical | Client cannot run |
+| TLS certificate and DNS | Operational | Production access blocked |
+| Organisational role and approval policy | Business | Access model and approval routes cannot be finalised |
+| Chart of accounts and revenue policy | Business | Accounting integration deferred |
+| KYC and retention policy | Compliance | Customer onboarding and retention rules incomplete |
+| Payment and messaging providers | Commercial | Collections automation deferred |
+
+---
+
+## 14. Constraints
+
+1. **No monetised packages.** AutoMapper, MediatR, MassTransit, Hangfire, Duende, QuestPDF,
+   Google Maps/Mapbox, Telerik/DevExpress/Syncfusion, FluentAssertions 8+, ImageSharp 3+ and
+   EPPlus 5+ are prohibited. The build uses permissively licensed libraries only.
+2. **No repository layer.** Handlers use `IApplicationDbContext` or Dapper directly.
+3. **No multitenancy.** One deployment serves one organisation.
+4. **Single shared DbContext.** Module schemas provide logical isolation.
+5. **Product name is configuration.** The default is "Real Estate Management System"; the legacy
+   working name must not appear in the product.
+6. **Server-side enforcement.** UI hiding is never the only control.
+7. **Additive migrations.** Existing audit rows must not be deleted or rewritten.
+8. **CQRS with vertical slices.** New features follow the established folder and dispatcher
+   pattern.
+
+---
+
+## 15. Risks and mitigations
+
+| ID | Risk | Likelihood | Impact | Mitigation |
+|---|---|---|---|---|
+| R-01 | Duplicate plot sale under concurrency | Medium | High | Unique live-contract rule, row versions, activation transaction, tests |
+| R-02 | Discount applied without authority | Medium | High | Mandatory request/reason, permission gate, audit; threshold engine Phase 2 |
+| R-03 | Payment schedule rounding mismatch | Medium | Medium | Deterministic allocation, final-instalment absorption, unit tests |
+| R-04 | Access misconfiguration exposes data | Medium | High | Allow-list default, deny precedence, server enforcement, audit, review report |
+| R-05 | Audit chain tampering goes unnoticed | Low | High | Hash chain, verify endpoint, restricted DB permissions, monitoring |
+| R-06 | Sales depends on unstable cross-module reads | Medium | Medium | Dapper read models and narrow contracts; no assembly coupling |
+| R-07 | Deferred accounting creates reconciliation gap | High | Medium | Explicit deferral, export-ready data, Phase 2 integration |
+| R-08 | Sensitive KYC data leakage | Low | High | Encryption, masking, permission gate, audit of access |
+| R-09 | Performance degrades with instalment volume | Medium | Medium | Indexes, pagination, projections, query review, load tests |
+| R-10 | Scope creep across fourteen modules | High | Medium | Phase gates, catalogue placeholders, change control |
+| R-11 | Key-person dependency | Medium | Medium | Documentation, architecture tests, code review, runbooks |
+| R-12 | Browser/service-worker staleness after deploy | Medium | Low | Cache-busting, service-worker update policy, smoke tests |
+
+---
+
+## 16. Acceptance criteria
+
+### 16.1 Platform
+
+- [x] A user can sign in, restore a session and sign out.
+- [x] The configured product name, tagline and colours render across the shell.
+- [x] Navigation contains only modules the user is assigned.
+- [x] An unassigned module's API returns 403.
+- [x] A user can hold multiple roles and direct permissions.
+- [x] Explicit deny overrides role-derived access.
+- [x] An administrator can create a user, assign roles and set a module allow-list.
+- [x] An administrator can edit branding without a rebuild.
+- [x] Every audited change records actor, time, IP, entity and values.
+- [x] Audit chain verification succeeds on an untampered database.
+- [x] Lists paginate and search across implemented modules.
+- [x] The UI is responsive and the sidebar is a white surface matching the cards.
+
+### 16.2 Properties
+
+- [x] A development and plot can be created and listed.
+- [x] A plot can be reserved, extended, cancelled and expired.
+- [x] A plot status transition writes history.
+- [x] A plot cannot be sold unless reserved or allocated.
+- [x] Plot geometry and centroid are stored for mapping.
+
+### 16.3 CRM
+
+- [x] A lead can be created, progressed and marked lost with a reason.
+- [x] Activities can be logged and completed.
+- [x] A lead can be converted to a customer idempotently.
+- [x] Opportunities appear on the pipeline.
+
+### 16.4 Customers
+
+- [x] Individual and company customers can be created and searched.
+- [x] KYC documents can be added, verified and rejected with a reason.
+- [x] Interactions are recorded across channels.
+- [x] The 360° view combines profile, KYC, interactions, leads and reservations.
+- [x] Identification and BVN are encrypted at rest and masked without permission.
+- [x] Customer lifecycle changes require a reason where policy demands it.
+
+### 16.5 Sales
+
+- [x] A quote can be created with lines and a generated number.
+- [x] A quote can be sent, accepted, rejected and converted to a contract.
+- [x] An expired quote cannot be sent, accepted or converted.
+- [x] A contract can be created, submitted, activated, suspended, resumed, cancelled and completed.
+- [x] A second live contract for the same plot is rejected.
+- [x] Activation marks the plot sold; cancellation returns it to market.
+- [x] A payment plan can be previewed and created with a correct schedule.
+- [x] Schedule instalments sum to the financed amount.
+- [x] A payment can be recorded and updates paid, balance and status.
+- [x] A deposit can be recorded once and must meet the contractual amount.
+- [x] Targets can be created, listed, updated and deleted with scope validation.
+- [x] A discount can be requested, approved and rejected with an audit trail.
+- [x] The sales dashboard shows contracted, collected, outstanding, target and leaderboard data.
+- [x] Sales lookups return customers, developments, plots and users.
+
+### 16.6 Non-functional exit criteria
+
+- [ ] Load test confirms p95 latency targets at the agreed working set.
+- [ ] Penetration test confirms no module or permission bypass.
+- [ ] Restore test meets RPO/RTO.
+- [ ] Accessibility audit meets WCAG 2.1 AA for primary flows.
+- [ ] Production monitoring, alerting and runbooks are in place.
+- [ ] Backup encryption and key management are verified.
+- [ ] Audit retention and legal hold are configured.
+
+---
+
+## 17. Delivery roadmap
+
+| Phase | Scope | Exit |
+|---|---|---|
+| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, audit | Implemented and smoke-verified |
+| **Phase 2 — Money and evidence** | Invoicing, receipts, accounting integration, revenue schedules, document generation/e-signature, notifications, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
+| **Phase 3 — Operate** | Procurement, Inventory, Budgeting, Workspace, Assets, HR | Project cost and operations integrated |
+| **Phase 4 — Grow** | Investment, Marketing, Help Desk, Messaging, Reports, Settings | Full nineteen-module suite |
+
+Each phase must preserve the access model, audit chain and module boundaries. No phase may
+introduce a repository layer or a monetised runtime dependency.
+
+---
+
+## 18. Glossary
+
+| Term | Meaning |
+|---|---|
+| **Aggregate root** | Entity that owns a consistency boundary and is loaded/saved as a unit |
+| **Allow-list** | Explicit module rows that replace role bundles for a user |
+| **Audit chain** | Sequence of audit rows linked by SHA-256 hashes |
+| **Contract** | Legally binding sale or lease agreement |
+| **CQRS** | Command/query separation used by the vertical slices |
+| **Deny wins** | An explicit deny overrides any grant |
+| **Development** | A property project containing phases, blocks and plots |
+| **Dispatcher** | In-house request pipeline replacing MediatR |
+| **Dunning** | Structured reminder and escalation process for overdue amounts |
+| **Effective modules** | The modules a user can actually access after role and direct assignment |
+| **Instalment** | One scheduled amount due under a payment plan |
+| **KYC** | Know-your-customer identity verification |
+| **Module** | Independently assignable business capability with its own schema and API |
+| **Outbox** | Table holding domain events written in the same transaction as the change |
+| **Payment plan** | Deposit plus instalment schedule for a contract |
+| **Plot** | Sellable land parcel within a development |
+| **Quote** | Priced offer with validity and lines |
+| **Reservation** | Time-bound hold on a plot |
+| **Slice** | Vertical feature folder containing request, validator, handler and DTOs |
+| **Soft delete** | Logical deletion that preserves the record and audit history |
+| **Target** | Period-based sales goal by rep, team, branch or development |
+
+---
+
+## Appendix A — Implemented API surface
+
+| Area | Endpoint |
+|---|---|
+| Auth | `POST /api/v1/auth/login`, `GET /api/v1/auth/branding` |
+| Me | `GET /api/v1/core/me`, `GET /api/v1/core/me/navigation` |
+| Dashboard | `GET /api/v1/core/dashboard` |
+| Users | `GET/POST /api/v1/core/users`, `GET/PUT /api/v1/core/users/{id}/access` |
+| Roles | `GET/POST /api/v1/core/roles`, `GET /api/v1/core/permissions`, `GET /api/v1/core/modules` |
+| Settings | `GET/PUT /api/v1/core/settings/profile` |
+| Audit | `GET /api/v1/core/audit`, `GET /api/v1/core/audit/verify` |
+| Properties | `/api/v1/properties/developments`, `/plots`, `/plots/{id}/price`, `/reservations`, `/reservations/{id}/extend`, `/reservations/{id}/cancel` |
+| CRM | `/api/v1/crm/leads`, `/leads/{id}`, `/leads/{id}/status`, `/leads/{id}/convert`, `/leads/{id}/activities`, `/activities/{id}/complete`, `/opportunities` |
+| Customers | `/api/v1/customers`, `/summary`, `/{id}`, `/{id}/360`, `/{id}/status`, `/{id}/kyc`, `/{id}/kyc/{documentId}/verify`, `/{id}/kyc/{documentId}/reject`, `/{id}/interactions` |
+| Sales dashboard | `GET /api/v1/sales/dashboard` |
+| Sales quotes | `GET/POST /api/v1/sales/quotes`, `GET/PUT /quotes/{id}`, `POST /quotes/{id}/send`, `/accept`, `/reject`, `/convert` |
+| Sales contracts | `GET/POST /api/v1/sales/contracts`, `GET/PUT /contracts/{id}`, `POST /contracts/{id}/submit`, `/activate`, `/suspend`, `/resume`, `/cancel`, `/complete` |
+| Sales plans | `GET /contracts/{id}/payment-plan`, `POST /contracts/{id}/payment-plan/preview`, `POST /contracts/{id}/payment-plan`, `POST /contracts/{id}/payments`, `POST /contracts/{id}/deposit` |
+| Sales targets | `GET/POST /api/v1/sales/targets`, `PUT/DELETE /targets/{id}` |
+| Sales discounts | `GET/POST /api/v1/sales/discounts`, `POST /discounts/{id}/approve`, `/reject` |
+| Sales lookups | `GET /api/v1/sales/lookups/customers`, `/developments`, `/plots`, `/users` |
+| Health | `GET /health` |
+| Documentation | `GET /openapi/v1.json`, `GET /scalar/v1` |
+
+All list endpoints accept `page` and `pageSize`; most accept `search` and a status filter.
+
+---
+
+## Appendix B — State models
+
+```
+Quote:      Draft → Sent → Accepted → Converted
+                     ↘ Rejected
+              Draft/Sent → Expired
+
+Contract:   Draft → PendingApproval → Active → Completed
+                     ↘ Cancelled        ↘ Suspended → Active
+                                                  ↘ Cancelled
+
+PaymentPlan: Draft → Active → Completed
+                    ↘ Superseded
+                    ↘ Defaulted (available in the model)
+
+Instalment:  Pending → Due → PartPaid → Paid
+                        ↘ Overdue → Paid
+              Any unpaid → Waived / Cancelled
+
+Discount:    Pending → Approved / Rejected / Cancelled
+
+Reservation: Active → Expired / Cancelled / Converted
+
+Plot:        Available → Reserved → Sold → HandedOver
+                    ↘ Blocked     ↘ Allocated
+              Any non-terminal → Withdrawn
+```
+
+---
+
+## Appendix C — Permission catalogue (module baseline)
+
+| Module | Resources and actions |
+|---|---|
+| `core` | users (read, create, update, delete, invite, assign-role, assign-permission, assign-module, revoke-sessions); roles (read, create, update, delete, clone, assign); permissions (read, configure); modules (read, configure, assign); audit (read, export, verify); settings (read, configure); health (read); files (read, upload, download, delete) |
+| `properties` | developments, phases, blocks, plots, units (read/create/update/delete); reservations (read/create/update/cancel/extend/convert); allocations (read/create/approve); transfers (read/create/approve); handovers (read/create/certify) |
+| `crm` | leads (read/create/update/delete/assign/convert/import/export); activities, opportunities (read/create/update/delete); inspections (read/create/update/cancel); pipelines (read/configure); teams (read/create/update) |
+| `customers` | customers (read/create/update/delete/export/merge); kyc (read/create/verify); interactions (read/create); sensitive (read) |
+| `sales` | quotes (read/create/update/delete/send/accept/reject/convert); contracts (read/create/update/delete/submit/activate/suspend/resume/cancel/complete); payment-plans (read/preview/create); instalments (read/pay/waive); discounts (read/request/approve/reject); targets (read/create/update/delete); dashboard (read); lookups (read) |
+| Other modules | Baseline read/create/update/delete/export/configure permissions so roles can be composed before implementation |
+
+Sensitivity flag: `customers.sensitive.read` is marked sensitive, as are other resources whose
+payload contains restricted data.
+
+---
+
+## Appendix D — Demo accounts and seeded data
+
+All demo accounts use the password `Admin#12345` unless stated otherwise.
+
+| Account | Role | Modules |
+|---|---|---|
+| `admin@rems.local` | Platform Administrator | All |
+| `sales@rems.local` | Sales Representative | CRM, Properties, Sales (Customers denied) |
+| `estate@rems.local` | Estate Manager | Properties |
+| `auditor@rems.local` | Auditor | Read-only catalogue and audit |
+| `care@rems.local` | Sales Representative, explicit allow-list | Customers only (`Care#12345`) |
+
+Seed data includes:
+
+- Two developments (Palm Grove Estate, Riverside Business Park) with phases, blocks and 37 plots.
+- Ten CRM leads and three opportunities.
+- Six customers with KYC documents, interactions, a linked reservation and a converted lead.
+- Three quotations, three contracts, three payment plans and a 24-instalment schedule.
+- Three sales targets and a discount request.
+- Payment history used by the dashboard, including a recorded deposit/payment.
+
+The seeder is idempotent: it upserts catalogue, roles, profile and demo users, adds missing access
+rows for existing users, and never deletes audit history.
+
+---
+
+## Appendix E — Requirement traceability
+
+| Requirement group | Primary implementation |
+|---|---|
+| Platform and access | `Rems.Core` (features, access snapshot, catalogues), `Rems.Infrastructure` (tokens, access service, seeder), `Rems.Api` |
+| Audit | `Rems.Core.Domain.AuditEntities`, `AuditSaveChangesInterceptor`, `AuditFeatures` |
+| Properties | `Rems.Modules.Properties` (`PropertiesModule`, domain, features), `prop` schema |
+| CRM | `Rems.Modules.Crm` (`CrmModule`, domain, features), `crm` schema |
+| Customers | `Rems.Modules.Customers` (`CustomersModule`, domain, features), `crx` schema |
+| Sales | `Rems.Modules.Sales` (`SalesModule`, `SalesEntities`, quote/contract/plan/target/discount/dashboard/lookup features), `sor` schema |
+| Cross-module safety | `ICustomerProvisioner`, `ISalesInventoryCoordinator`, `SalesDirectory`, Dapper |
+| Client | `Rems.Web` (pages, `ApiClient`, `Models`, design system in `wwwroot/css/app.css`) |
+| Quality | `Rems.UnitTests` (domain invariants), `Rems.ArchitectureTests` (layering and boundaries) |
+
+---
+
+## Appendix F — Open decisions
+
+| ID | Decision needed | Owner | Impact |
+|---|---|---|---|
+| OD-01 | Revenue recognition policy and accounting integration boundary | CFO | Phase 2 invoicing and reporting |
+| OD-02 | Discount thresholds and approver roles | Sales Director | Approval engine configuration |
+| OD-03 | KYC document types and retention period per jurisdiction | Compliance | Customer onboarding and retention |
+| OD-04 | Payment provider and reconciliation model | Finance / IT | Collections automation |
+| OD-05 | Contract template and e-signature provider | Legal / IT | Documents phase |
+| OD-06 | Mapping provider within the no-monetised-package constraint | Product / Engineering | Property map UX |
+| OD-07 | Multi-currency policy (contract rate vs daily rate) | CFO | Contract and invoice calculations |
+| OD-08 | Handover and title-transfer checklist | Legal / Estate | Phase 2 workflow |
+| OD-09 | Commission rules and clawback window | Sales Director / Finance | Marketer module |
+| OD-10 | Data retention and legal hold schedule | Compliance | Audit and purge policy |
+
+---
+
+*End of document.*

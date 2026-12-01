@@ -1,0 +1,14 @@
+<div class="pager">
+    <span class="muted">@TotalCount.ToString("N0") records · page @Page of @Math.Max(TotalPages, 1)</span>
+    <div class="pager-buttons">
+        <button class="btn btn-ghost btn-sm" disabled="@(Page <= 1)" @onclick="() => OnChange.InvokeAsync(Page - 1)">Previous</button>
+        <button class="btn btn-ghost btn-sm" disabled="@(Page >= TotalPages)" @onclick="() => OnChange.InvokeAsync(Page + 1)">Next</button>
+    </div>
+</div>
+
+@code {
+    [Parameter] public int Page { get; set; } = 1;
+    [Parameter] public int TotalPages { get; set; }
+    [Parameter] public int TotalCount { get; set; }
+    [Parameter] public EventCallback<int> OnChange { get; set; }
+}

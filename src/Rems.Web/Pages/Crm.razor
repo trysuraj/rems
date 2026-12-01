@@ -1,0 +1,654 @@
+@page "/crm"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>CRM</PageTitle>
+
+<div class="page">
+    <PageHeader Title="CRM" Subtitle="Leads, activities and the opportunity pipeline.">
+        <Actions>
+            @if (State.Can("crm.leads.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenLeadModal"><AppIcon Name="plus" Size="16" /> New lead</button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger">@_error</div>
+    }
+
+    <div class="grid grid-4">
+        <StatCard Label="Leads" Value="@((_summary?.Leads ?? 0).ToString("N0"))" Icon="crm" Hint="All leads in scope" />
+        <StatCard Label="Open" Value="@((_summary?.OpenLeads ?? 0).ToString("N0"))" Icon="inbox" Hint="Not yet won or lost" Tone="info" />
+        <StatCard Label="Pipeline" Value="@($"${_summary?.PipelineValue ?? 0:N0}")" Icon="trend" Hint="Open opportunities" Tone="accent" />
+        <StatCard Label="Won" Value="@((_summary?.WonLeads ?? 0).ToString("N0"))" Icon="check" Hint="Converted leads" />
+    </div>
+
+    <section class="card">
+        <div class="table-toolbar">
+            <input class="search" type="search" placeholder="Search name, email or phone…" @bind="_search" @bind:event="oninput" @onkeyup="OnSearchKey" />
+            <select @bind="_status" @bind:after="ApplyFiltersAsync">
+                <option value="">Any stage</option>
+                @foreach (var status in LeadStatuses)
+                {
+                    <option value="@status">@status</option>
+                }
+            </select>
+            <button class="btn btn-ghost btn-sm" @onclick="ApplyFiltersAsync">Apply</button>
+            <span class="muted small" style="margin-left:auto;">@(_leads?.TotalCount ?? 0) leads</span>
+        </div>
+
+        @if (_loading)
+        {
+            <div class="loading-row"><span class="spinner"></span> Loading leads…</div>
+        }
+        else if (_leads is null || _leads.Items.Count == 0)
+        {
+            <div class="table-empty">No leads match the current filters.</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Lead</th>
+                            <th>Contact</th>
+                            <th>Source</th>
+                            <th>Interest</th>
+                            <th>Budget</th>
+                            <th>Score</th>
+                            <th>Stage</th>
+                            <th class="actions-cell">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var lead in _leads.Items)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="primary-cell">@lead.FullName</div>
+                                    <div class="muted small">@lead.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")</div>
+                                </td>
+                                <td>
+                                    <div class="small">@(lead.Email ?? "—")</div>
+                                    <div class="muted small">@(lead.Phone ?? "—")</div>
+                                </td>
+                                <td>@lead.Source</td>
+                                <td class="small" style="max-width: 220px;">@(lead.Interest ?? "—")</td>
+                                <td class="nowrap small">
+                                    @if (lead.BudgetMin.HasValue || lead.BudgetMax.HasValue)
+                                    {
+                                        <span>@(lead.BudgetMin?.ToString("N0") ?? "?") – @(lead.BudgetMax?.ToString("N0") ?? "?") @lead.Currency</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="muted">Not set</span>
+                                    }
+                                </td>
+                                <td>
+                                    <div class="bar-track" style="width: 54px; display:inline-block; vertical-align: middle;">
+                                        <div class="bar-fill" style="width: @lead.Score%"></div>
+                                    </div>
+                                    <span class="small" style="margin-left:.35rem;">@lead.Score</span>
+                                </td>
+                                <td><StatusBadge Status="@lead.Status" /></td>
+                                <td class="actions-cell">
+                                    <button class="btn btn-ghost btn-sm" @onclick="() => ToggleHistory(lead)">History</button>
+                                    @if (State.Can("crm.leads.update"))
+                                    {
+                                        <button class="btn btn-ghost btn-sm" @onclick="() => OpenStatus(lead)">Stage</button>
+                                    }
+                                    @if (State.Can("crm.activities.create"))
+                                    {
+                                        <button class="btn btn-subtle btn-sm" @onclick="() => OpenActivity(lead)">Log</button>
+                                    }
+                                    @if (State.Can("crm.leads.convert") && lead.Status is not ("Won" or "Lost"))
+                                    {
+                                        <button class="btn btn-primary btn-sm" @onclick="() => ConvertAsync(lead)">Convert</button>
+                                    }
+                                </td>
+                            </tr>
+
+                            @if (_expandedLeadId == lead.Id)
+                            {
+                                <tr>
+                                    <td colspan="8" style="background: #fafcfc;">
+                                        @if (_activitiesLoading)
+                                        {
+                                            <div class="loading-row" style="padding: 1rem;"><span class="spinner"></span> Loading history…</div>
+                                        }
+                                        else if (_activities.Count == 0)
+                                        {
+                                            <p class="muted small" style="padding: .5rem 0;">No activities logged for this lead yet.</p>
+                                        }
+                                        else
+                                        {
+                                            <div class="stack" style="padding: .35rem 0;">
+                                                @foreach (var activity in _activities)
+                                                {
+                                                    <div class="row" style="justify-content: space-between; border-bottom: 1px dashed var(--line); padding-bottom: .45rem;">
+                                                        <div>
+                                                            <span class="badge badge-brand">@activity.Type</span>
+                                                            <strong class="small" style="margin-left: .5rem;">@activity.Subject</strong>
+                                                            @if (!string.IsNullOrWhiteSpace(activity.Notes))
+                                                            {
+                                                                <div class="muted small" style="margin-top: .2rem;">@activity.Notes</div>
+                                                            }
+                                                        </div>
+                                                        <div class="right small muted nowrap">
+                                                            @if (activity.CompletedAt.HasValue)
+                                                            {
+                                                                <span class="badge badge-success">Done</span>
+                                                            }
+                                                            else if (activity.DueAt.HasValue)
+                                                            {
+                                                                <span>Due @activity.DueAt.Value.ToLocalTime().ToString("dd MMM")</span>
+                                                            }
+                                                            else
+                                                            {
+                                                                <span>@activity.CreatedAt.ToLocalTime().ToString("dd MMM")</span>
+                                                            }
+                                                        </div>
+                                                    </div>
+                                                }
+                                            </div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <Pager Page="_leads.Page" TotalPages="_leads.TotalPages" TotalCount="_leads.TotalCount" OnChange="LoadLeads" />
+        }
+    </section>
+</div>
+
+@if (_showLeadModal)
+{
+    <div class="modal-backdrop" @onclick="() => _showLeadModal = false">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>New lead</h2>
+                    <p>Capture the enquiry now; qualify it on the pipeline afterwards.</p>
+                </div>
+                <button class="icon-button" @onclick="() => _showLeadModal = false">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom: 1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>First name</span>
+                        <input @bind="_leadForm.FirstName" maxlength="80" />
+                    </label>
+                    <label class="field">
+                        <span>Last name</span>
+                        <input @bind="_leadForm.LastName" maxlength="80" />
+                    </label>
+                    <label class="field">
+                        <span>Email</span>
+                        <input type="email" @bind="_leadForm.Email" maxlength="200" />
+                    </label>
+                    <label class="field">
+                        <span>Phone</span>
+                        <input type="tel" @bind="_leadForm.Phone" maxlength="40" />
+                    </label>
+                    <label class="field">
+                        <span>Source</span>
+                        <select @bind="_leadForm.Source">
+                            @foreach (var source in LeadSources)
+                            {
+                                <option value="@source">@source</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Currency</span>
+                        <input @bind="_leadForm.Currency" maxlength="3" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Interest</span>
+                        <input @bind="_leadForm.Interest" maxlength="500" placeholder="3-bedroom plot in Palm Grove" />
+                    </label>
+                    <label class="field">
+                        <span>Budget from</span>
+                        <input type="number" step="0.01" @bind="_leadForm.BudgetMin" />
+                    </label>
+                    <label class="field">
+                        <span>Budget to</span>
+                        <input type="number" step="0.01" @bind="_leadForm.BudgetMax" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_leadForm.Notes" maxlength="2000"></textarea>
+                    </label>
+                </div>
+
+                <label class="check">
+                    <input type="checkbox" @bind="_leadForm.MarketingConsent" />
+                    <span>The contact consented to marketing communications.</span>
+                </label>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="() => _showLeadModal = false">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveLeadAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Create lead")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_statusTarget is not null)
+{
+    <div class="modal-backdrop" @onclick="() => _statusTarget = null">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Move lead stage</h2>
+                    <p>@_statusTarget.FullName · currently @_statusTarget.Status</p>
+                </div>
+                <button class="icon-button" @onclick="() => _statusTarget = null">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom: 1rem;">@_formError</div>
+                }
+
+                <label class="field">
+                    <span>New stage</span>
+                    <select @bind="_statusForm.Status">
+                        @foreach (var status in LeadStatuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                </label>
+
+                @if (_statusForm.Status == "Lost")
+                {
+                    <label class="field">
+                        <span>Lost reason</span>
+                        <textarea @bind="_statusForm.Reason" maxlength="500" placeholder="Why the lead was lost."></textarea>
+                    </label>
+                }
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="() => _statusTarget = null">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveStatusAsync" disabled="@_saving">
+                    @(_saving ? "Updating…" : "Update stage")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_activityTarget is not null)
+{
+    <div class="modal-backdrop" @onclick="() => _activityTarget = null">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Log activity</h2>
+                    <p>@_activityTarget.FullName</p>
+                </div>
+                <button class="icon-button" @onclick="() => _activityTarget = null">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom: 1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Type</span>
+                        <select @bind="_activityForm.Type">
+                            @foreach (var type in ActivityTypes)
+                            {
+                                <option value="@type">@type</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Due</span>
+                        <input type="datetime-local" @bind="_activityForm.DueAt" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Subject</span>
+                        <input @bind="_activityForm.Subject" maxlength="200" placeholder="Intro call" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_activityForm.Notes" maxlength="2000"></textarea>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="() => _activityTarget = null">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveActivityAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Log activity")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_toastVisible)
+{
+    <Toast Visible="_toastVisible" Message="_toastMessage" Tone="_toastTone" OnDismiss="() => _toastVisible = false" />
+}
+
+@code {
+    private static readonly string[] LeadStatuses = ["New", "Contacted", "Qualified", "VisitScheduled", "Negotiation", "Won", "Lost"];
+    private static readonly string[] LeadSources = ["Website", "WalkIn", "Referral", "Campaign", "Broker", "Phone", "Social", "Other"];
+    private static readonly string[] ActivityTypes = ["Call", "Email", "Meeting", "SiteVisit", "Task", "Note"];
+
+    private PagedResult<LeadDto>? _leads;
+    private DashboardDto? _summary;
+    private bool _loading;
+    private string? _error;
+    private string _search = string.Empty;
+    private string _status = string.Empty;
+
+    private bool _showLeadModal;
+    private bool _saving;
+    private string? _formError;
+    private LeadForm _leadForm = new();
+    private LeadDto? _statusTarget;
+    private StatusForm _statusForm = new();
+    private LeadDto? _activityTarget;
+    private ActivityForm _activityForm = new();
+
+    private Guid? _expandedLeadId;
+    private List<ActivityDto> _activities = [];
+    private bool _activitiesLoading;
+
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadLeads(1);
+
+        try
+        {
+            _summary = await Api.GetAsync<DashboardDto>("/api/v1/core/dashboard");
+        }
+        catch (ApiException)
+        {
+            // The list is still usable if the summary call fails.
+        }
+    }
+
+    private async Task LoadLeads(int page)
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var search = Uri.EscapeDataString(_search);
+            var status = string.IsNullOrWhiteSpace(_status) ? string.Empty : $"&status={Uri.EscapeDataString(_status)}";
+            _leads = await Api.GetAsync<PagedResult<LeadDto>>($"/api/v1/crm/leads?search={search}{status}&page={page}&pageSize=12");
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private Task ApplyFiltersAsync() => LoadLeads(1);
+
+    private async Task OnSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadLeads(1);
+    }
+
+    private void OpenLeadModal()
+    {
+        _leadForm = new LeadForm();
+        _formError = null;
+        _showLeadModal = true;
+    }
+
+    private void OpenStatus(LeadDto lead)
+    {
+        _statusTarget = lead;
+        _statusForm = new StatusForm { Status = lead.Status };
+        _formError = null;
+    }
+
+    private void OpenActivity(LeadDto lead)
+    {
+        _activityTarget = lead;
+        _activityForm = new ActivityForm();
+        _formError = null;
+    }
+
+    private async Task ToggleHistory(LeadDto lead)
+    {
+        if (_expandedLeadId == lead.Id)
+        {
+            _expandedLeadId = null;
+            _activities = [];
+            return;
+        }
+
+        _expandedLeadId = lead.Id;
+        _activitiesLoading = true;
+        _activities = [];
+
+        try
+        {
+            var page = await Api.GetAsync<PagedResult<ActivityDto>>($"/api/v1/crm/leads/{lead.Id}/activities?page=1&pageSize=20");
+            _activities = page.Items.ToList();
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _activitiesLoading = false;
+        }
+    }
+
+    private async Task SaveLeadAsync()
+    {
+        _formError = null;
+        if (string.IsNullOrWhiteSpace(_leadForm.FirstName) && string.IsNullOrWhiteSpace(_leadForm.LastName))
+        {
+            _formError = "Enter at least a first or last name.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_leadForm.Email) && string.IsNullOrWhiteSpace(_leadForm.Phone))
+        {
+            _formError = "A lead needs an email address or a phone number.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var created = await Api.PostAsync<LeadDto>("/api/v1/crm/leads", new
+            {
+                firstName = _leadForm.FirstName.Trim(),
+                lastName = _leadForm.LastName.Trim(),
+                email = string.IsNullOrWhiteSpace(_leadForm.Email) ? null : _leadForm.Email.Trim(),
+                phone = string.IsNullOrWhiteSpace(_leadForm.Phone) ? null : _leadForm.Phone.Trim(),
+                source = _leadForm.Source,
+                interest = _leadForm.Interest,
+                budgetMin = _leadForm.BudgetMin,
+                budgetMax = _leadForm.BudgetMax,
+                currency = string.IsNullOrWhiteSpace(_leadForm.Currency) ? "USD" : _leadForm.Currency.Trim(),
+                marketingConsent = _leadForm.MarketingConsent,
+                notes = _leadForm.Notes
+            });
+
+            _showLeadModal = false;
+            Notify($"{created.FullName} added to the pipeline.");
+            await LoadLeads(1);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task SaveStatusAsync()
+    {
+        if (_statusTarget is null) return;
+
+        _formError = null;
+        if (_statusForm.Status == "Lost" && string.IsNullOrWhiteSpace(_statusForm.Reason))
+        {
+            _formError = "A lost reason is required.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await Api.PostAsync<LeadDto>($"/api/v1/crm/leads/{_statusTarget.Id}/status", new
+            {
+                status = _statusForm.Status,
+                reason = string.IsNullOrWhiteSpace(_statusForm.Reason) ? null : _statusForm.Reason.Trim()
+            });
+
+            _statusTarget = null;
+            Notify("Lead stage updated.");
+            await LoadLeads(1);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task SaveActivityAsync()
+    {
+        if (_activityTarget is null) return;
+
+        _formError = null;
+        if (string.IsNullOrWhiteSpace(_activityForm.Subject))
+        {
+            _formError = "A subject is required.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await Api.PostAsync<ActivityDto>($"/api/v1/crm/leads/{_activityTarget.Id}/activities", new
+            {
+                type = _activityForm.Type,
+                subject = _activityForm.Subject.Trim(),
+                notes = _activityForm.Notes,
+                dueAt = _activityForm.DueAt is null
+                    ? (DateTimeOffset?)null
+                    : new DateTimeOffset(_activityForm.DueAt.Value.ToUniversalTime(), TimeSpan.Zero)
+            });
+
+            var leadId = _activityTarget.Id;
+            _activityTarget = null;
+            Notify("Activity logged.");
+
+            if (_expandedLeadId == leadId)
+            {
+                _expandedLeadId = null;
+                _activities = [];
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ConvertAsync(LeadDto lead)
+    {
+        _saving = true;
+        _error = null;
+        try
+        {
+            await Api.PostAsync<LeadDto>($"/api/v1/crm/leads/{lead.Id}/convert", new { });
+            Notify($"{lead.FullName} converted to a customer.");
+            await LoadLeads(_leads?.Page ?? 1);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class LeadForm
+    {
+        public string FirstName { get; set; } = string.Empty;
+        public string LastName { get; set; } = string.Empty;
+        public string? Email { get; set; }
+        public string? Phone { get; set; }
+        public string Source { get; set; } = "Website";
+        public string? Interest { get; set; }
+        public decimal? BudgetMin { get; set; }
+        public decimal? BudgetMax { get; set; }
+        public string Currency { get; set; } = "USD";
+        public bool MarketingConsent { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class StatusForm
+    {
+        public string Status { get; set; } = "Contacted";
+        public string? Reason { get; set; }
+    }
+
+    private sealed class ActivityForm
+    {
+        public string Type { get; set; } = "Call";
+        public string Subject { get; set; } = string.Empty;
+        public string? Notes { get; set; }
+        public DateTime? DueAt { get; set; }
+    }
+}

@@ -1,0 +1,694 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Rems.Core.Domain;
+using Rems.Core.Persistence;
+using Rems.Modules.Crm.Domain;
+using Rems.Modules.Customers.Domain;
+using Rems.Modules.Properties.Domain;
+using Rems.Modules.Sales.Domain;
+using Rems.SharedKernel.Abstractions;
+using Rems.SharedKernel.Domain;
+
+namespace Rems.Infrastructure.Persistence;
+
+public sealed class RemsDbContext(
+    DbContextOptions<RemsDbContext> options,
+    IClock clock,
+    ICurrentUser currentUser,
+    ISecretProtector secretProtector) : DbContext(options), IApplicationDbContext
+{
+    public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<AppRole> Roles => Set<AppRole>();
+    public DbSet<UserRole> UserRoles => Set<UserRole>();
+    public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
+    public DbSet<RoleModule> RoleModules => Set<RoleModule>();
+    public DbSet<UserPermission> UserPermissions => Set<UserPermission>();
+    public DbSet<UserModuleAccess> UserModuleAccess => Set<UserModuleAccess>();
+    public DbSet<ModuleDefinition> Modules => Set<ModuleDefinition>();
+    public DbSet<PermissionDefinition> Permissions => Set<PermissionDefinition>();
+    public DbSet<AppProfile> Profiles => Set<AppProfile>();
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+
+    public DbSet<Development> Developments => Set<Development>();
+    public DbSet<Phase> Phases => Set<Phase>();
+    public DbSet<Block> Blocks => Set<Block>();
+    public DbSet<Plot> Plots => Set<Plot>();
+    public DbSet<PlotStatusHistory> PlotStatusHistory => Set<PlotStatusHistory>();
+    public DbSet<Reservation> Reservations => Set<Reservation>();
+    public DbSet<ReservationExtension> ReservationExtensions => Set<ReservationExtension>();
+
+    public DbSet<Lead> Leads => Set<Lead>();
+    public DbSet<LeadActivity> LeadActivities => Set<LeadActivity>();
+    public DbSet<Opportunity> Opportunities => Set<Opportunity>();
+
+    public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<KycDocument> KycDocuments => Set<KycDocument>();
+    public DbSet<CustomerInteraction> CustomerInteractions => Set<CustomerInteraction>();
+
+    public DbSet<Quote> Quotes => Set<Quote>();
+    public DbSet<QuoteLine> QuoteLines => Set<QuoteLine>();
+    public DbSet<Contract> Contracts => Set<Contract>();
+    public DbSet<ContractLine> ContractLines => Set<ContractLine>();
+    public DbSet<PaymentPlan> PaymentPlans => Set<PaymentPlan>();
+    public DbSet<Instalment> Instalments => Set<Instalment>();
+    public DbSet<InstalmentPayment> InstalmentPayments => Set<InstalmentPayment>();
+    public DbSet<SalesTarget> SalesTargets => Set<SalesTarget>();
+    public DbSet<DiscountRequest> DiscountRequests => Set<DiscountRequest>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        ConfigureIdentity(modelBuilder);
+        ConfigureAccess(modelBuilder);
+        ConfigurePlatform(modelBuilder);
+        ConfigureProperties(modelBuilder);
+        ConfigureCrm(modelBuilder);
+        ConfigureCustomers(modelBuilder);
+        ConfigureSales(modelBuilder);
+
+        ApplySoftDeleteAndConcurrency(modelBuilder);
+    }
+
+    public override int SaveChanges()
+    {
+        PrepareEntities();
+        CollectDomainEvents();
+        return base.SaveChanges();
+    }
+
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        PrepareEntities();
+        CollectDomainEvents();
+        return await base.SaveChangesAsync(cancellationToken);
+    }
+
+    private void PrepareEntities()
+    {
+        var now = clock.UtcNow;
+        var userId = currentUser.UserId;
+
+        foreach (var entry in ChangeTracker.Entries<Entity>())
+        {
+            // Child entities created through an aggregate (for example a plot status history row)
+            // are discovered through navigation. Because every Id is a client-generated GUID,
+            // EF assumes a non-default key means an existing row and marks the child Modified.
+            // A brand-new entity has no CreatedAt yet, so promote it back to Added.
+            if (entry.State == EntityState.Modified && entry.Entity.CreatedAt == default)
+            {
+                entry.State = EntityState.Added;
+            }
+
+            switch (entry.State)
+            {
+                case EntityState.Added:
+                    entry.Entity.CreatedAt = entry.Entity.CreatedAt == default ? now : entry.Entity.CreatedAt;
+                    entry.Entity.CreatedBy ??= userId;
+                    break;
+
+                case EntityState.Modified:
+                    entry.Entity.ModifiedAt = now;
+                    entry.Entity.ModifiedBy = userId;
+                    break;
+
+                case EntityState.Deleted:
+                    entry.State = EntityState.Modified;
+                    entry.Entity.IsDeleted = true;
+                    entry.Entity.DeletedAt = now;
+                    entry.Entity.DeletedBy = userId;
+                    entry.Entity.ModifiedAt = now;
+                    entry.Entity.ModifiedBy = userId;
+                    break;
+            }
+        }
+    }
+
+    private void CollectDomainEvents()
+    {
+        var events = ChangeTracker.Entries<Entity>()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified && e.Entity.DomainEvents.Count > 0)
+            .SelectMany(e => e.Entity.DomainEvents)
+            .ToList();
+
+        if (events.Count == 0) return;
+
+        foreach (var domainEvent in events)
+        {
+            OutboxMessages.Add(new OutboxMessage
+            {
+                OccurredAt = domainEvent.OccurredAt,
+                Type = domainEvent.GetType().FullName ?? domainEvent.GetType().Name,
+                Payload = JsonSerializer.Serialize(domainEvent, domainEvent.GetType())
+            });
+        }
+
+        foreach (var entry in ChangeTracker.Entries<Entity>())
+        {
+            entry.Entity.ClearDomainEvents();
+        }
+    }
+
+    // ----- model configuration -------------------------------------------------
+
+    private static void ConfigureIdentity(ModelBuilder b)
+    {
+        b.Entity<AppUser>(e =>
+        {
+            e.ToTable("Users", "core");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Email).HasMaxLength(200).IsRequired();
+            e.Property(x => x.NormalizedEmail).HasMaxLength(200).IsRequired();
+            e.Property(x => x.DisplayName).HasMaxLength(160).IsRequired();
+            e.Property(x => x.PasswordHash).HasMaxLength(600).IsRequired();
+            e.Property(x => x.PhoneNumber).HasMaxLength(40);
+            e.Property(x => x.JobTitle).HasMaxLength(120);
+            e.Property(x => x.SecurityStamp).HasMaxLength(64).IsRequired();
+            e.HasIndex(x => x.NormalizedEmail).IsUnique();
+            e.HasMany(x => x.Roles).WithOne(r => r.User!).HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Permissions).WithOne(p => p.User!).HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.ModuleAccess).WithOne(m => m.User!).HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<AppRole>(e =>
+        {
+            e.ToTable("Roles", "core");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasIndex(x => x.Name).IsUnique();
+            e.HasMany(x => x.Permissions).WithOne(p => p.Role!).HasForeignKey(p => p.RoleId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Modules).WithOne(m => m.Role!).HasForeignKey(m => m.RoleId).OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+
+    private static void ConfigureAccess(ModelBuilder b)
+    {
+        b.Entity<ModuleDefinition>(e =>
+        {
+            e.ToTable("Modules", "core");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(60).IsRequired();
+            e.Property(x => x.ShortCode).HasMaxLength(8).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.Icon).HasMaxLength(60);
+            e.Property(x => x.Route).HasMaxLength(120);
+            e.HasIndex(x => x.Code).IsUnique();
+        });
+
+        b.Entity<PermissionDefinition>(e =>
+        {
+            e.ToTable("Permissions", "core");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(160).IsRequired();
+            e.Property(x => x.ModuleCode).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Resource).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Action).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasIndex(x => x.ModuleCode);
+        });
+
+        b.Entity<RolePermission>(e =>
+        {
+            e.ToTable("RolePermissions", "core");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.PermissionCode).HasMaxLength(160).IsRequired();
+            e.HasIndex(x => new { x.RoleId, x.PermissionCode }).IsUnique();
+        });
+
+        b.Entity<RoleModule>(e =>
+        {
+            e.ToTable("RoleModules", "core");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ModuleCode).HasMaxLength(60).IsRequired();
+            e.HasIndex(x => new { x.RoleId, x.ModuleCode }).IsUnique();
+        });
+
+        b.Entity<UserRole>(e =>
+        {
+            e.ToTable("UserRoles", "core");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.UserId, x.RoleId }).IsUnique();
+        });
+
+        b.Entity<UserPermission>(e =>
+        {
+            e.ToTable("UserPermissions", "core");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.PermissionCode).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Reason).HasMaxLength(500);
+            e.Property(x => x.Effect).HasConversion<string>().HasMaxLength(10);
+            e.HasIndex(x => new { x.UserId, x.PermissionCode }).IsUnique();
+        });
+
+        b.Entity<UserModuleAccess>(e =>
+        {
+            e.ToTable("UserModuleAccess", "core");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ModuleCode).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Reason).HasMaxLength(500);
+            e.Property(x => x.Effect).HasConversion<string>().HasMaxLength(10);
+            e.HasIndex(x => new { x.UserId, x.ModuleCode }).IsUnique();
+        });
+    }
+
+    private static void ConfigurePlatform(ModelBuilder b)
+    {
+        b.Entity<AppProfile>(e =>
+        {
+            e.ToTable("Profiles", "core");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ProductName).HasMaxLength(120).IsRequired();
+            e.Property(x => x.ProductShortName).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Tagline).HasMaxLength(240);
+            e.Property(x => x.PrimaryColor).HasMaxLength(16);
+            e.Property(x => x.AccentColor).HasMaxLength(16);
+            e.Property(x => x.LogoUrl).HasMaxLength(400);
+            e.Property(x => x.SupportEmail).HasMaxLength(200);
+            e.Property(x => x.DefaultLocale).HasMaxLength(20);
+            e.Property(x => x.TimeZone).HasMaxLength(80);
+        });
+
+        b.Entity<AuditEntry>(e =>
+        {
+            e.ToTable("AuditEntries", "audit");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedOnAdd();
+            e.Property(x => x.UserEmail).HasMaxLength(200);
+            e.Property(x => x.Action).HasMaxLength(20).IsRequired();
+            e.Property(x => x.EntityName).HasMaxLength(160).IsRequired();
+            e.Property(x => x.EntityId).HasMaxLength(80);
+            e.Property(x => x.ModuleCode).HasMaxLength(60);
+            e.Property(x => x.IpAddress).HasMaxLength(64);
+            e.Property(x => x.UserAgent).HasMaxLength(400);
+            e.Property(x => x.CorrelationId).HasMaxLength(80);
+            e.Property(x => x.PrevHash).HasMaxLength(64);
+            e.Property(x => x.RowHash).HasMaxLength(64);
+            e.HasIndex(x => x.OccurredAt);
+            e.HasIndex(x => x.EntityName);
+            e.HasIndex(x => x.UserId);
+        });
+
+        b.Entity<OutboxMessage>(e =>
+        {
+            e.ToTable("OutboxMessages", "core");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Type).HasMaxLength(300).IsRequired();
+            e.HasIndex(x => x.ProcessedAt);
+        });
+    }
+
+    private static void ConfigureProperties(ModelBuilder b)
+    {
+        b.Entity<Development>(e =>
+        {
+            e.ToTable("Developments", "prop");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(160).IsRequired();
+            e.Property(x => x.City).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Region).HasMaxLength(120);
+            e.Property(x => x.AddressLine).HasMaxLength(300);
+            e.Property(x => x.Description).HasMaxLength(2000);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Latitude).HasPrecision(9, 6);
+            e.Property(x => x.Longitude).HasPrecision(9, 6);
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasMany(x => x.Phases).WithOne(p => p.Development!).HasForeignKey(p => p.DevelopmentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Phase>(e =>
+        {
+            e.ToTable("Phases", "prop");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(160).IsRequired();
+            e.HasMany(x => x.Blocks).WithOne(x => x.Phase!).HasForeignKey(x => x.PhaseId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Block>(e =>
+        {
+            e.ToTable("Blocks", "prop");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(160).IsRequired();
+        });
+
+        b.Entity<Plot>(e =>
+        {
+            e.ToTable("Plots", "prop");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.PlotNumber).HasMaxLength(32).IsRequired();
+            e.Property(x => x.PlotType).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.AreaSqm).HasPrecision(12, 2);
+            e.Property(x => x.Price).HasPrecision(18, 2);
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.Facing).HasMaxLength(40);
+            e.Property(x => x.CentroidLatitude).HasPrecision(9, 6);
+            e.Property(x => x.CentroidLongitude).HasPrecision(9, 6);
+            e.HasIndex(x => new { x.DevelopmentId, x.PlotNumber }).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasOne(x => x.Development).WithMany(d => d.Plots).HasForeignKey(x => x.DevelopmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.StatusHistory).WithOne(h => h.Plot!).HasForeignKey(h => h.PlotId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<PlotStatusHistory>(e =>
+        {
+            e.ToTable("PlotStatusHistory", "prop");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.FromStatus).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ToStatus).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Reason).HasMaxLength(500);
+        });
+
+        b.Entity<Reservation>(e =>
+        {
+            e.ToTable("Reservations", "prop");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Reference).HasMaxLength(40).IsRequired();
+            e.Property(x => x.CustomerName).HasMaxLength(160).IsRequired();
+            e.Property(x => x.CustomerEmail).HasMaxLength(200).IsRequired();
+            e.Property(x => x.CustomerPhone).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.DepositAmount).HasPrecision(18, 2);
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Property(x => x.Source).HasMaxLength(80);
+            e.HasIndex(x => x.Reference).IsUnique();
+            e.HasIndex(x => x.PlotId).IsUnique().HasFilter("[Status] = 'Active'");
+            e.HasOne(x => x.Plot).WithMany().HasForeignKey(x => x.PlotId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Extensions).WithOne(x => x.Reservation!).HasForeignKey(x => x.ReservationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<ReservationExtension>(e =>
+        {
+            e.ToTable("ReservationExtensions", "prop");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Reason).HasMaxLength(500);
+        });
+    }
+
+    private static void ConfigureCrm(ModelBuilder b)
+    {
+        b.Entity<Lead>(e =>
+        {
+            e.ToTable("Leads", "crm");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.FirstName).HasMaxLength(80).IsRequired();
+            e.Property(x => x.LastName).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Email).HasMaxLength(200);
+            e.Property(x => x.Phone).HasMaxLength(40);
+            e.Property(x => x.Source).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Interest).HasMaxLength(500);
+            e.Property(x => x.Currency).HasMaxLength(3);
+            e.Property(x => x.Notes).HasMaxLength(2000);
+            e.Property(x => x.LostReason).HasMaxLength(500);
+            e.Property(x => x.BudgetMin).HasPrecision(18, 2);
+            e.Property(x => x.BudgetMax).HasPrecision(18, 2);
+            e.HasIndex(x => x.Email);
+            e.HasIndex(x => x.Status);
+            e.HasMany(x => x.Activities).WithOne(a => a.Lead!).HasForeignKey(a => a.LeadId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<LeadActivity>(e =>
+        {
+            e.ToTable("LeadActivities", "crm");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Subject).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(2000);
+            e.HasIndex(x => x.LeadId);
+        });
+
+        b.Entity<Opportunity>(e =>
+        {
+            e.ToTable("Opportunities", "crm");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Stage).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(2000);
+        });
+    }
+
+    private void ConfigureCustomers(ModelBuilder b)
+    {
+        b.Entity<Customer>(e =>
+        {
+            e.ToTable("Customers", "crx");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.KycStatus).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.RiskRating).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ChurnRisk).HasConversion<string>().HasMaxLength(20);
+
+            e.Property(x => x.FirstName).HasMaxLength(80);
+            e.Property(x => x.LastName).HasMaxLength(80);
+            e.Property(x => x.CompanyName).HasMaxLength(200);
+            e.Property(x => x.RegistrationNumber).HasMaxLength(80);
+            e.Property(x => x.Email).HasMaxLength(200);
+            e.Property(x => x.Phone).HasMaxLength(40);
+            e.Property(x => x.WhatsApp).HasMaxLength(40);
+            e.Property(x => x.AlternatePhone).HasMaxLength(40);
+            e.Property(x => x.Gender).HasMaxLength(40);
+            e.Property(x => x.Nationality).HasMaxLength(80);
+            e.Property(x => x.Occupation).HasMaxLength(120);
+            e.Property(x => x.Employer).HasMaxLength(160);
+
+            e.Property(x => x.AddressLine1).HasMaxLength(200);
+            e.Property(x => x.AddressLine2).HasMaxLength(200);
+            e.Property(x => x.City).HasMaxLength(80);
+            e.Property(x => x.State).HasMaxLength(80);
+            e.Property(x => x.Country).HasMaxLength(80);
+            e.Property(x => x.PostalCode).HasMaxLength(20);
+
+            e.Property(x => x.IdentificationType).HasMaxLength(40);
+            e.Property(x => x.IdentificationNumber)
+                .HasMaxLength(400)
+                .HasConversion(v => secretProtector.Protect(v), v => secretProtector.Unprotect(v));
+            e.Property(x => x.TaxId).HasMaxLength(60);
+            e.Property(x => x.Bvn)
+                .HasMaxLength(200)
+                .HasConversion(v => secretProtector.Protect(v), v => secretProtector.Unprotect(v));
+
+            e.Property(x => x.StatusReason).HasMaxLength(500);
+            e.Property(x => x.Source).HasMaxLength(80);
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.CreditLimit).HasPrecision(18, 2);
+            e.Property(x => x.PreferredChannel).HasMaxLength(40);
+            e.Property(x => x.PreferredLanguage).HasMaxLength(40);
+            e.Property(x => x.TimeZone).HasMaxLength(80);
+            e.Property(x => x.Notes).HasMaxLength(4000);
+            e.Property(x => x.Tags).HasMaxLength(500);
+
+            e.Ignore(x => x.DisplayName);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Email);
+            e.HasIndex(x => x.Phone);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.KycStatus);
+            e.HasMany(x => x.KycDocuments).WithOne(d => d.Customer!).HasForeignKey(d => d.CustomerId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Interactions).WithOne(i => i.Customer!).HasForeignKey(i => i.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<KycDocument>(e =>
+        {
+            e.ToTable("KycDocuments", "crx");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.DocumentType).HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Reference).HasMaxLength(120);
+            e.Property(x => x.FileName).HasMaxLength(260);
+            e.Property(x => x.RejectionReason).HasMaxLength(500);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.CustomerId);
+            e.HasIndex(x => x.Status);
+        });
+
+        b.Entity<CustomerInteraction>(e =>
+        {
+            e.ToTable("CustomerInteractions", "crx");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Channel).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Direction).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Subject).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(4000);
+            e.Property(x => x.Outcome).HasMaxLength(500);
+            e.HasIndex(x => new { x.CustomerId, x.OccurredAt });
+        });
+    }
+
+    private static void ConfigureSales(ModelBuilder b)
+    {
+        b.Entity<Quote>(e =>
+        {
+            e.ToTable("Quotes", "sor");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.SubTotal).HasPrecision(18, 2);
+            e.Property(x => x.DiscountTotal).HasPrecision(18, 2);
+            e.Property(x => x.TaxTotal).HasPrecision(18, 2);
+            e.Property(x => x.Total).HasPrecision(18, 2);
+            e.Property(x => x.Terms).HasMaxLength(2000);
+            e.Property(x => x.Notes).HasMaxLength(2000);
+            e.Property(x => x.RejectionReason).HasMaxLength(500);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.CustomerId);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Date);
+            e.HasMany(x => x.Lines).WithOne(l => l.Quote!).HasForeignKey(l => l.QuoteId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<QuoteLine>(e =>
+        {
+            e.ToTable("QuoteLines", "sor");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Description).HasMaxLength(300).IsRequired();
+            e.Property(x => x.ItemType).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Quantity).HasPrecision(18, 2);
+            e.Property(x => x.UnitPrice).HasPrecision(18, 2);
+            e.Property(x => x.DiscountPercent).HasPrecision(9, 4);
+            e.Property(x => x.DiscountAmount).HasPrecision(18, 2);
+            e.Property(x => x.TaxAmount).HasPrecision(18, 2);
+            e.Property(x => x.LineTotal).HasPrecision(18, 2);
+            e.HasIndex(x => x.QuoteId);
+        });
+
+        b.Entity<Contract>(e =>
+        {
+            e.ToTable("Contracts", "sor");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.ContractValue).HasPrecision(18, 2);
+            e.Property(x => x.DiscountTotal).HasPrecision(18, 2);
+            e.Property(x => x.TaxTotal).HasPrecision(18, 2);
+            e.Property(x => x.DepositAmount).HasPrecision(18, 2);
+            e.Property(x => x.Terms).HasMaxLength(2000);
+            e.Property(x => x.SpecialConditions).HasMaxLength(2000);
+            e.Property(x => x.SuspensionReason).HasMaxLength(500);
+            e.Property(x => x.CancellationReason).HasMaxLength(500);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.CustomerId);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.ContractDate);
+            e.HasIndex(x => x.PlotId)
+                .IsUnique()
+                .HasFilter("[PlotId] IS NOT NULL AND [Status] IN ('Draft','PendingApproval','Active','Suspended')");
+            e.HasMany(x => x.Lines).WithOne(l => l.Contract!).HasForeignKey(l => l.ContractId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.PaymentPlans).WithOne(p => p.Contract!).HasForeignKey(p => p.ContractId).OnDelete(DeleteBehavior.Cascade);
+            e.Ignore(x => x.CurrentPaymentPlan);
+        });
+
+        b.Entity<ContractLine>(e =>
+        {
+            e.ToTable("ContractLines", "sor");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Description).HasMaxLength(300).IsRequired();
+            e.Property(x => x.ItemType).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Quantity).HasPrecision(18, 2);
+            e.Property(x => x.UnitPrice).HasPrecision(18, 2);
+            e.Property(x => x.Discount).HasPrecision(18, 2);
+            e.Property(x => x.TaxAmount).HasPrecision(18, 2);
+            e.Property(x => x.LineTotal).HasPrecision(18, 2);
+            e.HasIndex(x => x.ContractId);
+        });
+
+        b.Entity<PaymentPlan>(e =>
+        {
+            e.ToTable("PaymentPlans", "sor");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Frequency).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.DepositPercent).HasPrecision(9, 4);
+            e.Property(x => x.DepositAmount).HasPrecision(18, 2);
+            e.Property(x => x.FinancedAmount).HasPrecision(18, 2);
+            e.Property(x => x.EscalationPercent).HasPrecision(9, 4);
+            e.Property(x => x.TotalScheduled).HasPrecision(18, 2);
+            e.HasIndex(x => x.ContractId);
+            e.HasMany(x => x.Instalments).WithOne(i => i.PaymentPlan!).HasForeignKey(i => i.PaymentPlanId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Instalment>(e =>
+        {
+            e.ToTable("Instalments", "sor");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.AmountDue).HasPrecision(18, 2);
+            e.Property(x => x.AmountPaid).HasPrecision(18, 2);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Ignore(x => x.Balance);
+            e.HasIndex(x => x.PaymentPlanId);
+            e.HasIndex(x => x.ContractId);
+            e.HasIndex(x => x.DueDate);
+            e.HasMany(x => x.Payments).WithOne(p => p.Instalment!).HasForeignKey(p => p.InstalmentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<InstalmentPayment>(e =>
+        {
+            e.ToTable("InstalmentPayments", "sor");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.Property(x => x.Reference).HasMaxLength(120);
+            e.Property(x => x.Method).HasMaxLength(40);
+            e.HasIndex(x => x.InstalmentId);
+        });
+
+        b.Entity<SalesTarget>(e =>
+        {
+            e.ToTable("SalesTargets", "sor");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Period).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Scope).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ScopeName).HasMaxLength(120).IsRequired();
+            e.Property(x => x.TargetAmount).HasPrecision(18, 2);
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(500);
+            e.HasIndex(x => x.PeriodStart);
+        });
+
+        b.Entity<DiscountRequest>(e =>
+        {
+            e.ToTable("DiscountRequests", "sor");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Value).HasPrecision(18, 2);
+            e.Property(x => x.Reason).HasMaxLength(500).IsRequired();
+            e.Property(x => x.DecisionNotes).HasMaxLength(500);
+            e.HasIndex(x => x.QuoteId);
+            e.HasIndex(x => x.ContractId);
+            e.HasIndex(x => x.Status);
+        });
+    }
+
+    private static void ApplySoftDeleteAndConcurrency(ModelBuilder modelBuilder)
+    {
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            if (!typeof(Entity).IsAssignableFrom(entityType.ClrType)) continue;
+
+            var parameter = System.Linq.Expressions.Expression.Parameter(entityType.ClrType, "e");
+            var body = System.Linq.Expressions.Expression.Not(
+                System.Linq.Expressions.Expression.Property(parameter, nameof(Entity.IsDeleted)));
+            modelBuilder.Entity(entityType.ClrType)
+                .HasQueryFilter(System.Linq.Expressions.Expression.Lambda(body, parameter));
+            modelBuilder.Entity(entityType.ClrType)
+                .Property(nameof(Entity.RowVersion)).IsRowVersion();
+        }
+    }
+}
