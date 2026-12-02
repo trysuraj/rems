@@ -1,0 +1,143 @@
+<div class="chart-box">
+    @if (Points.Count > 0 && Total > 0)
+    {
+        <div class="chart-toolbar">
+            <div class="chart-toggle" role="group" aria-label="Chart type">
+                <button type="button"
+                        class="chart-toggle-btn @(_mode == "donut" ? "active" : "")"
+                        title="Donut chart"
+                        aria-label="Donut chart"
+                        aria-pressed="@(_mode == "donut")"
+                        @onclick='() => _mode = "donut"'>
+                    <AppIcon Name="target" Size="15" />
+                </button>
+                <button type="button"
+                        class="chart-toggle-btn @(_mode == "bar" ? "active" : "")"
+                        title="Bar chart"
+                        aria-label="Bar chart"
+                        aria-pressed="@(_mode == "bar")"
+                        @onclick='() => _mode = "bar"'>
+                    <AppIcon Name="bar-chart" Size="15" />
+                </button>
+                <button type="button"
+                        class="chart-toggle-btn @(_mode == "line" ? "active" : "")"
+                        title="Line chart"
+                        aria-label="Line chart"
+                        aria-pressed="@(_mode == "line")"
+                        @onclick='() => _mode = "line"'>
+                    <AppIcon Name="line-chart" Size="15" />
+                </button>
+            </div>
+        </div>
+    }
+
+    @if (_mode != "donut")
+    {
+        <BarChart @key="_mode" Points="Points" ShowToggle="false" InitialMode="@_mode" />
+    }
+    else if (Points.Count == 0 || Total == 0)
+    {
+        <p class="muted small">No data recorded yet.</p>
+    }
+    else
+    {
+        <div class="donut-chart">
+        <div class="donut-visual">
+            <svg class="donut-svg" viewBox="0 0 120 120" role="img" aria-label="@AriaLabel">
+                <circle class="donut-track" cx="60" cy="60" r="46" />
+                @foreach (var segment in Segments)
+                {
+                    <circle class="donut-segment"
+                            cx="60"
+                            cy="60"
+                            r="46"
+                            stroke="@segment.Color"
+                            stroke-dasharray="@segment.DashArray"
+                            stroke-dashoffset="@segment.DashOffset"
+                            transform="rotate(-90 60 60)" />
+                }
+            </svg>
+            <div class="donut-center">
+                <strong>@(string.IsNullOrWhiteSpace(CenterValue) ? Total.ToString("N0") : CenterValue)</strong>
+                <span>@CenterLabel</span>
+            </div>
+        </div>
+
+        <ul class="donut-legend">
+            @foreach (var segment in Segments)
+            {
+                <li>
+                    <span class="legend-dot" style="background:@segment.Color"></span>
+                    <span class="legend-label">@segment.Label</span>
+                    <span class="legend-value">@segment.Value.ToString("N0")</span>
+                </li>
+            }
+        </ul>
+    </div>
+    }
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<ChartPoint> Points { get; set; } = [];
+    [Parameter] public string? CenterValue { get; set; }
+    [Parameter] public string CenterLabel { get; set; } = "total";
+    [Parameter] public string? AriaLabel { get; set; }
+
+    private string _mode = "donut";
+
+    private const double Radius = 46;
+    private static readonly string[] Palette =
+    [
+        "var(--brand)",
+        "#3b82f6",
+        "#f0b429",
+        "#8b5cf6",
+        "#94a3b8",
+        "#64748b"
+    ];
+
+    private int Total => Points.Sum(p => p.Value);
+
+    private static double Circumference => 2 * Math.PI * Radius;
+
+    private sealed record Segment(string Label, int Value, string Color, string DashArray, string DashOffset);
+
+    private IReadOnlyList<Segment> Segments
+    {
+        get
+        {
+            var total = Total;
+            if (total == 0) return [];
+
+            var result = new List<Segment>(Points.Count);
+            double consumed = 0;
+
+            for (var i = 0; i < Points.Count; i++)
+            {
+                var point = Points[i];
+                if (point.Value <= 0) continue;
+
+                var length = point.Value / (double)total * Circumference;
+                var gap = Circumference - length;
+                var offset = -consumed;
+
+                result.Add(new Segment(
+                    Label(point.Label),
+                    point.Value,
+                    Palette[i % Palette.Length],
+                    FormattableString.Invariant($"{length:F2} {gap:F2}"),
+                    FormattableString.Invariant($"{offset:F2}")));
+
+                consumed += length;
+            }
+
+            return result;
+        }
+    }
+
+    private static string Label(string label)
+    {
+        if (string.IsNullOrWhiteSpace(label)) return label;
+        return System.Text.RegularExpressions.Regex.Replace(label, "(\\B[A-Z])", " $1");
+    }
+}

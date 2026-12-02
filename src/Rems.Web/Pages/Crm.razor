@@ -57,10 +57,6 @@
                         <tr>
                             <th>Lead</th>
                             <th>Contact</th>
-                            <th>Source</th>
-                            <th>Interest</th>
-                            <th>Budget</th>
-                            <th>Score</th>
                             <th>Stage</th>
                             <th class="actions-cell">Actions</th>
                         </tr>
@@ -71,52 +67,25 @@
                             <tr>
                                 <td>
                                     <div class="primary-cell">@lead.FullName</div>
-                                    <div class="muted small">@lead.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")</div>
+                                    <div class="muted small">@lead.CreatedAt.ToLocalTime().ToString("dd MMM yyyy") · @lead.Source</div>
                                 </td>
                                 <td>
                                     <div class="small">@(lead.Email ?? "—")</div>
                                     <div class="muted small">@(lead.Phone ?? "—")</div>
                                 </td>
-                                <td>@lead.Source</td>
-                                <td class="small" style="max-width: 220px;">@(lead.Interest ?? "—")</td>
-                                <td class="nowrap small">
-                                    @if (lead.BudgetMin.HasValue || lead.BudgetMax.HasValue)
-                                    {
-                                        <span>@(lead.BudgetMin?.ToString("N0") ?? "?") – @(lead.BudgetMax?.ToString("N0") ?? "?") @lead.Currency</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="muted">Not set</span>
-                                    }
-                                </td>
-                                <td>
-                                    <div class="bar-track" style="width: 54px; display:inline-block; vertical-align: middle;">
-                                        <div class="bar-fill" style="width: @lead.Score%"></div>
-                                    </div>
-                                    <span class="small" style="margin-left:.35rem;">@lead.Score</span>
-                                </td>
                                 <td><StatusBadge Status="@lead.Status" /></td>
                                 <td class="actions-cell">
+                                    <button class="btn btn-ghost btn-sm" @onclick="() => _viewLead = lead">
+                                        <AppIcon Name="eye" Size="14" /> View
+                                    </button>
                                     <button class="btn btn-ghost btn-sm" @onclick="() => ToggleHistory(lead)">History</button>
-                                    @if (State.Can("crm.leads.update"))
-                                    {
-                                        <button class="btn btn-ghost btn-sm" @onclick="() => OpenStatus(lead)">Stage</button>
-                                    }
-                                    @if (State.Can("crm.activities.create"))
-                                    {
-                                        <button class="btn btn-subtle btn-sm" @onclick="() => OpenActivity(lead)">Log</button>
-                                    }
-                                    @if (State.Can("crm.leads.convert") && lead.Status is not ("Won" or "Lost"))
-                                    {
-                                        <button class="btn btn-primary btn-sm" @onclick="() => ConvertAsync(lead)">Convert</button>
-                                    }
                                 </td>
                             </tr>
 
                             @if (_expandedLeadId == lead.Id)
                             {
                                 <tr>
-                                    <td colspan="8" style="background: #fafcfc;">
+                                    <td colspan="4" style="background: #fafcfc;">
                                         @if (_activitiesLoading)
                                         {
                                             <div class="loading-row" style="padding: 1rem;"><span class="spinner"></span> Loading history…</div>
@@ -346,6 +315,66 @@
     </div>
 }
 
+@if (_viewLead is not null)
+{
+    var lead = _viewLead;
+    var budget = lead.BudgetMin.HasValue || lead.BudgetMax.HasValue
+        ? $"{lead.BudgetMin?.ToString("N0") ?? "?"} – {lead.BudgetMax?.ToString("N0") ?? "?"} {lead.Currency}"
+        : "Not set";
+
+    <div class="modal-backdrop" @onclick="() => _viewLead = null">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@lead.FullName</h2>
+                    <p>@lead.Source lead captured @lead.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")</p>
+                </div>
+                <button class="icon-button" @onclick="() => _viewLead = null"><AppIcon Name="close" Size="18" /></button>
+            </div>
+            <div class="modal-body">
+                <div class="row" style="gap:.4rem; margin-bottom:1rem;">
+                    <StatusBadge Status="@lead.Status" />
+                    <span class="pill">Score @lead.Score</span>
+                    @if (lead.MarketingConsent)
+                    {
+                        <span class="badge badge-success">Marketing consent</span>
+                    }
+                </div>
+
+                <div class="detail-grid">
+                    <DetailItem Label="Email" Value="@lead.Email" />
+                    <DetailItem Label="Phone" Value="@lead.Phone" />
+                    <DetailItem Label="Source" Value="@lead.Source" />
+                    <DetailItem Label="Stage" Value="@lead.Status" />
+                    <DetailItem Label="Score" Value="@lead.Score.ToString()" />
+                    <DetailItem Label="Budget" Value="@budget" />
+                    <DetailItem Label="Currency" Value="@lead.Currency" />
+                    <DetailItem Label="Marketing consent" Value="@(lead.MarketingConsent ? "Given" : "Not given")" />
+                    <DetailItem Label="Interest" Value="@lead.Interest" />
+                    <DetailItem Label="Notes" Value="@lead.Notes" />
+                    <DetailItem Label="Converted" Value="@(lead.ConvertedCustomerId is null ? "Not yet" : "Yes")" />
+                    <DetailItem Label="Created" Value="@lead.CreatedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")" />
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="() => _viewLead = null">Close</button>
+                @if (State.Can("crm.leads.update") && lead.ConvertedCustomerId is null)
+                {
+                    <button class="btn btn-subtle" @onclick="() => { _viewLead = null; OpenStatus(lead); }">Move stage</button>
+                }
+                @if (State.Can("crm.activities.create"))
+                {
+                    <button class="btn btn-subtle" @onclick="() => { _viewLead = null; OpenActivity(lead); }">Log activity</button>
+                }
+                @if (State.Can("crm.leads.convert") && lead.Status is not ("Won" or "Lost") && lead.ConvertedCustomerId is null)
+                {
+                    <button class="btn btn-primary" @onclick="() => { _viewLead = null; _ = ConvertAsync(lead); }">Convert to customer</button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
 @if (_toastVisible)
 {
     <Toast Visible="_toastVisible" Message="_toastMessage" Tone="_toastTone" OnDismiss="() => _toastVisible = false" />
@@ -371,6 +400,7 @@
     private StatusForm _statusForm = new();
     private LeadDto? _activityTarget;
     private ActivityForm _activityForm = new();
+    private LeadDto? _viewLead;
 
     private Guid? _expandedLeadId;
     private List<ActivityDto> _activities = [];

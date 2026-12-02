@@ -72,9 +72,6 @@
                         <thead>
                             <tr>
                                 <th>Plot</th>
-                                <th>Development</th>
-                                <th>Type</th>
-                                <th>Area</th>
                                 <th>Price</th>
                                 <th>Status</th>
                                 <th class="actions-cell">Actions</th>
@@ -84,20 +81,19 @@
                             @foreach (var plot in _plots.Items)
                             {
                                 <tr>
-                                    <td class="primary-cell">@plot.PlotNumber</td>
-                                    <td>@plot.DevelopmentName</td>
-                                    <td>@plot.PlotType</td>
-                                    <td class="nowrap">@plot.AreaSqm.ToString("N0") m²</td>
+                                    <td>
+                                        <div class="primary-cell">@plot.PlotNumber</div>
+                                        <div class="muted small">@plot.DevelopmentName · @plot.PlotType</div>
+                                    </td>
                                     <td class="nowrap">@plot.Price.ToString("N0") @plot.Currency</td>
                                     <td><StatusBadge Status="@plot.Status" /></td>
                                     <td class="actions-cell">
+                                        <button class="btn btn-ghost btn-sm" @onclick="() => _viewPlot = plot">
+                                            <AppIcon Name="eye" Size="14" /> View
+                                        </button>
                                         @if (plot.Status == "Available" && State.Can("properties.reservations.create"))
                                         {
                                             <button class="btn btn-subtle btn-sm" @onclick="() => OpenReserve(plot)">Reserve</button>
-                                        }
-                                        else if (plot.Status == "Reserved")
-                                        {
-                                            <span class="muted small">Held until @(plot.ReservationExpiresAt?.ToLocalTime().ToString("dd MMM HH:mm") ?? "—")</span>
                                         }
                                     </td>
                                 </tr>
@@ -133,10 +129,8 @@
                         <thead>
                             <tr>
                                 <th>Development</th>
-                                <th>City</th>
                                 <th>Status</th>
-                                <th>Plots</th>
-                                <th>Available</th>
+                                <th>Availability</th>
                                 <th class="actions-cell">Actions</th>
                             </tr>
                         </thead>
@@ -146,14 +140,18 @@
                                 <tr>
                                     <td>
                                         <div class="primary-cell">@development.Name</div>
-                                        <div class="muted small mono">@development.Code</div>
+                                        <div class="muted small">@development.Code · @development.City</div>
                                     </td>
-                                    <td>@development.City@(string.IsNullOrWhiteSpace(development.Region) ? "" : $", {development.Region}")</td>
                                     <td><StatusBadge Status="@development.Status" /></td>
-                                    <td>@development.PlotCount</td>
-                                    <td><span class="badge badge-success">@development.AvailablePlots</span></td>
+                                    <td class="nowrap">
+                                        <span class="badge badge-success">@development.AvailablePlots</span>
+                                        <span class="muted small"> of @development.PlotCount plots</span>
+                                    </td>
                                     <td class="actions-cell">
-                                        <button class="btn btn-ghost btn-sm" @onclick="() => FilterByDevelopment(development.Id)">View plots</button>
+                                        <button class="btn btn-ghost btn-sm" @onclick="() => _viewDevelopment = development">
+                                            <AppIcon Name="eye" Size="14" /> View
+                                        </button>
+                                        <button class="btn btn-subtle btn-sm" @onclick="() => FilterByDevelopment(development.Id)">Plots</button>
                                     </td>
                                 </tr>
                             }
@@ -197,8 +195,6 @@
                                 <th>Reference</th>
                                 <th>Plot</th>
                                 <th>Customer</th>
-                                <th>Deposit</th>
-                                <th>Expires</th>
                                 <th>Status</th>
                                 <th class="actions-cell">Actions</th>
                             </tr>
@@ -216,10 +212,11 @@
                                         <div>@reservation.CustomerName</div>
                                         <div class="muted small">@reservation.CustomerEmail</div>
                                     </td>
-                                    <td class="nowrap">@reservation.DepositAmount.ToString("N0") @reservation.Currency</td>
-                                    <td class="nowrap">@reservation.ExpiresAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td>
                                     <td><StatusBadge Status="@reservation.Status" /></td>
                                     <td class="actions-cell">
+                                        <button class="btn btn-ghost btn-sm" @onclick="() => _viewReservation = reservation">
+                                            <AppIcon Name="eye" Size="14" /> View
+                                        </button>
                                         @if (reservation.Status == "Active" && State.Can("properties.reservations.cancel"))
                                         {
                                             <button class="btn btn-danger btn-sm" @onclick="() => OpenCancel(reservation)">Cancel</button>
@@ -478,6 +475,129 @@
     </div>
 }
 
+@if (_viewPlot is not null)
+{
+    var plot = _viewPlot;
+    <div class="modal-backdrop" @onclick="() => _viewPlot = null">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Plot @plot.PlotNumber</h2>
+                    <p>@plot.DevelopmentName · @plot.PlotType</p>
+                </div>
+                <button class="icon-button" @onclick="() => _viewPlot = null"><AppIcon Name="close" Size="18" /></button>
+            </div>
+            <div class="modal-body">
+                <div class="row" style="gap:.4rem; margin-bottom:1rem;">
+                    <StatusBadge Status="@plot.Status" />
+                    <span class="pill">@plot.Price.ToString("N0") @plot.Currency</span>
+                </div>
+                <div class="detail-grid">
+                    <DetailItem Label="Development" Value="@plot.DevelopmentName" />
+                    <DetailItem Label="Plot number" Value="@plot.PlotNumber" />
+                    <DetailItem Label="Type" Value="@plot.PlotType" />
+                    <DetailItem Label="Area" Value='@($"{plot.AreaSqm:N0} m²")' />
+                    <DetailItem Label="Price" Value='@($"{plot.Price:N0} {plot.Currency}")' />
+                    <DetailItem Label="Facing" Value="@plot.Facing" />
+                    <DetailItem Label="Latitude" Value="@plot.CentroidLatitude?.ToString()" />
+                    <DetailItem Label="Longitude" Value="@plot.CentroidLongitude?.ToString()" />
+                    <DetailItem Label="Reservation expires" Value="@(plot.ReservationExpiresAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "—")" />
+                    <DetailItem Label="Notes" Value="@plot.Notes" />
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="() => _viewPlot = null">Close</button>
+                @if (plot.Status == "Available" && State.Can("properties.reservations.create"))
+                {
+                    <button class="btn btn-primary" @onclick="() => { _viewPlot = null; OpenReserve(plot); }">Reserve plot</button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@if (_viewDevelopment is not null)
+{
+    var development = _viewDevelopment;
+    <div class="modal-backdrop" @onclick="() => _viewDevelopment = null">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@development.Name</h2>
+                    <p>@development.Code · @development.City@(string.IsNullOrWhiteSpace(development.Region) ? "" : $", {development.Region}")</p>
+                </div>
+                <button class="icon-button" @onclick="() => _viewDevelopment = null"><AppIcon Name="close" Size="18" /></button>
+            </div>
+            <div class="modal-body">
+                <div class="row" style="gap:.4rem; margin-bottom:1rem;">
+                    <StatusBadge Status="@development.Status" />
+                    <span class="badge badge-success">@development.AvailablePlots available</span>
+                    <span class="pill">@development.PlotCount plots</span>
+                </div>
+                <div class="detail-grid">
+                    <DetailItem Label="Code" Value="@development.Code" />
+                    <DetailItem Label="Name" Value="@development.Name" />
+                    <DetailItem Label="City" Value="@development.City" />
+                    <DetailItem Label="Region" Value="@development.Region" />
+                    <DetailItem Label="Address" Value="@development.AddressLine" />
+                    <DetailItem Label="Status" Value="@development.Status" />
+                    <DetailItem Label="Plots" Value="@development.PlotCount.ToString()" />
+                    <DetailItem Label="Available plots" Value="@development.AvailablePlots.ToString()" />
+                    <DetailItem Label="Latitude" Value="@development.Latitude?.ToString()" />
+                    <DetailItem Label="Longitude" Value="@development.Longitude?.ToString()" />
+                    <DetailItem Label="Description" Value="@development.Description" />
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="() => _viewDevelopment = null">Close</button>
+                <button class="btn btn-primary" @onclick="async () => { _viewDevelopment = null; await FilterByDevelopment(development.Id); }">View plots</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_viewReservation is not null)
+{
+    var reservation = _viewReservation;
+    <div class="modal-backdrop" @onclick="() => _viewReservation = null">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Reservation @reservation.Reference</h2>
+                    <p>@reservation.PlotNumber · @reservation.DevelopmentName</p>
+                </div>
+                <button class="icon-button" @onclick="() => _viewReservation = null"><AppIcon Name="close" Size="18" /></button>
+            </div>
+            <div class="modal-body">
+                <div class="row" style="gap:.4rem; margin-bottom:1rem;">
+                    <StatusBadge Status="@reservation.Status" />
+                    <span class="pill">@reservation.DepositAmount.ToString("N0") @reservation.Currency deposit</span>
+                </div>
+                <div class="detail-grid">
+                    <DetailItem Label="Reference" Value="@reservation.Reference" />
+                    <DetailItem Label="Plot" Value="@reservation.PlotNumber" />
+                    <DetailItem Label="Development" Value="@reservation.DevelopmentName" />
+                    <DetailItem Label="Customer" Value="@reservation.CustomerName" />
+                    <DetailItem Label="Email" Value="@reservation.CustomerEmail" />
+                    <DetailItem Label="Phone" Value="@reservation.CustomerPhone" />
+                    <DetailItem Label="Deposit" Value='@($"{reservation.DepositAmount:N0} {reservation.Currency}")' />
+                    <DetailItem Label="Reserved" Value="@reservation.ReservedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")" />
+                    <DetailItem Label="Expires" Value="@reservation.ExpiresAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")" />
+                    <DetailItem Label="Source" Value="@reservation.Source" />
+                    <DetailItem Label="Notes" Value="@reservation.Notes" />
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="() => _viewReservation = null">Close</button>
+                @if (reservation.Status == "Active" && State.Can("properties.reservations.cancel"))
+                {
+                    <button class="btn btn-danger" @onclick="() => { _viewReservation = null; OpenCancel(reservation); }">Cancel reservation</button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
 @if (_toastVisible)
 {
     <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
@@ -511,6 +631,9 @@
     private bool _showDevelopmentModal;
     private bool _showPlotModal;
     private bool _showReservationModal;
+    private PlotDto? _viewPlot;
+    private DevelopmentDto? _viewDevelopment;
+    private ReservationDto? _viewReservation;
     private bool _saving;
     private string? _formError;
     private PlotDto? _reservePlot;

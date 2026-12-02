@@ -1,34 +1,240 @@
-@if (Points.Count == 0)
-{
-    <p class="muted small">No data recorded yet.</p>
-}
-else
-{
-    <div class="bar-chart">
-        @foreach (var point in Points)
+<div class="chart-box">
+    @if (Points.Count > 0)
+    {
+        @if (ShowToggle)
         {
-            <div class="bar-row">
-                <span class="bar-label">@Label(point.Label)</span>
-                <div class="bar-track">
-                    <div class="bar-fill" style="width: @(Percentage(point.Value))%"></div>
+            <div class="chart-toolbar">
+                <div class="chart-toggle" role="group" aria-label="Chart type">
+                    <button type="button"
+                            class="chart-toggle-btn @(_mode == "bar" ? "active" : "")"
+                            title="Bar chart"
+                            aria-label="Bar chart"
+                            aria-pressed="@(_mode == "bar")"
+                            @onclick='() => _mode = "bar"'>
+                        <AppIcon Name="bar-chart" Size="15" />
+                    </button>
+                    <button type="button"
+                            class="chart-toggle-btn @(_mode == "line" ? "active" : "")"
+                            title="Line chart"
+                            aria-label="Line chart"
+                            aria-pressed="@(_mode == "line")"
+                            @onclick='() => _mode = "line"'>
+                        <AppIcon Name="line-chart" Size="15" />
+                    </button>
                 </div>
-                <span class="bar-value">@point.Value</span>
             </div>
         }
-    </div>
-}
+    }
+
+    @if (Points.Count == 0)
+    {
+        <p class="muted small">No data recorded yet.</p>
+    }
+    else if (_mode == "bar")
+    {
+        <div class="vbar-chart">
+            @foreach (var point in Points)
+            {
+                <div class="vbar-col" title="@point.Label: @point.Value.ToString("N0")">
+                    <span class="vbar-value">@Compact(point.Value)</span>
+                    <div class="vbar-track">
+                        <div class="vbar-fill" style="height: @(Percentage(point.Value))%"></div>
+                    </div>
+                    <span class="vbar-label">@Label(point.Label)</span>
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        @((MarkupString)LineSvg())
+    }
+</div>
 
 @code {
     [Parameter] public IReadOnlyList<ChartPoint> Points { get; set; } = [];
+    [Parameter] public bool ShowToggle { get; set; } = true;
+    [Parameter] public string InitialMode { get; set; } = "bar";
+
+    private string _mode = "bar";
+
+    protected override void OnParametersSet()
+    {
+        if (!ShowToggle)
+        {
+            _mode = InitialMode is "line" ? "line" : "bar";
+        }
+        else if (!_initialised)
+        {
+            _mode = InitialMode is "line" ? "line" : "bar";
+            _initialised = true;
+        }
+    }
+
+    private bool _initialised;
+
+    private const double ChartWidth = 520;
+    private const double ChartHeight = 236;
+    private const double PadLeft = 40;
+    private const double PadRight = 12;
+    private const double PadTop = 20;
+    private const double PadBottom = 30;
 
     private int _max => Points.Count == 0 ? 1 : Math.Max(Points.Max(p => p.Value), 1);
 
-    private int Percentage(int value) => (int)Math.Round(value * 100.0 / _max);
+    private int Percentage(int value)
+    {
+        var pct = (int)Math.Round(value * 100.0 / _max);
+        return value > 0 ? Math.Max(pct, 6) : 0;
+    }
+
+    private sealed record LinePoint(double X, double Y, string Label, string Value, string Title);
+
+    private IReadOnlyList<LinePoint> LinePoints
+    {
+        get
+        {
+            var count = Points.Count;
+            if (count == 0) return [];
+
+            var plotWidth = ChartWidth - PadLeft - PadRight;
+            var plotHeight = ChartHeight - PadTop - PadBottom;
+            var step = count > 1 ? plotWidth / (count - 1) : 0;
+            var startX = count > 1 ? PadLeft : ChartWidth / 2;
+
+            return Points.Select((point, index) =>
+            {
+                var x = startX + index * step;
+                var y = PadTop + plotHeight * (1 - point.Value / (double)_max);
+                return new LinePoint(
+                    x,
+                    y,
+                    ShortLabel(Label(point.Label)),
+                    Compact(point.Value),
+                    $"{point.Label}: {point.Value:N0}");
+            }).ToArray();
+        }
+    }
+
+    private string Polyline
+    {
+        get
+        {
+            var points = LinePoints;
+            if (points.Count < 2) return string.Empty;
+
+            return string.Join(" ", points.Select(p =>
+                string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:F1},{1:F1}", p.X, p.Y)));
+        }
+    }
+
+    private string AreaPath
+    {
+        get
+        {
+            var points = LinePoints;
+            if (points.Count < 2) return string.Empty;
+
+            var baseY = ChartHeight - PadBottom;
+            var builder = new System.Text.StringBuilder();
+            builder.Append(string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "M {0:F1},{1:F1}",
+                points[0].X,
+                baseY));
+
+            foreach (var point in points)
+            {
+                builder.Append(string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    " L {0:F1},{1:F1}",
+                    point.X,
+                    point.Y));
+            }
+
+            builder.Append(string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                " L {0:F1},{1:F1} Z",
+                points[^1].X,
+                baseY));
+
+            return builder.ToString();
+        }
+    }
+
+    private sealed record GridLine(double Y, string Label);
+
+    private string LineSvg()
+    {
+        Func<string, string> esc = s => System.Net.WebUtility.HtmlEncode(s);
+        var sb = new System.Text.StringBuilder();
+        sb.Append("<svg class=\"line-chart\" viewBox=\"0 0 520 236\" preserveAspectRatio=\"xMidYMid meet\" role=\"img\" aria-label=\"Line chart\">");
+
+        foreach (var grid in GridLines)
+        {
+            sb.Append($"<line class=\"line-grid\" x1=\"{F(PadLeft)}\" y1=\"{F(grid.Y)}\" x2=\"{F(ChartWidth - PadRight)}\" y2=\"{F(grid.Y)}\" />");
+            sb.Append($"<text class=\"line-grid-label\" x=\"{F(PadLeft - 6)}\" y=\"{F(grid.Y + 3.5)}\" text-anchor=\"end\">{esc(grid.Label)}</text>");
+        }
+
+        if (!string.IsNullOrEmpty(AreaPath))
+        {
+            sb.Append($"<path class=\"line-area\" d=\"{AreaPath}\" />");
+        }
+
+        if (!string.IsNullOrEmpty(Polyline))
+        {
+            sb.Append($"<polyline class=\"line-path\" points=\"{Polyline}\" />");
+        }
+
+        foreach (var point in LinePoints)
+        {
+            sb.Append($"<circle class=\"line-dot\" cx=\"{F(point.X)}\" cy=\"{F(point.Y)}\" r=\"4\"><title>{esc(point.Title)}</title></circle>");
+            sb.Append($"<text class=\"line-value\" x=\"{F(point.X)}\" y=\"{F(point.Y - 11)}\" text-anchor=\"middle\">{esc(point.Value)}</text>");
+            sb.Append($"<text class=\"line-label\" x=\"{F(point.X)}\" y=\"225\" text-anchor=\"middle\">{esc(point.Label)}</text>");
+        }
+
+        sb.Append("</svg>");
+        return sb.ToString();
+    }
+
+    private IReadOnlyList<GridLine> GridLines
+    {
+        get
+        {
+            var plotHeight = ChartHeight - PadTop - PadBottom;
+            var max = _max;
+
+            return new[]
+            {
+                new GridLine(PadTop, Compact(max)),
+                new GridLine(PadTop + plotHeight * 0.5, Compact((int)Math.Round(max * 0.5))),
+                new GridLine(PadTop + plotHeight, "0")
+            };
+        }
+    }
+
+    private static string F(double value) =>
+        value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string Compact(int value)
+    {
+        var abs = Math.Abs(value);
+        if (abs >= 1_000_000_000)
+            return (value / 1_000_000_000d).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "B";
+        if (abs >= 1_000_000)
+            return (value / 1_000_000d).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "M";
+        if (abs >= 10_000)
+            return (value / 1_000d).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "K";
+        return value.ToString("N0");
+    }
 
     private static string Label(string label)
     {
         if (string.IsNullOrWhiteSpace(label)) return label;
         var spaced = System.Text.RegularExpressions.Regex.Replace(label, "(\\B[A-Z])", " $1");
-        return spaced.Length > 18 ? spaced[..18] : spaced;
+        return spaced.Length > 14 ? spaced[..13] + "…" : spaced;
     }
+
+    private static string ShortLabel(string label) =>
+        label.Length > 10 ? label[..9] + "…" : label;
 }

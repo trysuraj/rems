@@ -51,51 +51,69 @@
             }
             else
             {
-                <div class="grid grid-4">
+                <div class="stat-grid">
                     <StatCard Label="Contracted" Value="@Money(_dashboard.ContractedValue)" Icon="contract" Hint="@($"{_dashboard.ActiveContracts} active contracts")" />
                     <StatCard Label="Collected" Value="@Money(_dashboard.Collected)" Icon="payment" Hint="Payments received" Tone="info" />
-                    <StatCard Label="Outstanding" Value="@Money(_dashboard.Outstanding)" Icon="clock" Hint="@($"{_dashboard.OverdueInstalments} overdue · {Money(_dashboard.OverdueValue)}")" Tone="accent" />
-                    <StatCard Label="Average contract" Value="@Money(_dashboard.AverageContractValue)" Icon="trend" Hint="@($"{_dashboard.TotalContracts} contracts")" />
+                    <StatCard Label="Outstanding" Value="@Money(_dashboard.Outstanding)" Icon="clock" Hint="@($"{_dashboard.OverdueInstalments} overdue")" Tone="accent" />
+                    <StatCard Label="Avg contract" Value="@Money(_dashboard.AverageContractValue)" Icon="trend" Hint="@($"{_dashboard.TotalContracts} contracts")" />
                 </div>
 
-                <div class="grid grid-sidebar">
+                <div class="dash-grid">
                     <section class="card">
                         <div class="card-head">
                             <div>
                                 <h2>Bookings by month</h2>
-                                <p class="muted small">Contracted value for the current window.</p>
+                                <p>Contracted value over the last six months.</p>
                             </div>
                             <span class="pill">@Money(_dashboard.ContractedValue)</span>
                         </div>
-                        <BarChart Points="MonthlyPoints" />
-                        <div style="margin-top:1.25rem;">
-                            <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin-bottom:.5rem;">Contracts by status</h3>
-                            <BarChart Points="StatusPoints" />
+                        <div class="card-body">
+                            <BarChart Points="MonthlyPoints" />
                         </div>
                     </section>
 
-                    <section class="stack">
-                        <div class="card">
-                            <div class="card-head">
-                                <div>
-                                    <h2>Target attainment</h2>
-                                    <p class="muted small">@Money(_dashboard.TargetAchieved) of @Money(_dashboard.TargetAmount)</p>
-                                </div>
-                                <span class="pill">@_dashboard.TargetAttainment.ToString("N1")%</span>
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Contracts by status</h2>
+                                <p>Where every contract sits right now.</p>
                             </div>
+                            <span class="pill">@_dashboard.TotalContracts contracts</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="StatusPoints" />
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Target attainment</h2>
+                                <p>@Money(_dashboard.TargetAchieved) of @Money(_dashboard.TargetAmount)</p>
+                            </div>
+                            <span class="pill">@_dashboard.TargetAttainment.ToString("N1")%</span>
+                        </div>
+                        <div class="card-body">
                             <div class="bar-track" style="height:12px;">
                                 <div class="bar-fill" style="width: @Math.Min(100, (int)_dashboard.TargetAttainment)%;"></div>
                             </div>
-                            <p class="muted small" style="margin-top:.5rem;">
+                            <p class="muted small" style="margin-top:.6rem;">
                                 @(_dashboard.TargetAmount <= 0 ? "No target set for the current period." : $"{Money(_dashboard.TargetAmount - _dashboard.TargetAchieved)} remaining")
                             </p>
                         </div>
+                    </section>
 
-                        <div class="card">
-                            <div class="card-head">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
                                 <h2>Leaderboard</h2>
-                                <span class="pill">@_dashboard.Leaderboard.Count reps</span>
+                                <p>Top reps by contracted value.</p>
                             </div>
+                            <span class="pill">@_dashboard.Leaderboard.Count reps</span>
+                        </div>
+                        <div class="card-body">
                             @if (_dashboard.Leaderboard.Count == 0)
                             {
                                 <p class="muted small">No contracted reps yet.</p>
@@ -117,35 +135,40 @@
                                 </table>
                             }
                         </div>
-
-                        <div class="card">
-                            <div class="card-head">
-                                <h2>Top developments</h2>
-                                <span class="pill">@_dashboard.TopDevelopments.Count</span>
-                            </div>
-                            @if (_dashboard.TopDevelopments.Count == 0)
-                            {
-                                <p class="muted small">No bookings captured yet.</p>
-                            }
-                            else
-                            {
-                                <table class="mini-table">
-                                    <thead><tr><th>Development</th><th>Contracts</th><th>Value</th></tr></thead>
-                                    <tbody>
-                                        @foreach (var development in _dashboard.TopDevelopments)
-                                        {
-                                            <tr>
-                                                <td>@development.Name</td>
-                                                <td>@development.Contracts</td>
-                                                <td>@Money(development.Value)</td>
-                                            </tr>
-                                        }
-                                    </tbody>
-                                </table>
-                            }
-                        </div>
                     </section>
                 </div>
+
+                <section class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Top developments</h2>
+                            <p>Where bookings are concentrated.</p>
+                        </div>
+                        <span class="pill">@_dashboard.TopDevelopments.Count</span>
+                    </div>
+                    <div class="card-body">
+                        @if (_dashboard.TopDevelopments.Count == 0)
+                        {
+                            <p class="muted small">No bookings captured yet.</p>
+                        }
+                        else
+                        {
+                            <table class="mini-table">
+                                <thead><tr><th>Development</th><th>Contracts</th><th>Value</th></tr></thead>
+                                <tbody>
+                                    @foreach (var development in _dashboard.TopDevelopments)
+                                    {
+                                        <tr>
+                                            <td>@development.Name</td>
+                                            <td>@development.Contracts</td>
+                                            <td>@Money(development.Value)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+                </section>
             }
         }
         else if (_tab == "quotes")
@@ -185,9 +208,6 @@
                                 <tr>
                                     <th>Quote</th>
                                     <th>Customer</th>
-                                    <th>Property</th>
-                                    <th>Date</th>
-                                    <th>Valid until</th>
                                     <th>Total</th>
                                     <th>Status</th>
                                     <th class="actions-cell">Actions</th>
@@ -199,19 +219,18 @@
                                     <tr>
                                         <td>
                                             <div class="primary-cell">@quote.Number</div>
-                                            <div class="muted small">@(quote.SalesRep ?? "Unassigned")</div>
+                                            <div class="muted small">@quote.Date.ToString("dd MMM yyyy") · @(quote.SalesRep ?? "Unassigned")</div>
                                         </td>
-                                        <td>@quote.CustomerName</td>
                                         <td>
-                                            <div class="small">@quote.DevelopmentName</div>
-                                            <div class="muted small">@(quote.PlotNumber is null ? "No plot" : $"Plot {quote.PlotNumber}")</div>
+                                            <div class="small">@quote.CustomerName</div>
+                                            <div class="muted small">@quote.DevelopmentName@(quote.PlotNumber is null ? "" : $" · Plot {quote.PlotNumber}")</div>
                                         </td>
-                                        <td class="small">@quote.Date.ToString("dd MMM yyyy")</td>
-                                        <td class="small">@quote.ValidUntil.ToString("dd MMM yyyy")</td>
-                                        <td>@Money(quote.Total, quote.Currency)</td>
+                                        <td class="nowrap">@Money(quote.Total, quote.Currency)</td>
                                         <td><StatusBadge Status="@quote.Status" /></td>
                                         <td class="actions-cell">
-                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenQuoteAsync(quote.Id)">Open</button>
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenQuoteAsync(quote.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
                                             @if (quote.Status == "Draft" && State.Can("sales.quotes.send"))
                                             {
                                                 <button class="btn btn-subtle btn-sm" @onclick="() => SendQuoteAsync(quote.Id)">Send</button>
@@ -268,12 +287,7 @@
                                 <tr>
                                     <th>Contract</th>
                                     <th>Customer</th>
-                                    <th>Property</th>
-                                    <th>Type</th>
                                     <th>Value</th>
-                                    <th>Paid</th>
-                                    <th>Balance</th>
-                                    <th>Plan</th>
                                     <th>Status</th>
                                     <th class="actions-cell">Actions</th>
                                 </tr>
@@ -284,30 +298,21 @@
                                     <tr>
                                         <td>
                                             <div class="primary-cell">@contract.Number</div>
-                                            <div class="muted small">@contract.ContractDate.ToString("dd MMM yyyy")</div>
+                                            <div class="muted small">@contract.ContractDate.ToString("dd MMM yyyy") · @contract.Type</div>
                                         </td>
-                                        <td>@contract.CustomerName</td>
                                         <td>
-                                            <div class="small">@contract.DevelopmentName</div>
-                                            <div class="muted small">@(contract.PlotNumber is null ? "No plot" : $"Plot {contract.PlotNumber}")</div>
+                                            <div class="small">@contract.CustomerName</div>
+                                            <div class="muted small">@contract.DevelopmentName@(contract.PlotNumber is null ? "" : $" · Plot {contract.PlotNumber}")</div>
                                         </td>
-                                        <td><span class="pill">@contract.Type</span></td>
-                                        <td>@Money(contract.ContractValue, contract.Currency)</td>
-                                        <td>@Money(contract.AmountPaid, contract.Currency)</td>
-                                        <td>@Money(contract.Balance, contract.Currency)</td>
-                                        <td>
-                                            @if (contract.HasPaymentPlan)
-                                            {
-                                                <span class="badge badge-success">Planned</span>
-                                            }
-                                            else
-                                            {
-                                                <span class="badge badge-neutral">None</span>
-                                            }
+                                        <td class="nowrap">
+                                            <div>@Money(contract.ContractValue, contract.Currency)</div>
+                                            <div class="muted small">@Money(contract.Balance, contract.Currency) balance</div>
                                         </td>
                                         <td><StatusBadge Status="@contract.Status" /></td>
                                         <td class="actions-cell">
-                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenContractAsync(contract.Id)">Open</button>
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenContractAsync(contract.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
                                         </td>
                                     </tr>
                                 }
@@ -428,10 +433,7 @@
                                 <tr>
                                     <th>Requested</th>
                                     <th>Subject</th>
-                                    <th>Type</th>
                                     <th>Value</th>
-                                    <th>Reason</th>
-                                    <th>Requester</th>
                                     <th>Status</th>
                                     <th class="actions-cell">Actions</th>
                                 </tr>
@@ -440,29 +442,26 @@
                                 @foreach (var discount in _discounts.Items)
                                 {
                                     <tr>
-                                        <td class="small">@discount.RequestedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td>
+                                        <td>
+                                            <div class="small">@discount.RequestedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</div>
+                                            <div class="muted small">@(discount.RequesterName ?? "—")</div>
+                                        </td>
                                         <td>
                                             @if (discount.QuoteId is not null)
                                             {
-                                                <div class="small">Quote @QuoteNumber(discount.QuoteId)</div>
+                                                <div class="small primary-cell">Quote @QuoteNumber(discount.QuoteId)</div>
                                             }
                                             else if (discount.ContractId is not null)
                                             {
-                                                <div class="small">Contract @ContractNumber(discount.ContractId)</div>
+                                                <div class="small primary-cell">Contract @ContractNumber(discount.ContractId)</div>
                                             }
                                             else
                                             {
                                                 <div class="small muted">General</div>
                                             }
-                                            @if (discount.DecidedAt is not null)
-                                            {
-                                                <div class="muted small">Decided @discount.DecidedAt.Value.ToLocalTime().ToString("dd MMM yyyy")</div>
-                                            }
+                                            <div class="muted small">@discount.Type · @discount.Reason</div>
                                         </td>
-                                        <td><span class="pill">@discount.Type</span></td>
-                                        <td>@(discount.Type == "Percent" ? $"{discount.Value:N2}%" : discount.Value.ToString("N2"))</td>
-                                        <td class="small">@discount.Reason</td>
-                                        <td class="small">@(discount.RequesterName ?? "—")</td>
+                                        <td class="nowrap">@(discount.Type == "Percent" ? $"{discount.Value:N2}%" : discount.Value.ToString("N2"))</td>
                                         <td><StatusBadge Status="@discount.Status" /></td>
                                         <td class="actions-cell">
                                             @if (discount.Status == "Pending" && State.Can("sales.discounts.approve"))

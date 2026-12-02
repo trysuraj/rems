@@ -53,8 +53,6 @@
                             <tr>
                                 <th>User</th>
                                 <th>Roles</th>
-                                <th>Modules</th>
-                                <th>Last sign-in</th>
                                 <th>Status</th>
                                 <th class="actions-cell">Actions</th>
                             </tr>
@@ -66,6 +64,7 @@
                                     <td>
                                         <div class="primary-cell">@user.DisplayName</div>
                                         <div class="muted small">@user.Email</div>
+                                        <div class="muted small">Last sign-in @(user.LastLoginAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "never")</div>
                                     </td>
                                     <td>
                                         <div class="row-wrap">
@@ -79,23 +78,6 @@
                                             }
                                         </div>
                                     </td>
-                                    <td>
-                                        <div class="row-wrap">
-                                            @foreach (var module in user.Modules.Take(4))
-                                            {
-                                                <span class="badge badge-neutral">@module</span>
-                                            }
-                                            @if (user.Modules.Count > 4)
-                                            {
-                                                <span class="badge badge-neutral">+@(user.Modules.Count - 4)</span>
-                                            }
-                                            @if (user.Modules.Count == 0)
-                                            {
-                                                <span class="badge badge-danger">None</span>
-                                            }
-                                        </div>
-                                    </td>
-                                    <td class="small nowrap">@(user.LastLoginAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Never")</td>
                                     <td>
                                         @if (user.IsSystemAdmin)
                                         {
