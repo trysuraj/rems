@@ -39,14 +39,14 @@
         <section class="card">
             <div class="table-toolbar">
                 <input class="search" type="search" placeholder="Search plot number…" @bind="_plotSearch" @bind:event="oninput" @onkeyup="OnPlotSearchKey" />
-                <select @bind="_plotDevelopmentId" @bind:after="() => LoadPlots(1)">
+                <select @bind="_plotDevelopmentId" @bind:after="() => LoadPlots(1)" aria-label="Filter by development">
                     <option value="">All developments</option>
                     @foreach (var development in _allDevelopments)
                     {
                         <option value="@development.Id">@development.Name</option>
                     }
                 </select>
-                <select @bind="_plotStatus" @bind:after="() => LoadPlots(1)">
+                <select @bind="_plotStatus" @bind:after="() => LoadPlots(1)" aria-label="Filter by plot status">
                     <option value="">Any status</option>
                     @foreach (var status in PlotStatuses)
                     {
@@ -168,7 +168,7 @@
         <section class="card">
             <div class="table-toolbar">
                 <input class="search" type="search" placeholder="Search reference, customer or email…" @bind="_reservationSearch" @bind:event="oninput" @onkeyup="OnReservationSearchKey" />
-                <select @bind="_reservationStatus" @bind:after="() => LoadReservations(1)">
+                <select @bind="_reservationStatus" @bind:after="() => LoadReservations(1)" aria-label="Filter by reservation status">
                     <option value="">Any status</option>
                     @foreach (var status in ReservationStatuses)
                     {

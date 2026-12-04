@@ -177,7 +177,7 @@
                 <div class="table-toolbar">
                     <input class="search" type="search" placeholder="Search number, customer, development or plot…"
                            @bind="_quoteSearch" @bind:event="oninput" @onkeyup="OnQuoteSearchKey" />
-                    <select @bind="_quoteStatus" @bind:after="ApplyQuoteFiltersAsync">
+                    <select @bind="_quoteStatus" @bind:after="ApplyQuoteFiltersAsync" aria-label="Filter quotes by status">
                         <option value="">Any status</option>
                         @foreach (var status in QuoteStatuses)
                         {
@@ -256,7 +256,7 @@
                 <div class="table-toolbar">
                     <input class="search" type="search" placeholder="Search number, customer, development or plot…"
                            @bind="_contractSearch" @bind:event="oninput" @onkeyup="OnContractSearchKey" />
-                    <select @bind="_contractStatus" @bind:after="ApplyContractFiltersAsync">
+                    <select @bind="_contractStatus" @bind:after="ApplyContractFiltersAsync" aria-label="Filter contracts by status">
                         <option value="">Any status</option>
                         @foreach (var status in ContractStatuses)
                         {
@@ -403,7 +403,7 @@
         {
             <section class="card">
                 <div class="table-toolbar">
-                    <select @bind="_discountStatus" @bind:after="ApplyDiscountFiltersAsync">
+                    <select @bind="_discountStatus" @bind:after="ApplyDiscountFiltersAsync" aria-label="Filter discounts by status">
                         <option value="">All requests</option>
                         <option value="Pending">Pending</option>
                         <option value="Approved">Approved</option>

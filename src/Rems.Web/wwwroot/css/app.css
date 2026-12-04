@@ -692,7 +692,7 @@ button {
     font-weight: 500;
 }
 
-.stat-hint { display: block; margin-top: .15rem; font-size: .71rem; color: #98a2b3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-hint { display: block; margin-top: .15rem; font-size: .71rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Generic SVG icon defaults so AppIcon never picks up inherited text sizing. */
 .app-icon {
@@ -1005,7 +1005,7 @@ select {
     border: 0;
     border-radius: 8px;
     background: transparent;
-    color: var(--muted);
+    color: var(--ink-soft);
     font-size: .82rem;
     font-weight: 600;
     cursor: pointer;

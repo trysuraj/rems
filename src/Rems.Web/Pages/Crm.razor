@@ -30,7 +30,7 @@
     <section class="card">
         <div class="table-toolbar">
             <input class="search" type="search" placeholder="Search name, email or phone…" @bind="_search" @bind:event="oninput" @onkeyup="OnSearchKey" />
-            <select @bind="_status" @bind:after="ApplyFiltersAsync">
+            <select @bind="_status" @bind:after="ApplyFiltersAsync" aria-label="Filter by stage">
                 <option value="">Any stage</option>
                 @foreach (var status in LeadStatuses)
                 {

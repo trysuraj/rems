@@ -99,7 +99,7 @@
                     <h2>Permission catalogue</h2>
                     <p>Every permission the API enforces, grouped by module.</p>
                 </div>
-                <select @bind="_permissionFilter" style="max-width: 220px;">
+                <select @bind="_permissionFilter" style="max-width: 220px;" aria-label="Filter permissions by module">
                     <option value="">All modules</option>
                     @foreach (var module in _modules)
                     {

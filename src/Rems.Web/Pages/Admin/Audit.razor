@@ -53,21 +53,21 @@
             <div class="table-toolbar">
                 <input class="search" type="search" placeholder="Search user email or entity id…"
                        @bind="_search" @bind:event="oninput" @onkeyup="OnSearchKey" />
-                <select @bind="_entity" @bind:after="ApplyFiltersAsync">
+                <select @bind="_entity" @bind:after="ApplyFiltersAsync" aria-label="Filter by entity">
                     <option value="">Any entity</option>
                     @foreach (var entity in Entities)
                     {
                         <option value="@entity">@entity</option>
                     }
                 </select>
-                <select @bind="_module" @bind:after="ApplyFiltersAsync">
+                <select @bind="_module" @bind:after="ApplyFiltersAsync" aria-label="Filter by module">
                     <option value="">Any module</option>
                     @foreach (var module in Modules)
                     {
                         <option value="@module">@module</option>
                     }
                 </select>
-                <select @bind="_action" @bind:after="ApplyFiltersAsync">
+                <select @bind="_action" @bind:after="ApplyFiltersAsync" aria-label="Filter by action">
                     <option value="">Any action</option>
                     @foreach (var action in Actions)
                     {

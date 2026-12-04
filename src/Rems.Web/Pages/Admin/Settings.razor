@@ -93,7 +93,7 @@
                         <div style="margin-top: 1.25rem; padding: 1rem; border-radius: 12px; border: 1px solid var(--line);">
                             <span class="eyebrow">Preview</span>
                             <div class="row" style="margin-top: .5rem;">
-                                <span class="brand-mark" style="background: @_form.PrimaryColor;">@PreviewMark</span>
+                                <span class="brand-mark" style="background: @_form.PrimaryColor; color: @PreviewInk;">@PreviewMark</span>
                                 <div>
                                     <strong>@_form.ProductName</strong>
                                     <div class="muted small">@_form.Tagline</div>
@@ -211,6 +211,29 @@
         string.IsNullOrWhiteSpace(_form.ProductShortName)
             ? "R"
             : _form.ProductShortName[..Math.Min(2, _form.ProductShortName.Length)].ToUpperInvariant();
+
+    private string PreviewInk => ReadableInk(_form.PrimaryColor);
+
+    private static string ReadableInk(string? hex)
+    {
+        var value = hex?.TrimStart('#') ?? string.Empty;
+        if (value.Length != 6 || !int.TryParse(value, System.Globalization.NumberStyles.HexNumber, null, out var rgb))
+        {
+            return "#ffffff";
+        }
+
+        static double Channel(int channel)
+        {
+            var c = channel / 255.0;
+            return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+
+        var r = Channel((rgb >> 16) & 0xFF);
+        var g = Channel((rgb >> 8) & 0xFF);
+        var b = Channel(rgb & 0xFF);
+        var luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        return luminance > 0.5 ? "#101828" : "#ffffff";
+    }
 
     protected override async Task OnInitializedAsync()
     {

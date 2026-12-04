@@ -41,14 +41,14 @@
             <div class="table-toolbar">
                 <input class="search" type="search" placeholder="Search number, name, email, phone or city…"
                        @bind="_search" @bind:event="oninput" @onkeyup="OnSearchKey" />
-                <select @bind="_status" @bind:after="ApplyFiltersAsync">
+                <select @bind="_status" @bind:after="ApplyFiltersAsync" aria-label="Filter by status">
                     <option value="">Any status</option>
                     @foreach (var status in CustomerStatuses)
                     {
                         <option value="@status">@status</option>
                     }
                 </select>
-                <select @bind="_kycStatus" @bind:after="ApplyFiltersAsync">
+                <select @bind="_kycStatus" @bind:after="ApplyFiltersAsync" aria-label="Filter by KYC status">
                     <option value="">Any KYC</option>
                     @foreach (var status in KycStatuses)
                     {
