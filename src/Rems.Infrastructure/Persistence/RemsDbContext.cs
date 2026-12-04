@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Rems.Core.Domain;
 using Rems.Core.Persistence;
+using Rems.Modules.Accounting.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Customers.Domain;
 using Rems.Modules.Properties.Domain;
@@ -56,6 +57,13 @@ public sealed class RemsDbContext(
     public DbSet<SalesTarget> SalesTargets => Set<SalesTarget>();
     public DbSet<DiscountRequest> DiscountRequests => Set<DiscountRequest>();
 
+    public DbSet<GlAccount> GlAccounts => Set<GlAccount>();
+    public DbSet<JournalEntry> JournalEntries => Set<JournalEntry>();
+    public DbSet<JournalLine> JournalLines => Set<JournalLine>();
+    public DbSet<SalesInvoice> SalesInvoices => Set<SalesInvoice>();
+    public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
+    public DbSet<Receipt> Receipts => Set<Receipt>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -67,6 +75,7 @@ public sealed class RemsDbContext(
         ConfigureCrm(modelBuilder);
         ConfigureCustomers(modelBuilder);
         ConfigureSales(modelBuilder);
+        ConfigureAccounting(modelBuilder);
 
         ApplySoftDeleteAndConcurrency(modelBuilder);
     }
@@ -673,6 +682,111 @@ public sealed class RemsDbContext(
             e.HasIndex(x => x.QuoteId);
             e.HasIndex(x => x.ContractId);
             e.HasIndex(x => x.Status);
+        });
+    }
+
+    private static void ConfigureAccounting(ModelBuilder b)
+    {
+        b.Entity<GlAccount>(e =>
+        {
+            e.ToTable("Accounts", "acc");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.ParentCode).HasMaxLength(20);
+            e.Ignore(x => x.IsDebitNormal);
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasIndex(x => x.Type);
+        });
+
+        b.Entity<JournalEntry>(e =>
+        {
+            e.ToTable("Journals", "acc");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(300).IsRequired();
+            e.Property(x => x.Reference).HasMaxLength(120);
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Source).HasMaxLength(40).IsRequired();
+            e.Property(x => x.TotalDebit).HasPrecision(18, 2);
+            e.Property(x => x.TotalCredit).HasPrecision(18, 2);
+            e.Ignore(x => x.IsBalanced);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Date);
+            e.HasIndex(x => x.Status);
+            e.HasMany(x => x.Lines).WithOne(l => l.JournalEntry!)
+                .HasForeignKey(l => l.JournalEntryId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<JournalLine>(e =>
+        {
+            e.ToTable("JournalLines", "acc");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.AccountCode).HasMaxLength(20).IsRequired();
+            e.Property(x => x.AccountName).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(300);
+            e.Property(x => x.Debit).HasPrecision(18, 2);
+            e.Property(x => x.Credit).HasPrecision(18, 2);
+            e.HasIndex(x => x.JournalEntryId);
+            e.HasIndex(x => x.AccountId);
+            e.HasOne<GlAccount>().WithMany().HasForeignKey(x => x.AccountId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<SalesInvoice>(e =>
+        {
+            e.ToTable("Invoices", "acc");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.SubTotal).HasPrecision(18, 2);
+            e.Property(x => x.TaxTotal).HasPrecision(18, 2);
+            e.Property(x => x.Total).HasPrecision(18, 2);
+            e.Property(x => x.AmountPaid).HasPrecision(18, 2);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Property(x => x.VoidReason).HasMaxLength(500);
+            e.Ignore(x => x.Balance);
+            e.Ignore(x => x.IsOpen);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.CustomerId);
+            e.HasIndex(x => x.Date);
+            e.HasIndex(x => x.DueDate);
+            e.HasIndex(x => x.Status);
+            e.HasMany(x => x.Lines).WithOne(l => l.Invoice!)
+                .HasForeignKey(l => l.InvoiceId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Receipts).WithOne(r => r.Invoice!)
+                .HasForeignKey(r => r.InvoiceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<InvoiceLine>(e =>
+        {
+            e.ToTable("InvoiceLines", "acc");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Description).HasMaxLength(300).IsRequired();
+            e.Property(x => x.Quantity).HasPrecision(18, 2);
+            e.Property(x => x.UnitPrice).HasPrecision(18, 2);
+            e.Property(x => x.TaxAmount).HasPrecision(18, 2);
+            e.Property(x => x.LineTotal).HasPrecision(18, 2);
+            e.HasIndex(x => x.InvoiceId);
+        });
+
+        b.Entity<Receipt>(e =>
+        {
+            e.ToTable("Receipts", "acc");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.Property(x => x.Method).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Reference).HasMaxLength(120);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.InvoiceId);
+            e.HasIndex(x => x.CustomerId);
+            e.HasIndex(x => x.Date);
         });
     }
 

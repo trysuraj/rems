@@ -1,0 +1,1799 @@
+@page "/accounting"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Accounting</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Accounting &amp; finance"
+                Subtitle="Chart of accounts, double-entry journals, receivables, receipts and trial balance in one ledger.">
+        <Actions>
+            @if (State.Can("accounting.invoices.create"))
+            {
+                <button class="btn btn-ghost" @onclick="OpenInvoiceForm"><AppIcon Name="receipt" Size="16" /> New invoice</button>
+            }
+            @if (State.Can("accounting.journals.create"))
+            {
+                <button class="btn btn-ghost" @onclick="OpenJournalForm"><AppIcon Name="calculator" Size="16" /> New journal</button>
+            }
+            @if (State.Can("accounting.accounts.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenAccountForm"><AppIcon Name="plus" Size="16" /> New account</button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Accounting is not enabled for you</h1>
+            <p>Your account has not been assigned the Accounting module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            <button class="tab @(_tab == "invoices" ? "active" : "")" @onclick='() => _tab = "invoices"'>Invoices</button>
+            <button class="tab @(_tab == "receipts" ? "active" : "")" @onclick='() => _tab = "receipts"'>Receipts</button>
+            <button class="tab @(_tab == "journals" ? "active" : "")" @onclick='() => _tab = "journals"'>Journals</button>
+            <button class="tab @(_tab == "accounts" ? "active" : "")" @onclick='() => _tab = "accounts"'>Chart of accounts</button>
+            <button class="tab @(_tab == "trial" ? "active" : "")" @onclick='() => _tab = "trial"'>Trial balance</button>
+        </div>
+
+        @if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading accounting dashboard…</div>
+            }
+            else
+            {
+                <div class="stat-grid">
+                    <StatCard Label="Receivables" Value="@Money(_dashboard.Receivables)" Icon="receipt"
+                              Hint="@($"{_dashboard.OpenInvoices} open invoices")" />
+                    <StatCard Label="Overdue" Value="@Money(_dashboard.Overdue)" Icon="clock"
+                              Hint="@($"{_dashboard.OverdueInvoices} past due")" Tone="accent" />
+                    <StatCard Label="Cash this month" Value="@Money(_dashboard.CashThisMonth)" Icon="payment"
+                              Hint="Receipts collected" Tone="info" />
+                    <StatCard Label="Invoiced this month" Value="@Money(_dashboard.InvoicedThisMonth)" Icon="calculator"
+                              Hint="@($"{_dashboard.DraftJournals} draft journals")" />
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Revenue by month</h2>
+                                <p>Posted sales revenue over the last six months.</p>
+                            </div>
+                            <span class="pill">@Money(_dashboard.RevenueThisMonth)</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="RevenuePoints" />
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Receivables aging</h2>
+                                <p>Outstanding balance by days past due.</p>
+                            </div>
+                            <span class="pill">@Money(_dashboard.Receivables)</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="AgingPoints" />
+                        </div>
+                    </section>
+                </div>
+
+                <section class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Recent journals</h2>
+                            <p>The last five entries written to the ledger.</p>
+                        </div>
+                        <span class="pill">@_dashboard.RecentJournals.Count entries</span>
+                    </div>
+                    <div class="card-body">
+                        @if (_dashboard.RecentJournals.Count == 0)
+                        {
+                            <p class="muted small">No journals have been recorded yet.</p>
+                        }
+                        else
+                        {
+                            <table class="mini-table">
+                                <thead><tr><th>Journal</th><th>Description</th><th>Amount</th><th>Status</th></tr></thead>
+                                <tbody>
+                                    @foreach (var journal in _dashboard.RecentJournals)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <div class="primary-cell">@journal.Number</div>
+                                                <div class="muted small">@journal.Date.ToString("dd MMM yyyy")</div>
+                                            </td>
+                                            <td>@journal.Description</td>
+                                            <td class="nowrap">@Money(journal.Amount)</td>
+                                            <td><StatusBadge Status="@journal.Status" /></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+                </section>
+            }
+        }
+        else if (_tab == "invoices")
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <input class="search" type="search" placeholder="Search invoice number or customer…"
+                           @bind="_invoiceSearch" @bind:event="oninput" @onkeyup="OnInvoiceSearchKey" />
+                    <select @bind="_invoiceStatus" @bind:after="ApplyInvoiceFiltersAsync" aria-label="Filter invoices by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in InvoiceStatuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                    <button class="btn btn-ghost btn-sm" @onclick="ApplyInvoiceFiltersAsync">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_invoices?.TotalCount ?? 0) invoices</span>
+                    @if (State.Can("accounting.invoices.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="OpenInvoiceForm">New invoice</button>
+                    }
+                </div>
+
+                @if (_loadingInvoices)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading invoices…</div>
+                }
+                else if (_invoices is null || _invoices.Items.Count == 0)
+                {
+                    <div class="table-empty">No invoices match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Invoice</th>
+                                    <th>Customer</th>
+                                    <th>Total</th>
+                                    <th>Balance</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var invoice in _invoices.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@invoice.Number</div>
+                                            <div class="muted small">@invoice.Date.ToString("dd MMM yyyy") · due @invoice.DueDate.ToString("dd MMM yyyy")</div>
+                                        </td>
+                                        <td>
+                                            <div class="small">@invoice.CustomerName</div>
+                                            <div class="muted small">@invoice.CustomerNumber</div>
+                                        </td>
+                                        <td class="nowrap">@Money(invoice.Total, invoice.Currency)</td>
+                                        <td class="nowrap">@Money(invoice.Balance, invoice.Currency)</td>
+                                        <td><StatusBadge Status="@invoice.Status" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenInvoiceAsync(invoice.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                            @if (invoice.Status == "Draft" && State.Can("accounting.invoices.issue"))
+                                            {
+                                                <button class="btn btn-subtle btn-sm" @onclick="() => IssueInvoiceAsync(invoice.Id)">Issue</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_invoices.Page" TotalPages="_invoices.TotalPages" TotalCount="_invoices.TotalCount"
+                           OnChange="LoadInvoices" />
+                }
+            </section>
+        }
+        else if (_tab == "receipts")
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <input class="search" type="search" placeholder="Search receipt, invoice or reference…"
+                           @bind="_receiptSearch" @bind:event="oninput" @onkeyup="OnReceiptSearchKey" />
+                    <button class="btn btn-ghost btn-sm" @onclick="ApplyReceiptFiltersAsync">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_receipts?.TotalCount ?? 0) receipts</span>
+                </div>
+
+                @if (_loadingReceipts)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading receipts…</div>
+                }
+                else if (_receipts is null || _receipts.Items.Count == 0)
+                {
+                    <div class="table-empty">No receipts match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Receipt</th>
+                                    <th>Invoice</th>
+                                    <th>Customer</th>
+                                    <th>Amount</th>
+                                    <th>Method</th>
+                                    <th>Reference</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var receipt in _receipts.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@receipt.Number</div>
+                                            <div class="muted small">@receipt.Date.ToString("dd MMM yyyy")</div>
+                                        </td>
+                                        <td class="small">@receipt.InvoiceNumber</td>
+                                        <td class="small">@receipt.CustomerName</td>
+                                        <td class="nowrap">@Money(receipt.Amount)</td>
+                                        <td class="small">@receipt.Method</td>
+                                        <td class="small">@(receipt.Reference ?? "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_receipts.Page" TotalPages="_receipts.TotalPages" TotalCount="_receipts.TotalCount"
+                           OnChange="LoadReceipts" />
+                }
+            </section>
+        }
+        else if (_tab == "journals")
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <input class="search" type="search" placeholder="Search journal number, description or reference…"
+                           @bind="_journalSearch" @bind:event="oninput" @onkeyup="OnJournalSearchKey" />
+                    <select @bind="_journalStatus" @bind:after="ApplyJournalFiltersAsync" aria-label="Filter journals by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in JournalStatuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                    <button class="btn btn-ghost btn-sm" @onclick="ApplyJournalFiltersAsync">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_journals?.TotalCount ?? 0) journals</span>
+                    @if (State.Can("accounting.journals.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="OpenJournalForm">New journal</button>
+                    }
+                </div>
+
+                @if (_loadingJournals)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading journals…</div>
+                }
+                else if (_journals is null || _journals.Items.Count == 0)
+                {
+                    <div class="table-empty">No journals match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Journal</th>
+                                    <th>Description</th>
+                                    <th>Amount</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var journal in _journals.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@journal.Number</div>
+                                            <div class="muted small">@journal.Date.ToString("dd MMM yyyy") · @journal.Source</div>
+                                        </td>
+                                        <td>
+                                            <div class="small">@journal.Description</div>
+                                            <div class="muted small">@journal.LineCount lines@(journal.Reference is null ? "" : $" · {journal.Reference}")</div>
+                                        </td>
+                                        <td class="nowrap">@Money(journal.TotalDebit, journal.Currency)</td>
+                                        <td><StatusBadge Status="@journal.Status" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenJournalAsync(journal.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                            @if (journal.Status == "Draft" && State.Can("accounting.journals.post"))
+                                            {
+                                                <button class="btn btn-subtle btn-sm" @onclick="() => PostJournalAsync(journal.Id)">Post</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_journals.Page" TotalPages="_journals.TotalPages" TotalCount="_journals.TotalCount"
+                           OnChange="LoadJournals" />
+                }
+            </section>
+        }
+        else if (_tab == "accounts")
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <input class="search" type="search" placeholder="Search account code or name…"
+                           @bind="_accountSearch" @bind:event="oninput" @onkeyup="OnAccountSearchKey" />
+                    <select @bind="_accountType" @bind:after="LoadAccounts" aria-label="Filter accounts by type">
+                        <option value="">Any type</option>
+                        @foreach (var type in AccountTypes)
+                        {
+                            <option value="@type">@type</option>
+                        }
+                    </select>
+                    <label class="row-wrap small nowrap" style="gap:.35rem; align-items:center; flex:0 0 auto;">
+                        <input type="checkbox" @bind="_includeInactive" @bind:after="LoadAccounts" /> Include inactive
+                    </label>
+                    <button class="btn btn-ghost btn-sm" @onclick="LoadAccounts">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_accounts?.Count ?? 0) accounts</span>
+                    @if (State.Can("accounting.accounts.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="OpenAccountForm">New account</button>
+                    }
+                </div>
+
+                @if (_loadingAccounts)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading chart of accounts…</div>
+                }
+                else if (_accounts is null || _accounts.Count == 0)
+                {
+                    <div class="table-empty">No accounts match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Code</th>
+                                    <th>Account</th>
+                                    <th>Type</th>
+                                    <th>Balance</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var account in _accounts)
+                                {
+                                    <tr>
+                                        <td class="primary-cell">@account.Code</td>
+                                        <td>
+                                            <div class="small">@account.Name</div>
+                                            <div class="muted small">@(account.ParentCode is null ? "—" : $"Parent {account.ParentCode}")</div>
+                                        </td>
+                                        <td class="small">@account.Type</td>
+                                        <td class="nowrap">@Money(account.Balance)</td>
+                                        <td>
+                                            <StatusBadge Status="@(account.IsActive ? "Active" : "Inactive")" />
+                                            @if (!account.IsPostable)
+                                            {
+                                                <span class="muted small"> · header</span>
+                                            }
+                                        </td>
+                                        <td class="actions-cell">
+                                            @if (State.Can("accounting.accounts.update"))
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => OpenAccountForm(account)">Edit</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        }
+        else
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <label class="row-wrap small nowrap" style="gap:.35rem; align-items:center; flex:0 0 auto;">
+                        <span class="muted">From</span>
+                        <input type="date" @bind="_tbFrom" aria-label="Trial balance from date" style="width:145px;" />
+                    </label>
+                    <label class="row-wrap small nowrap" style="gap:.35rem; align-items:center; flex:0 0 auto;">
+                        <span class="muted">To</span>
+                        <input type="date" @bind="_tbTo" aria-label="Trial balance to date" style="width:145px;" />
+                    </label>
+                    <button class="btn btn-ghost btn-sm" @onclick="LoadTrialBalance">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">
+                        @if (_trial is not null)
+                        {
+                            @(_trial.TotalDebit == _trial.TotalCredit ? "Balanced" : "Out of balance")
+                        }
+                    </span>
+                </div>
+
+                @if (_loadingTrial)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading trial balance…</div>
+                }
+                else if (_trial is null || _trial.Rows.Count == 0)
+                {
+                    <div class="table-empty">No posted journal activity in this period.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Code</th>
+                                    <th>Account</th>
+                                    <th>Type</th>
+                                    <th>Debit</th>
+                                    <th>Credit</th>
+                                    <th>Balance</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var row in _trial.Rows)
+                                {
+                                    <tr>
+                                        <td class="primary-cell">@row.Code</td>
+                                        <td class="small">@row.Name</td>
+                                        <td class="small">@row.Type</td>
+                                        <td class="nowrap">@Money(row.Debit)</td>
+                                        <td class="nowrap">@Money(row.Credit)</td>
+                                        <td class="nowrap">@Money(row.Balance)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                            <tfoot>
+                                <tr>
+                                    <th colspan="3">Totals</th>
+                                    <th class="nowrap">@Money(_trial.TotalDebit)</th>
+                                    <th class="nowrap">@Money(_trial.TotalCredit)</th>
+                                    <th></th>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                }
+            </section>
+        }
+    }
+</div>
+
+@* ---------- invoice form ---------- *@
+@if (_showInvoiceForm)
+{
+    <div class="modal-backdrop" @onclick="CloseInvoiceForm">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>New sales invoice</h2>
+                    <p>Raise a customer receivable. Issuing the invoice posts the ledger entry.</p>
+                </div>
+                <button class="icon-button" @onclick="CloseInvoiceForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field span-2">
+                        <span>Customer</span>
+                        <select @bind="_invoiceForm.CustomerId">
+                            <option value="">Select a customer…</option>
+                            @foreach (var customer in _customers)
+                            {
+                                <option value="@customer.Id">@customer.DisplayName · @customer.Number</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Invoice date</span>
+                        <input type="date" @bind="_invoiceForm.Date" />
+                    </label>
+                    <label class="field">
+                        <span>Payment terms (days)</span>
+                        <input type="number" min="0" max="365" @bind="_invoiceForm.DueDays" />
+                    </label>
+                    <label class="field">
+                        <span>Currency</span>
+                        <input @bind="_invoiceForm.Currency" maxlength="3" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_invoiceForm.Notes" maxlength="1000"></textarea>
+                    </label>
+                </div>
+
+                <div class="card-head" style="margin-top:1rem;">
+                    <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);">Lines</h3>
+                    <button class="btn btn-ghost btn-sm" @onclick="AddInvoiceLine">Add line</button>
+                </div>
+
+                @foreach (var line in _invoiceForm.Lines)
+                {
+                    <div class="subtle-box" style="margin-bottom:.75rem;">
+                        <div class="form-grid">
+                            <label class="field span-2">
+                                <span>Description</span>
+                                <input @bind="line.Description" maxlength="300" />
+                            </label>
+                            <label class="field">
+                                <span>Quantity</span>
+                                <input type="number" step="0.01" min="0.01" @bind="line.Quantity" />
+                            </label>
+                            <label class="field">
+                                <span>Unit price</span>
+                                <input type="number" step="0.01" min="0" @bind="line.UnitPrice" />
+                            </label>
+                            <label class="field">
+                                <span>Tax amount</span>
+                                <input type="number" step="0.01" min="0" @bind="line.TaxAmount" />
+                            </label>
+                            <label class="field">
+                                <span>Line total</span>
+                                <input value="@InvoiceLineTotal(line).ToString("N2")" disabled />
+                            </label>
+                        </div>
+                        @if (_invoiceForm.Lines.Count > 1)
+                        {
+                            <button class="btn btn-ghost btn-sm" @onclick="() => RemoveInvoiceLine(line)">Remove line</button>
+                        }
+                    </div>
+                }
+
+                <div class="row-wrap" style="justify-content:flex-end; gap:1rem; margin-top:.5rem;">
+                    <span class="muted small">Subtotal</span>
+                    <strong>@Money(InvoiceFormSubtotal, _invoiceForm.Currency)</strong>
+                    <span class="muted small">Tax</span>
+                    <strong>@Money(InvoiceFormTax, _invoiceForm.Currency)</strong>
+                    <span class="muted small">Total</span>
+                    <strong>@Money(InvoiceFormTotal, _invoiceForm.Currency)</strong>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseInvoiceForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveInvoiceAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Create invoice")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- invoice detail ---------- *@
+@if (_invoiceDetail is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseInvoiceDetail">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@_invoiceDetail.Number</h2>
+                    <p>@_invoiceDetail.CustomerName · @_invoiceDetail.CustomerNumber</p>
+                </div>
+                <button class="icon-button" @onclick="CloseInvoiceDetail">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="detail-grid">
+                    <DetailItem Label="Status" Value="@_invoiceDetail.Status" />
+                    <DetailItem Label="Invoice date" Value="@_invoiceDetail.Date.ToString("dd MMM yyyy")" />
+                    <DetailItem Label="Due date" Value="@_invoiceDetail.DueDate.ToString("dd MMM yyyy")" />
+                    <DetailItem Label="Currency" Value="@_invoiceDetail.Currency" />
+                    <DetailItem Label="Subtotal" Value="@Money(_invoiceDetail.SubTotal)" />
+                    <DetailItem Label="Tax" Value="@Money(_invoiceDetail.TaxTotal)" />
+                    <DetailItem Label="Total" Value="@Money(_invoiceDetail.Total)" />
+                    <DetailItem Label="Paid" Value="@Money(_invoiceDetail.AmountPaid)" />
+                    <DetailItem Label="Balance" Value="@Money(_invoiceDetail.Balance)" />
+                    <DetailItem Label="Issued" Value="@(_invoiceDetail.IssuedAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Not issued")" />
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_invoiceDetail.Notes))
+                {
+                    <p class="muted small" style="margin-top:.75rem;">@_invoiceDetail.Notes</p>
+                }
+
+                <div class="table-wrap" style="margin-top:1rem;">
+                    <table class="table">
+                        <thead>
+                            <tr><th>Description</th><th>Qty</th><th>Unit price</th><th>Tax</th><th>Total</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var line in _invoiceDetail.Lines)
+                            {
+                                <tr>
+                                    <td class="small">@line.Description</td>
+                                    <td class="small">@line.Quantity.ToString("N2")</td>
+                                    <td class="nowrap">@Money(line.UnitPrice)</td>
+                                    <td class="nowrap">@Money(line.TaxAmount)</td>
+                                    <td class="nowrap">@Money(line.LineTotal)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (_invoiceDetail.Receipts.Count > 0)
+                {
+                    <div class="card-head" style="margin-top:1rem;">
+                        <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);">Receipts</h3>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr><th>Receipt</th><th>Date</th><th>Method</th><th>Reference</th><th>Amount</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var receipt in _invoiceDetail.Receipts)
+                                {
+                                    <tr>
+                                        <td class="small primary-cell">@receipt.Number</td>
+                                        <td class="small">@receipt.Date.ToString("dd MMM yyyy")</td>
+                                        <td class="small">@receipt.Method</td>
+                                        <td class="small">@(receipt.Reference ?? "—")</td>
+                                        <td class="nowrap">@Money(receipt.Amount)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                @if (_showVoidForm)
+                {
+                    <div class="subtle-box" style="margin-top:1rem;">
+                        <label class="field">
+                            <span>Void reason</span>
+                            <input @bind="_voidReason" maxlength="500" />
+                        </label>
+                        <div class="row-wrap" style="justify-content:flex-end; gap:.5rem; margin-top:.5rem;">
+                            <button class="btn btn-ghost btn-sm" @onclick="() => _showVoidForm = false">Cancel</button>
+                            <button class="btn btn-danger btn-sm" @onclick="ConfirmVoidAsync" disabled="@_saving">Void invoice</button>
+                        </div>
+                    </div>
+                }
+
+                @if (_showReceiptForm)
+                {
+                    <div class="subtle-box" style="margin-top:1rem;">
+                        <div class="form-grid">
+                            <label class="field">
+                                <span>Receipt date</span>
+                                <input type="date" @bind="_receiptForm.Date" />
+                            </label>
+                            <label class="field">
+                                <span>Amount</span>
+                                <input type="number" step="0.01" min="0.01" @bind="_receiptForm.Amount" />
+                            </label>
+                            <label class="field">
+                                <span>Method</span>
+                                <select @bind="_receiptForm.Method">
+                                    @foreach (var method in PaymentMethods)
+                                    {
+                                        <option value="@method">@method</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Reference</span>
+                                <input @bind="_receiptForm.Reference" maxlength="120" />
+                            </label>
+                            <label class="field span-2">
+                                <span>Notes</span>
+                                <input @bind="_receiptForm.Notes" maxlength="1000" />
+                            </label>
+                        </div>
+                        <div class="row-wrap" style="justify-content:flex-end; gap:.5rem; margin-top:.5rem;">
+                            <button class="btn btn-ghost btn-sm" @onclick="() => _showReceiptForm = false">Cancel</button>
+                            <button class="btn btn-primary btn-sm" @onclick="SaveReceiptAsync" disabled="@_saving">
+                                @(_saving ? "Saving…" : "Record receipt")
+                            </button>
+                        </div>
+                    </div>
+                }
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseInvoiceDetail">Close</button>
+                @if (_invoiceDetail.Status == "Draft" && State.Can("accounting.invoices.issue"))
+                {
+                    <button class="btn btn-primary" @onclick="() => IssueInvoiceAsync(_invoiceDetail.Id)" disabled="@_saving">Issue invoice</button>
+                }
+                @if (_invoiceDetail.Status == "Issued" && _invoiceDetail.Balance > 0 && State.Can("accounting.receipts.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenReceiptForm" disabled="@_saving">Record receipt</button>
+                }
+                @if (_invoiceDetail.AmountPaid == 0 && _invoiceDetail.Status != "Void" && State.Can("accounting.invoices.void"))
+                {
+                    <button class="btn btn-danger" @onclick="OpenVoidForm" disabled="@_saving">Void</button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- journal form ---------- *@
+@if (_showJournalForm)
+{
+    <div class="modal-backdrop" @onclick="CloseJournalForm">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>New journal entry</h2>
+                    <p>Record a balanced double-entry journal. Debits must equal credits before posting.</p>
+                </div>
+                <button class="icon-button" @onclick="CloseJournalForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Journal date</span>
+                        <input type="date" @bind="_journalForm.Date" />
+                    </label>
+                    <label class="field">
+                        <span>Currency</span>
+                        <input @bind="_journalForm.Currency" maxlength="3" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Description</span>
+                        <input @bind="_journalForm.Description" maxlength="300" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Reference</span>
+                        <input @bind="_journalForm.Reference" maxlength="120" />
+                    </label>
+                </div>
+
+                <div class="card-head" style="margin-top:1rem;">
+                    <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);">Lines</h3>
+                    <button class="btn btn-ghost btn-sm" @onclick="AddJournalLine">Add line</button>
+                </div>
+
+                @foreach (var line in _journalForm.Lines)
+                {
+                    <div class="subtle-box" style="margin-bottom:.75rem;">
+                        <div class="form-grid">
+                            <label class="field span-2">
+                                <span>Account</span>
+                                <select @bind="line.AccountId">
+                                    <option value="">Select an account…</option>
+                                    @foreach (var account in _accountOptions)
+                                    {
+                                        <option value="@account.Id">@account.Code · @account.Name</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field span-2">
+                                <span>Description</span>
+                                <input @bind="line.Description" maxlength="300" />
+                            </label>
+                            <label class="field">
+                                <span>Debit</span>
+                                <input type="number" step="0.01" min="0" @bind="line.Debit" />
+                            </label>
+                            <label class="field">
+                                <span>Credit</span>
+                                <input type="number" step="0.01" min="0" @bind="line.Credit" />
+                            </label>
+                        </div>
+                        @if (_journalForm.Lines.Count > 2)
+                        {
+                            <button class="btn btn-ghost btn-sm" @onclick="() => RemoveJournalLine(line)">Remove line</button>
+                        }
+                    </div>
+                }
+
+                <div class="row-wrap" style="justify-content:flex-end; gap:1rem; margin-top:.5rem;">
+                    <span class="muted small">Debits</span>
+                    <strong>@Money(JournalFormDebit, _journalForm.Currency)</strong>
+                    <span class="muted small">Credits</span>
+                    <strong>@Money(JournalFormCredit, _journalForm.Currency)</strong>
+                    <span class="@(JournalFormBalanced ? "muted" : "text-danger") small">
+                        @(JournalFormBalanced ? "Balanced" : $"Difference {Money(JournalFormDifference, _journalForm.Currency)}")
+                    </span>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseJournalForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveJournalAsync" disabled="@(_saving || !JournalFormBalanced)">
+                    @(_saving ? "Saving…" : "Save journal")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- journal detail ---------- *@
+@if (_journalDetail is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseJournalDetail">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@_journalDetail.Number</h2>
+                    <p>@_journalDetail.Description</p>
+                </div>
+                <button class="icon-button" @onclick="CloseJournalDetail">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="detail-grid">
+                    <DetailItem Label="Status" Value="@_journalDetail.Status" />
+                    <DetailItem Label="Date" Value="@_journalDetail.Date.ToString("dd MMM yyyy")" />
+                    <DetailItem Label="Source" Value="@_journalDetail.Source" />
+                    <DetailItem Label="Reference" Value="@(_journalDetail.Reference ?? "—")" />
+                    <DetailItem Label="Debits" Value="@Money(_journalDetail.TotalDebit)" />
+                    <DetailItem Label="Credits" Value="@Money(_journalDetail.TotalCredit)" />
+                    <DetailItem Label="Posted" Value="@(_journalDetail.PostedAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Not posted")" />
+                </div>
+
+                <div class="table-wrap" style="margin-top:1rem;">
+                    <table class="table">
+                        <thead>
+                            <tr><th>Account</th><th>Description</th><th>Debit</th><th>Credit</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var line in _journalDetail.Lines)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="primary-cell">@line.AccountCode</div>
+                                        <div class="muted small">@line.AccountName</div>
+                                    </td>
+                                    <td class="small">@(line.Description ?? "—")</td>
+                                    <td class="nowrap">@(line.Debit > 0 ? Money(line.Debit) : "—")</td>
+                                    <td class="nowrap">@(line.Credit > 0 ? Money(line.Credit) : "—")</td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <th colspan="2">Totals</th>
+                                <th class="nowrap">@Money(_journalDetail.TotalDebit)</th>
+                                <th class="nowrap">@Money(_journalDetail.TotalCredit)</th>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseJournalDetail">Close</button>
+                @if (_journalDetail.Status == "Draft" && State.Can("accounting.journals.post"))
+                {
+                    <button class="btn btn-primary" @onclick="() => PostJournalAsync(_journalDetail.Id)" disabled="@_saving">Post journal</button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- account form ---------- *@
+@if (_showAccountForm)
+{
+    <div class="modal-backdrop" @onclick="CloseAccountForm">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@(_editingAccountId is null ? "New ledger account" : "Edit ledger account")</h2>
+                    <p>Codes are stable; renaming an account keeps posted history intact.</p>
+                </div>
+                <button class="icon-button" @onclick="CloseAccountForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Code</span>
+                        <input @bind="_accountForm.Code" maxlength="20" disabled="@(_editingAccountId is not null)" />
+                    </label>
+                    <label class="field">
+                        <span>Type</span>
+                        <select @bind="_accountForm.Type" disabled="@(_editingAccountId is not null)">
+                            @foreach (var type in AccountTypes)
+                            {
+                                <option value="@type">@type</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field span-2">
+                        <span>Name</span>
+                        <input @bind="_accountForm.Name" maxlength="160" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Description</span>
+                        <textarea @bind="_accountForm.Description" maxlength="500"></textarea>
+                    </label>
+                    <label class="field">
+                        <span>Parent code (optional)</span>
+                        <input @bind="_accountForm.ParentCode" maxlength="20" />
+                    </label>
+                    <label class="field">
+                        <span>Postable</span>
+                        <select @bind="_accountForm.IsPostable">
+                            <option value="true">Yes — accept journal lines</option>
+                            <option value="false">No — header account</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Active</span>
+                        <select @bind="_accountForm.IsActive">
+                            <option value="true">Active</option>
+                            <option value="false">Inactive</option>
+                        </select>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseAccountForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveAccountAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : (_editingAccountId is null ? "Create account" : "Save changes"))
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+<Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone"
+       OnDismiss="() => _toastVisible = false" />
+
+@code {
+    private static readonly string[] InvoiceStatuses = ["Draft", "Issued", "PartPaid", "Overdue", "Paid", "Void"];
+    private static readonly string[] JournalStatuses = ["Draft", "Posted"];
+    private static readonly string[] AccountTypes = ["Asset", "Liability", "Equity", "Revenue", "Expense"];
+    private static readonly string[] PaymentMethods = ["BankTransfer", "Cash", "Cheque", "Card", "Other"];
+
+    private string _tab = "overview";
+    private bool _forbidden;
+    private string? _error;
+
+    private AccountingDashboardDto? _dashboard;
+
+    private PagedResult<InvoiceListItemDto>? _invoices;
+    private bool _loadingInvoices;
+    private string _invoiceSearch = string.Empty;
+    private string _invoiceStatus = string.Empty;
+
+    private PagedResult<ReceiptDto>? _receipts;
+    private bool _loadingReceipts;
+    private string _receiptSearch = string.Empty;
+
+    private PagedResult<JournalListItemDto>? _journals;
+    private bool _loadingJournals;
+    private string _journalSearch = string.Empty;
+    private string _journalStatus = string.Empty;
+
+    private List<AccountDto>? _accounts;
+    private bool _loadingAccounts;
+    private string _accountSearch = string.Empty;
+    private string _accountType = string.Empty;
+    private bool _includeInactive;
+
+    private TrialBalanceDto? _trial;
+    private bool _loadingTrial;
+    private DateTime? _tbFrom;
+    private DateTime? _tbTo;
+
+    private List<AccountingCustomerOptionDto> _customers = [];
+    private List<AccountOptionDto> _accountOptions = [];
+
+    private bool _saving;
+    private string? _formError;
+
+    private bool _showInvoiceForm;
+    private InvoiceForm _invoiceForm = new();
+    private InvoiceDto? _invoiceDetail;
+    private bool _showReceiptForm;
+    private ReceiptForm _receiptForm = new();
+    private bool _showVoidForm;
+    private string _voidReason = string.Empty;
+
+    private bool _showJournalForm;
+    private JournalForm _journalForm = new();
+    private JournalDto? _journalDetail;
+
+    private bool _showAccountForm;
+    private Guid? _editingAccountId;
+    private AccountForm _accountForm = new();
+
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private IReadOnlyList<ChartPoint> RevenuePoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.RevenueByMonth.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    private IReadOnlyList<ChartPoint> AgingPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.ReceivablesAging.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    private decimal InvoiceFormSubtotal =>
+        _invoiceForm.Lines.Sum(l => decimal.Round(l.Quantity * l.UnitPrice, 2));
+
+    private decimal InvoiceFormTax => _invoiceForm.Lines.Sum(l => l.TaxAmount);
+
+    private decimal InvoiceFormTotal => InvoiceFormSubtotal + InvoiceFormTax;
+
+    private decimal JournalFormDebit => _journalForm.Lines.Sum(l => l.Debit);
+
+    private decimal JournalFormCredit => _journalForm.Lines.Sum(l => l.Credit);
+
+    private decimal JournalFormDifference => JournalFormDebit - JournalFormCredit;
+
+    private bool JournalFormBalanced =>
+        JournalFormDebit > 0 && decimal.Round(JournalFormDifference, 2) == 0m;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        try
+        {
+            await Task.WhenAll(
+                LoadDashboardAsync(),
+                LoadInvoices(1),
+                LoadReceipts(1),
+                LoadJournals(1),
+                LoadAccounts(),
+                LoadTrialBalance(),
+                LoadLookupsAsync());
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<AccountingDashboardDto>("/api/v1/accounting/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadInvoices(int page)
+    {
+        _loadingInvoices = true;
+        try
+        {
+            var query = new List<string>
+            {
+                $"search={Uri.EscapeDataString(_invoiceSearch)}",
+                $"page={page}",
+                "pageSize=12"
+            };
+            if (!string.IsNullOrWhiteSpace(_invoiceStatus)) query.Add($"status={Uri.EscapeDataString(_invoiceStatus)}");
+
+            _invoices = await Api.GetAsync<PagedResult<InvoiceListItemDto>>(
+                $"/api/v1/accounting/invoices?{string.Join('&', query)}");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingInvoices = false;
+        }
+    }
+
+    private async Task LoadReceipts(int page)
+    {
+        _loadingReceipts = true;
+        try
+        {
+            _receipts = await Api.GetAsync<PagedResult<ReceiptDto>>(
+                $"/api/v1/accounting/receipts?search={Uri.EscapeDataString(_receiptSearch)}&page={page}&pageSize=12");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingReceipts = false;
+        }
+    }
+
+    private async Task LoadJournals(int page)
+    {
+        _loadingJournals = true;
+        try
+        {
+            var query = new List<string>
+            {
+                $"search={Uri.EscapeDataString(_journalSearch)}",
+                $"page={page}",
+                "pageSize=12"
+            };
+            if (!string.IsNullOrWhiteSpace(_journalStatus)) query.Add($"status={Uri.EscapeDataString(_journalStatus)}");
+
+            _journals = await Api.GetAsync<PagedResult<JournalListItemDto>>(
+                $"/api/v1/accounting/journals?{string.Join('&', query)}");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingJournals = false;
+        }
+    }
+
+    private async Task LoadAccounts()
+    {
+        _loadingAccounts = true;
+        try
+        {
+            var query = new List<string>
+            {
+                $"search={Uri.EscapeDataString(_accountSearch)}",
+                $"includeInactive={(_includeInactive ? "true" : "false")}"
+            };
+            if (!string.IsNullOrWhiteSpace(_accountType)) query.Add($"type={Uri.EscapeDataString(_accountType)}");
+
+            _accounts = await Api.GetAsync<List<AccountDto>>(
+                $"/api/v1/accounting/accounts?{string.Join('&', query)}");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingAccounts = false;
+        }
+    }
+
+    private async Task LoadTrialBalance()
+    {
+        _loadingTrial = true;
+        try
+        {
+            var query = new List<string>();
+            if (_tbFrom.HasValue) query.Add($"from={_tbFrom.Value:yyyy-MM-dd}");
+            if (_tbTo.HasValue) query.Add($"to={_tbTo.Value:yyyy-MM-dd}");
+
+            var suffix = query.Count == 0 ? string.Empty : $"?{string.Join('&', query)}";
+            _trial = await Api.GetAsync<TrialBalanceDto>($"/api/v1/accounting/reports/trial-balance{suffix}");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingTrial = false;
+        }
+    }
+
+    private async Task LoadLookupsAsync()
+    {
+        try
+        {
+            _customers = await Api.GetAsync<List<AccountingCustomerOptionDto>>(
+                "/api/v1/accounting/lookups/customers?limit=100");
+            _accountOptions = await Api.GetAsync<List<AccountOptionDto>>(
+                "/api/v1/accounting/accounts/options?postableOnly=true");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            // Lookups are optional; lists still render without them.
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private Task ApplyInvoiceFiltersAsync() => LoadInvoices(1);
+
+    private async Task OnInvoiceSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadInvoices(1);
+    }
+
+    private Task ApplyReceiptFiltersAsync() => LoadReceipts(1);
+
+    private async Task OnReceiptSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadReceipts(1);
+    }
+
+    private Task ApplyJournalFiltersAsync() => LoadJournals(1);
+
+    private async Task OnJournalSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadJournals(1);
+    }
+
+    private async Task OnAccountSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadAccounts();
+    }
+
+    // ----- invoices -------------------------------------------------------
+
+    private void OpenInvoiceForm()
+    {
+        _invoiceForm = new InvoiceForm();
+        _formError = null;
+        _showInvoiceForm = true;
+    }
+
+    private void CloseInvoiceForm()
+    {
+        _showInvoiceForm = false;
+        _formError = null;
+    }
+
+    private void AddInvoiceLine() => _invoiceForm.Lines.Add(new InvoiceLineForm());
+
+    private void RemoveInvoiceLine(InvoiceLineForm line) => _invoiceForm.Lines.Remove(line);
+
+    private static decimal InvoiceLineTotal(InvoiceLineForm line) =>
+        decimal.Round(line.Quantity * line.UnitPrice, 2) + line.TaxAmount;
+
+    private async Task SaveInvoiceAsync()
+    {
+        _formError = ValidateInvoiceForm();
+        if (_formError is not null) return;
+
+        _saving = true;
+        try
+        {
+            var created = await Api.PostAsync<InvoiceDto>("/api/v1/accounting/invoices", new
+            {
+                customerId = ParseGuid(_invoiceForm.CustomerId),
+                date = _invoiceForm.Date.ToString("yyyy-MM-dd"),
+                dueDays = _invoiceForm.DueDays,
+                currency = NormalizeCurrency(_invoiceForm.Currency),
+                notes = Clean(_invoiceForm.Notes),
+                lines = _invoiceForm.Lines.Select(l => new
+                {
+                    description = l.Description.Trim(),
+                    quantity = l.Quantity,
+                    unitPrice = l.UnitPrice,
+                    taxAmount = l.TaxAmount
+                }).ToArray()
+            });
+
+            _showInvoiceForm = false;
+            Notify($"Invoice {created.Number} created.");
+            await Task.WhenAll(LoadInvoices(1), LoadDashboardAsync(), LoadTrialBalance());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private string? ValidateInvoiceForm()
+    {
+        if (ParseGuid(_invoiceForm.CustomerId) is null) return "Select a customer for the invoice.";
+        if (_invoiceForm.DueDays is < 0 or > 365) return "Payment terms must be between 0 and 365 days.";
+
+        var lines = _invoiceForm.Lines.Where(l => !string.IsNullOrWhiteSpace(l.Description)).ToArray();
+        if (lines.Length == 0) return "Add at least one line with a description.";
+        if (lines.Any(l => l.Quantity <= 0)) return "Every line needs a quantity greater than zero.";
+        if (lines.Any(l => l.UnitPrice < 0)) return "Unit prices cannot be negative.";
+        if (lines.Any(l => l.TaxAmount < 0)) return "Tax cannot be negative.";
+        return null;
+    }
+
+    private async Task OpenInvoiceAsync(Guid id)
+    {
+        try
+        {
+            _invoiceDetail = await Api.GetAsync<InvoiceDto>($"/api/v1/accounting/invoices/{id}");
+            _formError = null;
+            _showReceiptForm = false;
+            _showVoidForm = false;
+            _voidReason = string.Empty;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void CloseInvoiceDetail()
+    {
+        _invoiceDetail = null;
+        _showReceiptForm = false;
+        _showVoidForm = false;
+        _formError = null;
+    }
+
+    private async Task RefreshInvoiceAsync(Guid id)
+    {
+        _invoiceDetail = await Api.GetAsync<InvoiceDto>($"/api/v1/accounting/invoices/{id}");
+        await Task.WhenAll(
+            LoadInvoices(_invoices?.Page ?? 1),
+            LoadReceipts(1),
+            LoadDashboardAsync(),
+            LoadTrialBalance(),
+            LoadJournals(1));
+    }
+
+    private async Task IssueInvoiceAsync(Guid id)
+    {
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var updated = await Api.PostAsync<InvoiceDto>($"/api/v1/accounting/invoices/{id}/issue", new { });
+            if (_invoiceDetail?.Id == id) _invoiceDetail = updated;
+            Notify("Invoice issued and posted.");
+            await Task.WhenAll(LoadInvoices(_invoices?.Page ?? 1), LoadDashboardAsync(), LoadTrialBalance(), LoadJournals(1));
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenVoidForm()
+    {
+        _showVoidForm = true;
+        _showReceiptForm = false;
+        _formError = null;
+    }
+
+    private async Task ConfirmVoidAsync()
+    {
+        if (_invoiceDetail is null) return;
+        if (string.IsNullOrWhiteSpace(_voidReason))
+        {
+            _formError = "Enter a reason before voiding the invoice.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var updated = await Api.PostAsync<InvoiceDto>(
+                $"/api/v1/accounting/invoices/{_invoiceDetail.Id}/void",
+                new { reason = _voidReason.Trim() });
+            _invoiceDetail = updated;
+            _showVoidForm = false;
+            _voidReason = string.Empty;
+            Notify("Invoice voided and reversed.");
+            await Task.WhenAll(LoadInvoices(_invoices?.Page ?? 1), LoadDashboardAsync(), LoadTrialBalance(), LoadJournals(1));
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenReceiptForm()
+    {
+        if (_invoiceDetail is null) return;
+        _receiptForm = new ReceiptForm
+        {
+            Amount = _invoiceDetail.Balance,
+            Method = "BankTransfer"
+        };
+        _showReceiptForm = true;
+        _showVoidForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveReceiptAsync()
+    {
+        if (_invoiceDetail is null) return;
+        if (_receiptForm.Amount <= 0)
+        {
+            _formError = "A receipt must be greater than zero.";
+            return;
+        }
+        if (_receiptForm.Amount > _invoiceDetail.Balance)
+        {
+            _formError = $"The receipt exceeds the outstanding balance of {_invoiceDetail.Balance:N2}.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            await Api.PostAsync<ReceiptDto>(
+                $"/api/v1/accounting/invoices/{_invoiceDetail.Id}/receipts",
+                new
+                {
+                    date = _receiptForm.Date.ToString("yyyy-MM-dd"),
+                    amount = _receiptForm.Amount,
+                    method = _receiptForm.Method,
+                    reference = Clean(_receiptForm.Reference),
+                    notes = Clean(_receiptForm.Notes)
+                });
+
+            var id = _invoiceDetail.Id;
+            _showReceiptForm = false;
+            Notify("Receipt recorded and posted.");
+            await RefreshInvoiceAsync(id);
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- journals -------------------------------------------------------
+
+    private void OpenJournalForm()
+    {
+        _journalForm = new JournalForm();
+        _formError = null;
+        _showJournalForm = true;
+    }
+
+    private void CloseJournalForm()
+    {
+        _showJournalForm = false;
+        _formError = null;
+    }
+
+    private void AddJournalLine() => _journalForm.Lines.Add(new JournalLineForm());
+
+    private void RemoveJournalLine(JournalLineForm line) => _journalForm.Lines.Remove(line);
+
+    private async Task SaveJournalAsync()
+    {
+        _formError = ValidateJournalForm();
+        if (_formError is not null) return;
+
+        _saving = true;
+        try
+        {
+            var created = await Api.PostAsync<JournalDto>("/api/v1/accounting/journals", new
+            {
+                date = _journalForm.Date.ToString("yyyy-MM-dd"),
+                description = _journalForm.Description.Trim(),
+                reference = Clean(_journalForm.Reference),
+                currency = NormalizeCurrency(_journalForm.Currency),
+                lines = _journalForm.Lines.Select(l => new
+                {
+                    accountId = ParseGuid(l.AccountId),
+                    description = Clean(l.Description),
+                    debit = l.Debit,
+                    credit = l.Credit
+                }).ToArray()
+            });
+
+            _showJournalForm = false;
+            Notify($"Journal {created.Number} saved as draft.");
+            await Task.WhenAll(LoadJournals(1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private string? ValidateJournalForm()
+    {
+        if (string.IsNullOrWhiteSpace(_journalForm.Description)) return "Enter a journal description.";
+        if (_journalForm.Lines.Count < 2) return "A journal needs at least two lines.";
+
+        var lines = _journalForm.Lines.Where(l => l.Debit > 0 || l.Credit > 0).ToArray();
+        if (lines.Length < 2) return "Enter at least two lines with a debit or credit.";
+        if (lines.Any(l => ParseGuid(l.AccountId) is null)) return "Choose an account for every line.";
+        if (lines.Any(l => l.Debit > 0 && l.Credit > 0)) return "A line cannot be both a debit and a credit.";
+        if (!JournalFormBalanced) return "Debits must equal credits before saving.";
+        return null;
+    }
+
+    private async Task OpenJournalAsync(Guid id)
+    {
+        try
+        {
+            _journalDetail = await Api.GetAsync<JournalDto>($"/api/v1/accounting/journals/{id}");
+            _formError = null;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void CloseJournalDetail()
+    {
+        _journalDetail = null;
+        _formError = null;
+    }
+
+    private async Task PostJournalAsync(Guid id)
+    {
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var updated = await Api.PostAsync<JournalDto>($"/api/v1/accounting/journals/{id}/post", new { });
+            if (_journalDetail?.Id == id) _journalDetail = updated;
+            Notify("Journal posted to the ledger.");
+            await Task.WhenAll(LoadJournals(_journals?.Page ?? 1), LoadDashboardAsync(), LoadTrialBalance(), LoadAccounts());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- accounts -------------------------------------------------------
+
+    private void OpenAccountForm()
+    {
+        _editingAccountId = null;
+        _accountForm = new AccountForm();
+        _formError = null;
+        _showAccountForm = true;
+    }
+
+    private void OpenAccountForm(AccountDto account)
+    {
+        _editingAccountId = account.Id;
+        _accountForm = new AccountForm
+        {
+            Code = account.Code,
+            Name = account.Name,
+            Type = account.Type,
+            Description = account.Description,
+            ParentCode = account.ParentCode,
+            IsPostable = account.IsPostable,
+            IsActive = account.IsActive
+        };
+        _formError = null;
+        _showAccountForm = true;
+    }
+
+    private void CloseAccountForm()
+    {
+        _showAccountForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveAccountAsync()
+    {
+        _formError = ValidateAccountForm();
+        if (_formError is not null) return;
+
+        _saving = true;
+        try
+        {
+            if (_editingAccountId is null)
+            {
+                var created = await Api.PostAsync<AccountDto>("/api/v1/accounting/accounts", new
+                {
+                    code = _accountForm.Code.Trim(),
+                    name = _accountForm.Name.Trim(),
+                    type = _accountForm.Type,
+                    description = Clean(_accountForm.Description),
+                    parentCode = Clean(_accountForm.ParentCode),
+                    isPostable = _accountForm.IsPostable
+                });
+                Notify($"Account {created.Code} created.");
+            }
+            else
+            {
+                await Api.PutAsync<AccountDto>($"/api/v1/accounting/accounts/{_editingAccountId}", new
+                {
+                    id = _editingAccountId,
+                    name = _accountForm.Name.Trim(),
+                    description = Clean(_accountForm.Description),
+                    parentCode = Clean(_accountForm.ParentCode),
+                    isPostable = _accountForm.IsPostable,
+                    isActive = _accountForm.IsActive
+                });
+                Notify("Account updated.");
+            }
+
+            _showAccountForm = false;
+            await Task.WhenAll(LoadAccounts(), LoadLookupsAsync(), LoadTrialBalance());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private string? ValidateAccountForm()
+    {
+        if (string.IsNullOrWhiteSpace(_accountForm.Code)) return "Enter an account code.";
+        if (string.IsNullOrWhiteSpace(_accountForm.Name)) return "Enter an account name.";
+        if (_accountForm.Code.Trim().Length > 20) return "The account code cannot exceed 20 characters.";
+        return null;
+    }
+
+    // ----- helpers --------------------------------------------------------
+
+    private static Guid? ParseGuid(string? value) =>
+        Guid.TryParse(value, out var id) ? id : null;
+
+    private static string NormalizeCurrency(string? currency) =>
+        string.IsNullOrWhiteSpace(currency) ? "USD" : currency.Trim().ToUpperInvariant();
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string Money(decimal value, string? currency = null) =>
+        string.IsNullOrWhiteSpace(currency) ? value.ToString("N2") : $"{value:N2} {currency}";
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class InvoiceForm
+    {
+        public string? CustomerId { get; set; }
+        public DateTime Date { get; set; } = DateTime.Today;
+        public int DueDays { get; set; } = 30;
+        public string Currency { get; set; } = "USD";
+        public string? Notes { get; set; }
+        public List<InvoiceLineForm> Lines { get; set; } = [new()];
+    }
+
+    private sealed class InvoiceLineForm
+    {
+        public string Description { get; set; } = "Plot price";
+        public decimal Quantity { get; set; } = 1;
+        public decimal UnitPrice { get; set; }
+        public decimal TaxAmount { get; set; }
+    }
+
+    private sealed class ReceiptForm
+    {
+        public DateTime Date { get; set; } = DateTime.Today;
+        public decimal Amount { get; set; }
+        public string Method { get; set; } = "BankTransfer";
+        public string? Reference { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class JournalForm
+    {
+        public DateTime Date { get; set; } = DateTime.Today;
+        public string Description { get; set; } = string.Empty;
+        public string? Reference { get; set; }
+        public string Currency { get; set; } = "USD";
+        public List<JournalLineForm> Lines { get; set; } = [new(), new()];
+    }
+
+    private sealed class JournalLineForm
+    {
+        public string? AccountId { get; set; }
+        public string? Description { get; set; }
+        public decimal Debit { get; set; }
+        public decimal Credit { get; set; }
+    }
+
+    private sealed class AccountForm
+    {
+        public string Code { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Type { get; set; } = "Asset";
+        public string? Description { get; set; }
+        public string? ParentCode { get; set; }
+        public bool IsPostable { get; set; } = true;
+        public bool IsActive { get; set; } = true;
+    }
+}

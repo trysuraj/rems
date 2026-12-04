@@ -80,6 +80,15 @@ public static class PermissionCatalog
         Add("sales", "dashboard", "read");
         Add("sales", "lookups", "read");
 
+        // Accounting / Finance (ACC)
+        Add("accounting", "accounts", "read", "create", "update");
+        Add("accounting", "journals", "read", "create", "post", "delete");
+        Add("accounting", "invoices", "read", "create", "issue", "void");
+        Add("accounting", "receipts", "read", "create");
+        Add("accounting", "reports", "read");
+        Add("accounting", "dashboard", "read");
+        Add("accounting", "lookups", "read");
+
         // Every other shipped module gets a read + manage baseline so role composition works
         // before the module is implemented.
         foreach (var module in ModuleCatalog.All.Where(m => !m.IsCore))
@@ -90,6 +99,7 @@ public static class PermissionCatalog
                 "crm" => null,
                 "customers" => null,
                 "sales" => null,
+                "accounting" => null,
                 "hr" => "employees",
                 "documents" => "documents",
                 "settings" => "lookups",

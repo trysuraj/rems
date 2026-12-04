@@ -60,11 +60,13 @@ manager and an auditor see different applications built from the same product.
 5. **Sales / Revenue Operations** — quotations, contracts, payment plans, instalment schedules,
    deposit and payment recording, sales targets, discount approvals, sales dashboard and
    cross-module lookups.
+6. **Accounting** — chart of accounts, double-entry journals, sales invoices and receivables,
+   receipts, automatic ledger posting, aging, revenue reporting and trial balance.
 
-The remaining fourteen catalogue modules — Accounting, Procurement, Inventory, Investment,
-Budgeting, Assets, HR, Documents, Messaging, Marketing, Workspace, Help Desk, Reports and
-Settings — are registered in the module and permission catalogues and are deliberately routed to
-a roadmap screen until they are built. Their permissions can already be composed into roles.
+The remaining thirteen catalogue modules — Procurement, Inventory, Investment, Budgeting, Assets,
+HR, Documents, Messaging, Marketing, Workspace, Help Desk, Reports and Settings — are registered
+in the module and permission catalogues and are deliberately routed to a roadmap screen until they
+are built. Their permissions can already be composed into roles.
 
 The business outcome is a single source of truth in which **every plot, quotation, contract,
 instalment, customer interaction and access change is attributable, permissioned and audited**.
@@ -168,8 +170,8 @@ They are documented as roadmap items, not delivered behaviour.
 - Email/SMS/WhatsApp notifications.
 - Payment gateway and bank reconciliation.
 - Multi-currency exchange-rate capture at activation.
-- The remaining fourteen modules (Accounting, Procurement, Inventory, Investment, Budgeting,
-  Assets, HR, Documents, Messaging, Marketing, Workspace, Help Desk, Reports, Settings).
+- The remaining thirteen modules (Procurement, Inventory, Investment, Budgeting, Assets, HR,
+  Documents, Messaging, Marketing, Workspace, Help Desk, Reports, Settings).
 
 ### 3.3 Out of scope — all phases
 
@@ -190,7 +192,7 @@ They are documented as roadmap items, not delivered behaviour.
 | Manual mapping | Removes a monetised dependency and keeps DTO shape explicit |
 | Per-user module assignment is an allow-list | Least privilege by default; explicit grants override role bundles |
 | Sales reads other modules through Dapper/contracts | Avoids assembly references between modules and keeps read models fast |
-| Deferred accounting integration | Sales must be usable and auditable before ledger design is finalised |
+| Accounting is a separate vertical-slice module | Keeps the ledger, receivables and journals isolated behind a narrow contract; contract-to-invoice automation can follow without coupling Sales to ledger internals |
 
 ---
 
@@ -261,7 +263,7 @@ financial agreement that binds the two.
 | 3 | CRM | `crm` | `crm` | `/crm` | Implemented |
 | 4 | Customers | `customers` | `crx` | `/customers` | Implemented |
 | 5 | Sales / Revenue Operations | `sales` | `sor` | `/sales` | Implemented |
-| 6 | Accounting | `accounting` | future | `/accounting` | Planned |
+| 6 | Accounting | `accounting` | `acc` | `/accounting` | Implemented |
 | 7 | Procurement | `procurement` | future | `/procurement` | Planned |
 | 8 | Inventory | `inventory` | future | `/inventory` | Planned |
 | 9 | Investment | `investment` | future | `/investment` | Planned |
@@ -570,13 +572,12 @@ dependency on them.
 
 ### 6.9 Future modules
 
-The remaining fourteen modules are represented in the catalogue with names, short codes, routes,
+The remaining thirteen modules are represented in the catalogue with names, short codes, routes,
 descriptions and baseline permissions. Selecting one when granted routes to a roadmap screen.
 Each will be delivered as a vertical-slice module with its own schema, contract and audit trail.
 
 | Module | First-release intent (roadmap) |
 |---|---|
-| Accounting | Chart of accounts, journals, receivables, receipts, period close |
 | Procurement | Vendors, RFQs, purchase orders, goods receipt, three-way match |
 | Inventory | Stores, items, issues, transfers, counts, reorder |
 | Investment | Investors, commitments, capital calls, distributions, IRR |
@@ -975,7 +976,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 | Payment gateway / bank feed | Inbound receipts and reconciliation | Phase 2 |
 | Email / SMS / WhatsApp | Outbound notifications and reminders | Phase 2 |
 | Document storage and e-signature | Contract and KYC evidence | Phase 2 |
-| Accounting export / ledger | Invoices, receipts, revenue | Phase 2 |
+| External ledger / ERP export | Outbound journals and balances | Phase 2 |
 | Mapping tiles | Development and plot maps | Phase 2 (permissive provider) |
 | Identity provider (OIDC/SAML) | Enterprise single sign-on | Phase 3 |
 | BI / warehouse | Read-only analytics | Phase 3 |
@@ -1063,7 +1064,7 @@ auditable.
 | Modern browser with WebAssembly | Technical | Client cannot run |
 | TLS certificate and DNS | Operational | Production access blocked |
 | Organisational role and approval policy | Business | Access model and approval routes cannot be finalised |
-| Chart of accounts and revenue policy | Business | Accounting integration deferred |
+| Chart of accounts and revenue policy | Business | Default account mapping must be confirmed before production posting |
 | KYC and retention policy | Compliance | Customer onboarding and retention rules incomplete |
 | Payment and messaging providers | Commercial | Collections automation deferred |
 
@@ -1096,10 +1097,10 @@ auditable.
 | R-04 | Access misconfiguration exposes data | Medium | High | Allow-list default, deny precedence, server enforcement, audit, review report |
 | R-05 | Audit chain tampering goes unnoticed | Low | High | Hash chain, verify endpoint, restricted DB permissions, monitoring |
 | R-06 | Sales depends on unstable cross-module reads | Medium | Medium | Dapper read models and narrow contracts; no assembly coupling |
-| R-07 | Deferred accounting creates reconciliation gap | High | Medium | Explicit deferral, export-ready data, Phase 2 integration |
+| R-07 | Manual invoice capture creates a reconciliation gap with sales contracts | High | Medium | Ledger, AR and trial balance are live; automated contract-to-invoice posting is a Phase 2 item |
 | R-08 | Sensitive KYC data leakage | Low | High | Encryption, masking, permission gate, audit of access |
 | R-09 | Performance degrades with instalment volume | Medium | Medium | Indexes, pagination, projections, query review, load tests |
-| R-10 | Scope creep across fourteen modules | High | Medium | Phase gates, catalogue placeholders, change control |
+| R-10 | Scope creep across thirteen modules | High | Medium | Phase gates, catalogue placeholders, change control |
 | R-11 | Key-person dependency | Medium | Medium | Documentation, architecture tests, code review, runbooks |
 | R-12 | Browser/service-worker staleness after deploy | Medium | Low | Cache-busting, service-worker update policy, smoke tests |
 

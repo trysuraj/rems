@@ -4,10 +4,11 @@ A working, modular real-estate platform built with **ASP.NET Core Web API (.NET 
 standalone **Blazor WebAssembly** client. The product name, theme, roles, permissions and
 per-user module access are configuration, not code.
 
-The repository currently implements four full business modules — **Properties**, **CRM**,
-**Customers** and **Sales / Revenue Operations** — plus the **Administration** core (users, roles,
-permissions, branding, audit). The remaining fourteen modules exist in the module catalogue,
-permission catalogue and navigation, and are routed to a roadmap screen until they are built.
+The repository currently implements five full business modules — **Properties**, **CRM**,
+**Customers**, **Sales / Revenue Operations** and **Accounting** — plus the **Administration**
+core (users, roles, permissions, branding, audit). The remaining thirteen modules exist in the
+module catalogue, permission catalogue and navigation, and are routed to a roadmap screen until
+they are built.
 
 The full business requirements document is in [`docs/BRD.md`](docs/BRD.md).
 
@@ -251,12 +252,30 @@ module-assignment policy. The client applies the colours at runtime through CSS 
   quote conversion, contract transitions, payment-plan preview, deposit/payment capture and
   discount decisions
 
+### Accounting (`/accounting`, schema `acc`)
+
+- Chart of accounts with type, parent, postable/header and active flags; codes are stable and
+  balances are derived from posted journal lines
+- Double-entry journals with a draft → posted lifecycle, debit/credit balance enforcement,
+  manual and system sources, reversal-safe numbering and trial balance reporting
+- Sales invoices with priced lines, tax, payment terms and a stored `Draft`/`Issued`/`Void`
+  lifecycle; display status (`Paid`, `PartPaid`, `Overdue`, `Issued`) is derived from amounts
+  and dates
+- Issuing an invoice posts receivables, revenue and VAT automatically; voiding reverses the
+  posting and is blocked once money has been collected
+- Receipts against outstanding balances, with method, reference and notes; each receipt posts
+  cash or bank against receivables and reduces the invoice balance
+- Dashboard with receivables, overdue exposure, cash collected this month, invoiced this month,
+  revenue by month and receivables aging, each chart toggling between bar and line
+- Tabbed UI: Overview, Invoices, Receipts, Journals, Chart of accounts and Trial balance, with
+  create/detail modals, receipt capture, voiding, posting and account maintenance
+
 ### Module catalogue
 
 `core`, `properties`, `crm`, `customers`, `sales`, `accounting`, `procurement`, `inventory`,
 `investment`, `budgeting`, `assets`, `hr`, `documents`, `messaging`, `marketing`, `workspace`,
-`helpdesk`, `reports`, `settings` — 19 modules in total. Four business modules plus the core are
-implemented; the other fourteen are visible only when granted and lead to a roadmap screen.
+`helpdesk`, `reports`, `settings` — 19 modules in total. Five business modules plus the core are
+implemented; the other thirteen are visible only when granted and lead to a roadmap screen.
 
 ---
 
@@ -275,6 +294,7 @@ implemented; the other fourteen are visible only when granted and lead to a road
 | CRM | `/api/v1/crm/leads`, `/leads/{id}/activities`, `/leads/{id}/status`, `/leads/{id}/convert`, `/opportunities` |
 | Customers | `/api/v1/customers`, `/{id}`, `/{id}/360`, `/{id}/kyc`, `/{id}/kyc/{documentId}/verify`, `/{id}/kyc/{documentId}/reject`, `/{id}/interactions`, `/{id}/status`, `/summary` |
 | Sales | `/api/v1/sales/dashboard`, `/quotes`, `/quotes/{id}`, `/quotes/{id}/send`, `/accept`, `/reject`, `/convert`, `/contracts`, `/contracts/{id}`, `/submit`, `/activate`, `/suspend`, `/resume`, `/cancel`, `/complete`, `/contracts/{id}/payment-plan`, `/payments`, `/deposit`, `/targets`, `/discounts`, `/lookups/customers`, `/lookups/developments`, `/lookups/plots`, `/lookups/users` |
+| Accounting | `/api/v1/accounting/dashboard`, `/accounts`, `/accounts/options`, `/journals`, `/journals/{id}`, `/journals/{id}/post`, `/invoices`, `/invoices/{id}`, `/invoices/{id}/issue`, `/invoices/{id}/void`, `/invoices/{id}/receipts`, `/receipts`, `/reports/trial-balance`, `/lookups/customers` |
 
 All list endpoints are paginated (`page`, `pageSize`, `search`, module-specific filters).
 
@@ -291,7 +311,8 @@ dotnet test tests/Rems.ArchitectureTests/Rems.ArchitectureTests.csproj
 
 The unit tests cover plot lifecycle invariants, reservation rules, development creation,
 catalogue consistency, customer aggregate/KYC/interaction rules, idempotent lead conversion,
-AES-256-GCM secret protection, sales quote/contract/payment-plan/target/discount invariants, and
+AES-256-GCM secret protection, sales quote/contract/payment-plan/target/discount invariants,
+accounting journal balance/posting rules, invoice totals/payment/void/terms invariants, and
 EF Core aggregate-child tracking (new status-history, reservation-extension, KYC and instalment
 rows are inserted, never updated). The architecture tests enforce:
 
@@ -345,12 +366,13 @@ current key is committed only so the demo runs out of the box.
 - **Multitenancy is out of scope** for this phase; the data model is single-organisation.
 - One shared `RemsDbContext` is used; module schemas keep boundaries enforceable and a split
   into per-module contexts remains possible without changing handlers.
-- Fourteen catalogue modules are planned, not built. They are navigable to a roadmap page and
+- Thirteen catalogue modules are planned, not built. They are navigable to a roadmap page and
   their permissions can already be granted.
-- Invoicing, revenue recognition, the configurable approval engine, contract amendments,
-  cancellations/refunds, document generation/e-signature, title transfer, handover and
-  commissions are deliberately deferred; the sales desk, contracts and collection schedule are
-  complete.
+- Automated instalment invoicing from sales contracts, revenue-recognition schedules, the
+  configurable approval engine, contract amendments, cancellations/refunds, document
+  generation/e-signature, bank reconciliation, title transfer, handover and commissions are
+  deliberately deferred; the sales desk, contracts, collection schedule, receivables ledger and
+  trial balance are complete.
 - Customer statements, dunning, promise-to-pay, disputes and the customer self-service portal
   are deliberately deferred; the customer master, KYC, interactions and 360° view are complete.
 - No git history is included; the repository is a plain working tree.

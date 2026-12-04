@@ -377,7 +377,7 @@
 
 @if (_toastVisible)
 {
-    <Toast Visible="_toastVisible" Message="_toastMessage" Tone="_toastTone" OnDismiss="() => _toastVisible = false" />
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
 }
 
 @code {

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Rems.Core.Access;
 using Rems.Core.Domain;
 using Rems.Infrastructure.Persistence;
+using Rems.Modules.Accounting.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Customers.Domain;
 using Rems.Modules.Properties.Domain;
@@ -106,7 +107,7 @@ public sealed class DatabaseSeeder(
                 "Full platform configuration and all business modules.", ["*"], ["*"]),
             new RoleDefinition("COMPANY_ADMIN", "Company Administrator",
                 "Structure, users and branding with broad business access.",
-                ["core.*", "properties.*", "crm.*", "customers.*", "reports.*", "settings.*"], ["*"]),
+                ["core.*", "properties.*", "crm.*", "customers.*", "sales.*", "accounting.*", "reports.*", "settings.*"], ["*"]),
             new RoleDefinition("SALES_DIRECTOR", "Sales Director",
                 "Revenue ownership, pricing approvals and sales performance.",
                 ["sales.*", "customers.*", "properties.*", "reports.*"],
@@ -355,6 +356,11 @@ public sealed class DatabaseSeeder(
         if (!await db.Quotes.AnyAsync(ct))
         {
             await SeedSalesAsync(ct);
+        }
+
+        if (!await db.GlAccounts.AnyAsync(ct))
+        {
+            await SeedAccountingAsync(ct);
         }
     }
 
@@ -805,6 +811,234 @@ public sealed class DatabaseSeeder(
             null, barakaContract.Id, DiscountRequestType.Percent, 5m,
             "Repeat corporate buyer requesting a settlement discount.",
             salesRepId, now.AddDays(-1)));
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedAccountingAsync(CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var year = now.Year;
+
+        var admin = await db.Users.FirstOrDefaultAsync(u => u.Email == "admin@rems.local", ct);
+        var postedBy = admin?.Id;
+
+        // ----- chart of accounts --------------------------------------------------
+        var accounts = new List<GlAccount>
+        {
+            GlAccount.Create("1000", "Cash on hand", AccountType.Asset,
+                "Petty cash and counter collections.", null, true),
+            GlAccount.Create("1010", "Bank — operating account", AccountType.Asset,
+                "Primary collections and payments account.", null, true),
+            GlAccount.Create("1100", "Accounts receivable", AccountType.Asset,
+                "Customer balances from issued sales invoices.", null, true),
+            GlAccount.Create("1200", "Prepayments", AccountType.Asset,
+                "Insurance, rent and other prepaid items.", null, true),
+            GlAccount.Create("1300", "Land held for sale", AccountType.Asset,
+                "Inventory of plots and units available for sale.", null, true),
+            GlAccount.Create("1500", "Property and equipment", AccountType.Asset,
+                "Office equipment, vehicles and fixtures.", null, false),
+            GlAccount.Create("2100", "VAT payable", AccountType.Liability,
+                "Output VAT collected on behalf of the revenue authority.", null, true),
+            GlAccount.Create("2200", "Accounts payable", AccountType.Liability,
+                "Supplier and contractor balances.", null, true),
+            GlAccount.Create("2300", "Customer deposits", AccountType.Liability,
+                "Deposits received before contract activation.", null, true),
+            GlAccount.Create("3000", "Share capital", AccountType.Equity,
+                "Paid-in capital from shareholders.", null, true),
+            GlAccount.Create("3100", "Retained earnings", AccountType.Equity,
+                "Accumulated profits carried forward.", null, true),
+            GlAccount.Create("4000", "Sales revenue", AccountType.Revenue,
+                "Revenue from plot and unit sales.", null, true),
+            GlAccount.Create("4100", "Other income", AccountType.Revenue,
+                "Fees, penalties and miscellaneous income.", null, true),
+            GlAccount.Create("5000", "Cost of sales", AccountType.Expense,
+                "Land, construction and direct cost of units sold.", null, true),
+            GlAccount.Create("5100", "Operating expenses", AccountType.Expense,
+                "Administration, utilities and office running costs.", null, true),
+            GlAccount.Create("5200", "Marketing expenses", AccountType.Expense,
+                "Campaigns, listings, events and commissions.", null, true),
+            GlAccount.Create("5300", "Salaries and wages", AccountType.Expense,
+                "Payroll and statutory contributions.", null, true)
+        };
+
+        db.GlAccounts.AddRange(accounts);
+
+        var byCode = accounts.ToDictionary(a => a.Code);
+        GlAccount Account(string code) => byCode[code];
+
+        var journalSequence = 0;
+        string NextJournalNumber() => $"JE-{year}-{++journalSequence:0000}";
+
+        JournalEntry Journal(
+            DateOnly date,
+            string description,
+            string? reference,
+            string currency,
+            string source,
+            Guid? sourceId,
+            (GlAccount Account, string? Description, decimal Debit, decimal Credit)[] lines,
+            bool post = true)
+        {
+            var journal = JournalEntry.Create(
+                NextJournalNumber(), date, description, reference, currency, source, sourceId, now);
+
+            journal.ReplaceLines(lines.Select(line => JournalLine.Create(
+                line.Account.Id,
+                line.Account.Code,
+                line.Account.Name,
+                line.Description,
+                line.Debit,
+                line.Credit)));
+
+            if (post) journal.Post(now, postedBy);
+
+            db.JournalEntries.Add(journal);
+            return journal;
+        }
+
+        var yearStart = new DateOnly(today.Year, 1, 1);
+
+        // ----- opening capital and operating entries -------------------------------
+        Journal(yearStart, "Opening capital introduced", "OPN-001", "USD", "Manual", null,
+        [
+            (Account("1010"), "Opening bank balance", 500_000m, 0m),
+            (Account("3000"), "Share capital subscribed", 0m, 500_000m)
+        ]);
+
+        Journal(today.AddMonths(-2), "Office running costs — month 1", "EXP-101", "USD", "Manual", null,
+        [
+            (Account("5100"), "Utilities, rent and office supplies", 42_500m, 0m),
+            (Account("1010"), "Paid from operating account", 0m, 42_500m)
+        ]);
+
+        Journal(today.AddMonths(-1), "Payroll — month 2", "PAY-102", "USD", "Manual", null,
+        [
+            (Account("5300"), "Salaries and statutory contributions", 118_000m, 0m),
+            (Account("1010"), "Paid from operating account", 0m, 118_000m)
+        ]);
+
+        Journal(today.AddMonths(-1), "Marketing campaign — Riverside Phase 2", "MKT-103", "USD", "Manual", null,
+        [
+            (Account("5200"), "Digital campaign and site signage", 64_000m, 0m),
+            (Account("1010"), "Paid from operating account", 0m, 64_000m)
+        ]);
+
+        // ----- customer invoices across aging buckets ------------------------------
+        var customers = await db.Customers.ToListAsync(ct);
+        Customer? CustomerByNumber(string number) => customers.FirstOrDefault(c => c.Number == number);
+
+        var grace = CustomerByNumber("CUS-000001");
+        var baraka = CustomerByNumber("CUS-000002");
+        var neema = CustomerByNumber("CUS-000003");
+        var kilimanjaro = CustomerByNumber("CUS-000004");
+        var michael = CustomerByNumber("CUS-000005");
+        var fatuma = CustomerByNumber("CUS-000006");
+
+        var invoiceSequence = 0;
+        var receiptSequence = 0;
+
+        SalesInvoice Invoice(
+            Customer? customer,
+            DateOnly date,
+            int dueDays,
+            string description,
+            decimal unitPrice,
+            bool issue = true)
+        {
+            invoiceSequence++;
+            var invoice = SalesInvoice.Create(
+                $"INV-{year}-{invoiceSequence:0000}",
+                customer?.Id ?? Guid.Empty,
+                date,
+                dueDays,
+                "USD",
+                $"Seeded demo receivable for {description}.",
+                now);
+
+            var tax = decimal.Round(unitPrice * 0.18m, 2, MidpointRounding.AwayFromZero);
+            invoice.ReplaceLines([InvoiceLine.Create(description, 1m, unitPrice, tax)]);
+            db.SalesInvoices.Add(invoice);
+
+            if (issue)
+            {
+                invoice.Issue(now);
+                var journal = Journal(date, $"Sales invoice {invoice.Number}", invoice.Number,
+                    invoice.Currency, "SalesInvoice", invoice.Id,
+                [
+                    (Account("1100"), $"Receivable from {customer?.DisplayName ?? "customer"}", invoice.Total, 0m),
+                    (Account("4000"), $"Revenue on invoice {invoice.Number}", 0m, invoice.SubTotal),
+                    (Account("2100"), $"Output VAT on invoice {invoice.Number}", 0m, invoice.TaxTotal)
+                ]);
+                invoice.JournalEntryId = journal.Id;
+            }
+
+            return invoice;
+        }
+
+        void ReceiptFor(SalesInvoice invoice, DateOnly date, decimal amount, PaymentMethod method, string reference)
+        {
+            receiptSequence++;
+            invoice.RecordPayment(amount);
+
+            var cash = method == PaymentMethod.Cash ? Account("1000") : Account("1010");
+            var journal = Journal(date, $"Receipt against invoice {invoice.Number}", invoice.Number,
+                invoice.Currency, "Receipt", invoice.Id,
+            [
+                (cash, $"Collected from {invoice.Number}", amount, 0m),
+                (Account("1100"), $"Settled receivable {invoice.Number}", 0m, amount)
+            ]);
+
+            var receipt = Receipt.Create(
+                $"RCT-{year}-{receiptSequence:0000}",
+                invoice.Id,
+                invoice.CustomerId,
+                date,
+                amount,
+                method,
+                reference,
+                null);
+            receipt.JournalEntryId = journal.Id;
+            db.Receipts.Add(receipt);
+        }
+
+        // 75 days old, 45 days overdue, unpaid.
+        Invoice(grace, today.AddDays(-75), 30, "Plot PGE-014 — Palm Grove Estate", 120_000m);
+
+        // 45 days old, 15 days overdue, partially settled.
+        var barakaInvoice = Invoice(baraka, today.AddDays(-45), 30,
+            "Plot RBP-007 — Riverside Business Park", 65_000m);
+        ReceiptFor(barakaInvoice, today.AddDays(-20), 25_000m, PaymentMethod.BankTransfer,
+            $"SWIFT-{year}-7001");
+
+        // 20 days old, still current, unpaid.
+        Invoice(neema, today.AddDays(-20), 30, "Plot PGE-021 — Palm Grove Estate", 80_000m);
+
+        // 10 days old, settled in full.
+        var kilimanjaroInvoice = Invoice(kilimanjaro, today.AddDays(-10), 30,
+            "Plot RBP-012 — Riverside Business Park", 150_000m);
+        ReceiptFor(kilimanjaroInvoice, today.AddDays(-1), kilimanjaroInvoice.Total,
+            PaymentMethod.BankTransfer, $"RTGS-{year}-7002");
+
+        // 90 days old, 60+ days overdue, partially settled.
+        var michaelInvoice = Invoice(michael, today.AddDays(-90), 30,
+            "Plot PGE-025 — Palm Grove Estate", 200_000m);
+        ReceiptFor(michaelInvoice, today.AddDays(-60), 50_000m, PaymentMethod.BankTransfer,
+            $"SWIFT-{year}-7003");
+
+        // 3 days old, current.
+        Invoice(fatuma, today.AddDays(-3), 14, "Plot PGE-031 — Palm Grove Estate", 35_000m);
+
+        // Draft invoice not yet sent.
+        Invoice(michael, today, 30, "Plot PGE-033 — Palm Grove Estate", 45_000m, issue: false);
+
+        // ----- one draft accrual awaiting review ----------------------------------
+        Journal(today, "Accrual — outstanding marketing invoices", "ACR-104", "USD", "Manual", null,
+        [
+            (Account("5200"), "Marketing accrual for the current month", 15_000m, 0m),
+            (Account("2200"), "Accrued supplier balance", 0m, 15_000m)
+        ], post: false);
 
         await db.SaveChangesAsync(ct);
     }

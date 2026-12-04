@@ -602,3 +602,166 @@ public sealed record DiscountRequestDto(
     string? DeciderName,
     DateTimeOffset? DecidedAt,
     string? DecisionNotes);
+
+// ----- accounting ---------------------------------------------------------
+
+public sealed record AccountingChartPointDto(string Label, decimal Value);
+
+public sealed record RecentJournalDto(
+    Guid Id,
+    string Number,
+    DateOnly Date,
+    string Description,
+    decimal Amount,
+    string Status,
+    string Source);
+
+public sealed record AccountingDashboardDto(
+    decimal Receivables,
+    decimal Overdue,
+    decimal CashThisMonth,
+    decimal InvoicedThisMonth,
+    decimal RevenueThisMonth,
+    int OpenInvoices,
+    int OverdueInvoices,
+    int DraftJournals,
+    IReadOnlyList<AccountingChartPointDto> RevenueByMonth,
+    IReadOnlyList<AccountingChartPointDto> ReceivablesAging,
+    IReadOnlyList<RecentJournalDto> RecentJournals);
+
+public sealed record AccountingCustomerOptionDto(
+    Guid Id,
+    string Number,
+    string DisplayName,
+    string? Email);
+
+public sealed record AccountDto(
+    Guid Id,
+    string Code,
+    string Name,
+    string Type,
+    string? Description,
+    string? ParentCode,
+    bool IsPostable,
+    bool IsActive,
+    decimal DebitTotal,
+    decimal CreditTotal,
+    decimal Balance,
+    int LineCount);
+
+public sealed record AccountOptionDto(Guid Id, string Code, string Name, string Type);
+
+public sealed record TrialBalanceRowDto(
+    string Code,
+    string Name,
+    string Type,
+    decimal Debit,
+    decimal Credit,
+    decimal Balance);
+
+public sealed record TrialBalanceDto(
+    DateOnly? From,
+    DateOnly? To,
+    IReadOnlyList<TrialBalanceRowDto> Rows,
+    decimal TotalDebit,
+    decimal TotalCredit);
+
+public sealed record JournalLineDto(
+    Guid Id,
+    Guid AccountId,
+    string AccountCode,
+    string AccountName,
+    string? Description,
+    decimal Debit,
+    decimal Credit);
+
+public sealed record JournalListItemDto(
+    Guid Id,
+    string Number,
+    DateOnly Date,
+    string Description,
+    string? Reference,
+    string Source,
+    string Status,
+    string Currency,
+    decimal TotalDebit,
+    decimal TotalCredit,
+    int LineCount,
+    DateTimeOffset? PostedAt,
+    DateTimeOffset? CreatedAt);
+
+public sealed record JournalDto(
+    Guid Id,
+    string Number,
+    DateOnly Date,
+    string Description,
+    string? Reference,
+    string Source,
+    string Status,
+    string Currency,
+    decimal TotalDebit,
+    decimal TotalCredit,
+    DateTimeOffset? PostedAt,
+    DateTimeOffset? CreatedAt,
+    IReadOnlyList<JournalLineDto> Lines);
+
+public sealed record InvoiceLineDto(
+    Guid Id,
+    string Description,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal TaxAmount,
+    decimal LineTotal);
+
+public sealed record InvoiceListItemDto(
+    Guid Id,
+    string Number,
+    Guid CustomerId,
+    string CustomerName,
+    string CustomerNumber,
+    DateOnly Date,
+    DateOnly DueDate,
+    string Currency,
+    decimal Total,
+    decimal AmountPaid,
+    decimal Balance,
+    string Status,
+    DateTimeOffset? IssuedAt);
+
+public sealed record ReceiptDto(
+    Guid Id,
+    string Number,
+    Guid InvoiceId,
+    string InvoiceNumber,
+    Guid CustomerId,
+    string CustomerName,
+    DateOnly Date,
+    decimal Amount,
+    string Method,
+    string? Reference,
+    string? Notes,
+    DateTimeOffset? CreatedAt);
+
+public sealed record InvoiceDto(
+    Guid Id,
+    string Number,
+    Guid CustomerId,
+    string CustomerName,
+    string CustomerNumber,
+    DateOnly Date,
+    DateOnly DueDate,
+    string Currency,
+    string Status,
+    decimal SubTotal,
+    decimal TaxTotal,
+    decimal Total,
+    decimal AmountPaid,
+    decimal Balance,
+    string? Notes,
+    Guid? JournalEntryId,
+    DateTimeOffset? IssuedAt,
+    DateTimeOffset? VoidedAt,
+    string? VoidReason,
+    IReadOnlyList<InvoiceLineDto> Lines,
+    IReadOnlyList<ReceiptDto> Receipts,
+    DateTimeOffset? CreatedAt);

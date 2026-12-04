@@ -12,6 +12,7 @@ using Rems.Core.Access;
 using Rems.Infrastructure;
 using Rems.Infrastructure.Persistence;
 using Rems.Infrastructure.Seeding;
+using Rems.Modules.Accounting;
 using Rems.Modules.Crm;
 using Rems.Modules.Customers;
 using Rems.Modules.Properties;
@@ -34,11 +35,13 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddPropertiesModule();
 builder.Services.AddCustomersModule();
 builder.Services.AddSalesModule();
+builder.Services.AddAccountingModule();
 builder.Services.AddCore(
     typeof(PropertiesModule).Assembly,
     typeof(CrmModule).Assembly,
     typeof(CustomersModule).Assembly,
-    typeof(SalesModule).Assembly);
+    typeof(SalesModule).Assembly,
+    typeof(AccountingModule).Assembly);
 
 builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -92,6 +95,7 @@ app.MapPropertiesEndpoints();
 app.MapCrmEndpoints();
 app.MapCustomersEndpoints();
 app.MapSalesEndpoints();
+app.MapAccountingEndpoints();
 
 await using (var scope = app.Services.CreateAsyncScope())
 {
