@@ -93,9 +93,12 @@
                                         }
                                     </td>
                                     <td class="actions-cell">
+                                        <button class="btn btn-ghost btn-sm" @onclick="() => _viewUser = user">
+                                            <AppIcon Name="eye" Size="14" /> View
+                                        </button>
                                         @if (State.Can("core.users.assign-module"))
                                         {
-                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenAccess(user)">Manage access</button>
+                                            <button class="btn btn-subtle btn-sm" @onclick="() => OpenAccess(user)">Access</button>
                                         }
                                     </td>
                                 </tr>
@@ -109,6 +112,85 @@
         </section>
     }
 </div>
+
+@if (_viewUser is not null)
+{
+    var user = _viewUser;
+    <div class="modal-backdrop" @onclick="() => _viewUser = null">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@user.DisplayName</h2>
+                    <p>@user.Email</p>
+                </div>
+                <button class="icon-button" @onclick="() => _viewUser = null"><AppIcon Name="close" Size="18" /></button>
+            </div>
+            <div class="modal-body">
+                <div class="row" style="gap:.4rem; margin-bottom:1rem;">
+                    @if (user.IsSystemAdmin)
+                    {
+                        <span class="badge badge-info">System admin</span>
+                    }
+                    else if (user.IsActive)
+                    {
+                        <span class="badge badge-success">Active</span>
+                    }
+                    else
+                    {
+                        <span class="badge badge-danger">Disabled</span>
+                    }
+                    <span class="pill">@user.Roles.Count role@(user.Roles.Count == 1 ? "" : "s")</span>
+                    <span class="pill">@user.Modules.Count module@(user.Modules.Count == 1 ? "" : "s")</span>
+                </div>
+
+                <div class="detail-grid">
+                    <DetailItem Label="Email" Value="@user.Email" />
+                    <DetailItem Label="Display name" Value="@user.DisplayName" />
+                    <DetailItem Label="Job title" Value="@user.JobTitle" />
+                    <DetailItem Label="Status" Value="@(user.IsSystemAdmin ? "System admin" : user.IsActive ? "Active" : "Disabled")" />
+                    <DetailItem Label="Last sign-in" Value="@(user.LastLoginAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Never")" />
+                    <DetailItem Label="Roles" Value="@user.Roles.Count.ToString()" />
+                    <DetailItem Label="Modules" Value="@user.Modules.Count.ToString()" />
+                </div>
+
+                <div class="field" style="margin-top:1rem;">
+                    <span>Roles</span>
+                    <div class="row-wrap">
+                        @foreach (var role in user.Roles)
+                        {
+                            <span class="badge badge-brand">@role</span>
+                        }
+                        @if (user.Roles.Count == 0)
+                        {
+                            <span class="muted small">No role assigned.</span>
+                        }
+                    </div>
+                </div>
+
+                <div class="field" style="margin-top:1rem;">
+                    <span>Modules</span>
+                    <div class="row-wrap">
+                        @foreach (var module in user.Modules)
+                        {
+                            <span class="badge badge-neutral">@module</span>
+                        }
+                        @if (user.Modules.Count == 0)
+                        {
+                            <span class="muted small">No modules assigned — this user sees an empty workspace.</span>
+                        }
+                    </div>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="() => _viewUser = null">Close</button>
+                @if (State.Can("core.users.assign-module"))
+                {
+                    <button class="btn btn-primary" @onclick="async () => { _viewUser = null; await OpenAccess(user); }">Manage access</button>
+                }
+            </div>
+        </div>
+    </div>
+}
 
 @if (_showCreate)
 {
@@ -289,6 +371,7 @@
     private HashSet<string> _createModules = new(StringComparer.OrdinalIgnoreCase);
 
     private UserSummaryDto? _accessTarget;
+    private UserSummaryDto? _viewUser;
     private UserDetailDto? _accessDetail;
     private bool _accessLoading;
     private HashSet<string> _accessRoles = new(StringComparer.OrdinalIgnoreCase);
