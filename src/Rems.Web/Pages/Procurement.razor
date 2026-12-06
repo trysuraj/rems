@@ -1,0 +1,1529 @@
+@page "/procurement"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Procurement</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Procurement &amp; supply chain"
+                Subtitle="Vendor master, purchase orders, goods receipts and committed spend in one workspace.">
+        <Actions>
+            @if (State.Can("procurement.vendors.create"))
+            {
+                <button class="btn btn-ghost" @onclick="OpenVendorForm"><AppIcon Name="people" Size="16" /> New vendor</button>
+            }
+            @if (State.Can("procurement.orders.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenOrderForm"><AppIcon Name="cart" Size="16" /> New order</button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Procurement is not enabled for you</h1>
+            <p>Your account has not been assigned the Procurement module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            <button class="tab @(_tab == "vendors" ? "active" : "")" @onclick='() => _tab = "vendors"'>Vendors</button>
+            <button class="tab @(_tab == "orders" ? "active" : "")" @onclick='() => _tab = "orders"'>Purchase orders</button>
+            <button class="tab @(_tab == "receipts" ? "active" : "")" @onclick='() => _tab = "receipts"'>Goods receipts</button>
+        </div>
+
+        @if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading procurement dashboard…</div>
+            }
+            else
+            {
+                <div class="stat-grid">
+                    <StatCard Label="Committed spend" Value="@Money(_dashboard.CommittedSpend)" Icon="cart"
+                              Hint="@($"{_dashboard.OpenOrders} open orders")" />
+                    <StatCard Label="Received value" Value="@Money(_dashboard.ReceivedValue)" Icon="box"
+                              Hint="@($"{_dashboard.PendingReceipts} awaiting delivery")" Tone="info" />
+                    <StatCard Label="Spend this month" Value="@Money(_dashboard.ThisMonthSpend)" Icon="calendar"
+                              Hint="Issued this month" />
+                    <StatCard Label="Active vendors" Value="@_dashboard.ActiveVendors.ToString("N0")" Icon="people"
+                              Hint="Approved suppliers" Tone="accent" />
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Spend by month</h2>
+                                <p>Issued purchase orders over the last six months.</p>
+                            </div>
+                            <span class="pill">@Money(_dashboard.CommittedSpend)</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="SpendPoints" />
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Spend by category</h2>
+                                <p>Committed value split across works, materials and services.</p>
+                            </div>
+                            <span class="pill">@_dashboard.SpendByCategory.Count categories</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="CategoryPoints" />
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Recent purchase orders</h2>
+                                <p>The latest orders raised across all vendors.</p>
+                            </div>
+                            <span class="pill">@_dashboard.RecentOrders.Count orders</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.RecentOrders.Count == 0)
+                            {
+                                <p class="muted small">No purchase orders have been raised yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table">
+                                    <thead><tr><th>Order</th><th>Total</th><th>Status</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var order in _dashboard.RecentOrders)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@order.Number</div>
+                                                    <div class="muted small">@order.VendorName · @order.Date.ToString("dd MMM yyyy")</div>
+                                                </td>
+                                                <td class="nowrap">@Money(order.Total)</td>
+                                                <td><StatusBadge Status="@order.Status" Label="@StatusLabel(order.Status)" /></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Top vendors</h2>
+                                <p>Committed spend by supplier.</p>
+                            </div>
+                            <span class="pill">@_dashboard.TopVendors.Count vendors</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.TopVendors.Count == 0)
+                            {
+                                <p class="muted small">No issued orders to rank yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table">
+                                    <thead><tr><th>Vendor</th><th>Orders</th><th>Spend</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var vendor in _dashboard.TopVendors)
+                                        {
+                                            <tr>
+                                                <td class="small">@vendor.VendorName</td>
+                                                <td class="small">@vendor.Orders</td>
+                                                <td class="nowrap">@Money(vendor.Spend)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        }
+        else if (_tab == "vendors")
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <input class="search" type="search" placeholder="Search vendor name, number or contact…"
+                           @bind="_vendorSearch" @bind:event="oninput" @onkeyup="OnVendorSearchKey" />
+                    <select @bind="_vendorStatus" @bind:after="ApplyVendorFiltersAsync" aria-label="Filter vendors by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in VendorStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                    <select @bind="_vendorCategory" @bind:after="ApplyVendorFiltersAsync" aria-label="Filter vendors by category">
+                        <option value="">Any category</option>
+                        @foreach (var category in VendorCategories)
+                        {
+                            <option value="@category">@category</option>
+                        }
+                    </select>
+                    <button class="btn btn-ghost btn-sm" @onclick="ApplyVendorFiltersAsync">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_vendors?.TotalCount ?? 0) vendors</span>
+                </div>
+
+                @if (_loadingVendors)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading vendors…</div>
+                }
+                else if (_vendors is null || _vendors.Items.Count == 0)
+                {
+                    <div class="table-empty">No vendors match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Vendor</th>
+                                    <th>Category</th>
+                                    <th>Status</th>
+                                    <th>Orders</th>
+                                    <th>Committed spend</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var vendor in _vendors.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@vendor.Name</div>
+                                            <div class="muted small">@vendor.Number · @(vendor.Email ?? "no email")</div>
+                                        </td>
+                                        <td class="small">@vendor.Category</td>
+                                        <td><StatusBadge Status="@vendor.Status" Label="@StatusLabel(vendor.Status)" /></td>
+                                        <td class="small">@vendor.OrderCount</td>
+                                        <td class="nowrap">@Money(vendor.CommittedSpend)</td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenVendorDetailAsync(vendor.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_vendors.Page" TotalPages="_vendors.TotalPages" TotalCount="_vendors.TotalCount"
+                           OnChange="LoadVendors" />
+                }
+            </section>
+        }
+        else if (_tab == "orders")
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <input class="search" type="search" placeholder="Search order number, vendor or notes…"
+                           @bind="_orderSearch" @bind:event="oninput" @onkeyup="OnOrderSearchKey" />
+                    <select @bind="_orderStatus" @bind:after="ApplyOrderFiltersAsync" aria-label="Filter orders by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in OrderStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                    <button class="btn btn-ghost btn-sm" @onclick="ApplyOrderFiltersAsync">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_orders?.TotalCount ?? 0) orders</span>
+                    @if (State.Can("procurement.orders.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="OpenOrderForm">New order</button>
+                    }
+                </div>
+
+                @if (_loadingOrders)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading purchase orders…</div>
+                }
+                else if (_orders is null || _orders.Items.Count == 0)
+                {
+                    <div class="table-empty">No purchase orders match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Order</th>
+                                    <th>Vendor</th>
+                                    <th>Total</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var order in _orders.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell" style="white-space:nowrap;">@order.Number</div>
+                                            <div class="muted small">@order.Date.ToString("dd MMM yyyy") · expected @order.ExpectedDate.ToString("dd MMM yyyy")</div>
+                                        </td>
+                                        <td class="small">@order.VendorName</td>
+                                        <td class="nowrap">@Money(order.Total, order.Currency)</td>
+                                        <td><StatusBadge Status="@order.Status" Label="@StatusLabel(order.Status)" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenOrderDetailAsync(order.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_orders.Page" TotalPages="_orders.TotalPages" TotalCount="_orders.TotalCount"
+                           OnChange="LoadOrders" />
+                }
+            </section>
+        }
+        else
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <input class="search" type="search" placeholder="Search receipt, order or vendor…"
+                           @bind="_receiptSearch" @bind:event="oninput" @onkeyup="OnReceiptSearchKey" />
+                    <button class="btn btn-ghost btn-sm" @onclick="ApplyReceiptFiltersAsync">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_receipts?.TotalCount ?? 0) receipts</span>
+                </div>
+
+                @if (_loadingReceipts)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading goods receipts…</div>
+                }
+                else if (_receipts is null || _receipts.Items.Count == 0)
+                {
+                    <div class="table-empty">No goods receipts match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Receipt</th>
+                                    <th>Order</th>
+                                    <th>Vendor</th>
+                                    <th>Received by</th>
+                                    <th>Quantity</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var receipt in _receipts.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell" style="white-space:nowrap;">@receipt.Number</div>
+                                            <div class="muted small">@receipt.Date.ToString("dd MMM yyyy")</div>
+                                        </td>
+                                        <td class="small">@receipt.OrderNumber</td>
+                                        <td class="small">@receipt.VendorName</td>
+                                        <td class="small">@(receipt.ReceivedBy ?? "—")</td>
+                                        <td class="small">@receipt.TotalQuantity.ToString("N2")</td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenReceiptDetailAsync(receipt.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_receipts.Page" TotalPages="_receipts.TotalPages" TotalCount="_receipts.TotalCount"
+                           OnChange="LoadReceipts" />
+                }
+            </section>
+        }
+    }
+</div>
+
+@* ---------- vendor form ---------- *@
+@if (_showVendorForm)
+{
+    <div class="modal-backdrop" @onclick="CloseVendorForm">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@(_editingVendorId is null ? "New vendor" : "Edit vendor")</h2>
+                    <p>@(_editingVendorId is null ? "Add a supplier to the approved vendor master." : "Update supplier details and status.")</p>
+                </div>
+                <button class="icon-button" @onclick="CloseVendorForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field span-2">
+                        <span>Vendor name</span>
+                        <input @bind="_vendorForm.Name" maxlength="160" />
+                    </label>
+                    <label class="field">
+                        <span>Category</span>
+                        <select @bind="_vendorForm.Category">
+                            @foreach (var category in VendorCategories)
+                            {
+                                <option value="@category">@category</option>
+                            }
+                        </select>
+                    </label>
+                    @if (_editingVendorId is not null)
+                    {
+                        <label class="field">
+                            <span>Status</span>
+                            <select @bind="_vendorForm.Status">
+                                @foreach (var status in VendorStatuses)
+                                {
+                                    <option value="@status">@StatusLabel(status)</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    <label class="field">
+                        <span>Contact name</span>
+                        <input @bind="_vendorForm.ContactName" maxlength="120" />
+                    </label>
+                    <label class="field">
+                        <span>Email</span>
+                        <input type="email" @bind="_vendorForm.Email" maxlength="200" />
+                    </label>
+                    <label class="field">
+                        <span>Phone</span>
+                        <input @bind="_vendorForm.Phone" maxlength="50" />
+                    </label>
+                    <label class="field">
+                        <span>Tax ID</span>
+                        <input @bind="_vendorForm.TaxId" maxlength="60" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Address</span>
+                        <input @bind="_vendorForm.Address" maxlength="400" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_vendorForm.Notes" maxlength="1000"></textarea>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseVendorForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveVendorAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Save vendor")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- vendor detail ---------- *@
+@if (_vendorDetail is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseVendorDetail">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@_vendorDetail.Name</h2>
+                    <p>@_vendorDetail.Number · @_vendorDetail.Category</p>
+                </div>
+                <button class="icon-button" @onclick="CloseVendorDetail">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="detail-grid">
+                    <DetailItem Label="Status" Value="@StatusLabel(_vendorDetail.Status)" />
+                    <DetailItem Label="Category" Value="@_vendorDetail.Category" />
+                    <DetailItem Label="Contact" Value="@(_vendorDetail.ContactName ?? "—")" />
+                    <DetailItem Label="Email" Value="@(_vendorDetail.Email ?? "—")" />
+                    <DetailItem Label="Phone" Value="@(_vendorDetail.Phone ?? "—")" />
+                    <DetailItem Label="Tax ID" Value="@(_vendorDetail.TaxId ?? "—")" />
+                    <DetailItem Label="Orders" Value="@_vendorDetail.OrderCount.ToString("N0")" />
+                    <DetailItem Label="Committed spend" Value="@Money(_vendorDetail.CommittedSpend)" />
+                    <DetailItem Label="Address" Value="@(_vendorDetail.Address ?? "—")" />
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_vendorDetail.Notes))
+                {
+                    <p class="muted small" style="margin-top:.75rem;">@_vendorDetail.Notes</p>
+                }
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseVendorDetail">Close</button>
+                @if (State.Can("procurement.vendors.update"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenVendorEditFromDetail">Edit vendor</button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- purchase order form ---------- *@
+@if (_showOrderForm)
+{
+    <div class="modal-backdrop" @onclick="CloseOrderForm">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>New purchase order</h2>
+                    <p>Raise an order against an approved vendor. Issue it when the lines are confirmed.</p>
+                </div>
+                <button class="icon-button" @onclick="CloseOrderForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field span-2">
+                        <span>Vendor</span>
+                        <select @bind="_orderForm.VendorId">
+                            <option value="">Select a vendor…</option>
+                            @foreach (var vendor in _vendorOptions)
+                            {
+                                <option value="@vendor.Id">@vendor.Name · @vendor.Number</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Order date</span>
+                        <input type="date" @bind="_orderForm.Date" />
+                    </label>
+                    <label class="field">
+                        <span>Expected date</span>
+                        <input type="date" @bind="_orderForm.ExpectedDate" />
+                    </label>
+                    <label class="field">
+                        <span>Currency</span>
+                        <input @bind="_orderForm.Currency" maxlength="3" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_orderForm.Notes" maxlength="1000"></textarea>
+                    </label>
+                </div>
+
+                <div class="card-head" style="margin-top:1rem;">
+                    <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);">Lines</h3>
+                    <button class="btn btn-ghost btn-sm" @onclick="AddOrderLine">Add line</button>
+                </div>
+
+                @foreach (var line in _orderForm.Lines)
+                {
+                    <div class="subtle-box" style="margin-bottom:.75rem;">
+                        <div class="form-grid">
+                            <label class="field span-2">
+                                <span>Description</span>
+                                <input @bind="line.Description" maxlength="300" />
+                            </label>
+                            <label class="field">
+                                <span>Category</span>
+                                <select @bind="line.Category">
+                                    @foreach (var category in SpendCategories)
+                                    {
+                                        <option value="@category">@category</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Quantity</span>
+                                <input type="number" step="0.01" min="0.01" @bind="line.Quantity" />
+                            </label>
+                            <label class="field">
+                                <span>Unit price</span>
+                                <input type="number" step="0.01" min="0" @bind="line.UnitPrice" />
+                            </label>
+                            <label class="field">
+                                <span>Tax amount</span>
+                                <input type="number" step="0.01" min="0" @bind="line.TaxAmount" />
+                            </label>
+                            <label class="field">
+                                <span>Line total</span>
+                                <input value="@OrderLineTotal(line).ToString("N2")" disabled />
+                            </label>
+                        </div>
+                        @if (_orderForm.Lines.Count > 1)
+                        {
+                            <button class="btn btn-ghost btn-sm" @onclick="() => RemoveOrderLine(line)">Remove line</button>
+                        }
+                    </div>
+                }
+
+                <div class="row-wrap" style="justify-content:flex-end; gap:1rem; margin-top:.5rem;">
+                    <span class="muted small">Subtotal</span>
+                    <strong>@Money(OrderFormSubtotal, _orderForm.Currency)</strong>
+                    <span class="muted small">Tax</span>
+                    <strong>@Money(OrderFormTax, _orderForm.Currency)</strong>
+                    <span class="muted small">Total</span>
+                    <strong>@Money(OrderFormTotal, _orderForm.Currency)</strong>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseOrderForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveOrderAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Create order")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- purchase order detail ---------- *@
+@if (_orderDetail is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseOrderDetail">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@_orderDetail.Number</h2>
+                    <p>@_orderDetail.VendorName · @_orderDetail.VendorNumber</p>
+                </div>
+                <button class="icon-button" @onclick="CloseOrderDetail">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="detail-grid">
+                    <DetailItem Label="Status" Value="@StatusLabel(_orderDetail.Status)" />
+                    <DetailItem Label="Order date" Value="@_orderDetail.Date.ToString("dd MMM yyyy")" />
+                    <DetailItem Label="Expected" Value="@_orderDetail.ExpectedDate.ToString("dd MMM yyyy")" />
+                    <DetailItem Label="Currency" Value="@_orderDetail.Currency" />
+                    <DetailItem Label="Subtotal" Value="@Money(_orderDetail.SubTotal)" />
+                    <DetailItem Label="Tax" Value="@Money(_orderDetail.TaxTotal)" />
+                    <DetailItem Label="Total" Value="@Money(_orderDetail.Total)" />
+                    <DetailItem Label="Issued" Value="@(_orderDetail.IssuedAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Not issued")" />
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_orderDetail.Notes))
+                {
+                    <p class="muted small" style="margin-top:.75rem;">@_orderDetail.Notes</p>
+                }
+                @if (_orderDetail.Status == "Cancelled")
+                {
+                    <p class="muted small" style="margin-top:.5rem;">Cancelled: @(_orderDetail.CancelReason ?? "—")</p>
+                }
+
+                <div class="table-wrap" style="margin-top:1rem;">
+                    <table class="table">
+                        <thead>
+                            <tr><th>Description</th><th>Qty</th><th>Received</th><th>Remaining</th><th>Total</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var line in _orderDetail.Lines)
+                            {
+                                <tr>
+                                    <td class="small">@line.Description<div class="muted small">@line.Category</div></td>
+                                    <td class="small">@line.Quantity.ToString("N2")</td>
+                                    <td class="small">@line.QuantityReceived.ToString("N2")</td>
+                                    <td class="small">@line.Remaining.ToString("N2")</td>
+                                    <td class="nowrap">@Money(line.LineTotal)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (_orderDetail.Receipts.Count > 0)
+                {
+                    <div class="card-head" style="margin-top:1rem;">
+                        <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);">Goods receipts</h3>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr><th>Receipt</th><th>Date</th><th>Received by</th><th>Quantity</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var receipt in _orderDetail.Receipts)
+                                {
+                                    <tr>
+                                        <td class="small primary-cell">@receipt.Number</td>
+                                        <td class="small">@receipt.Date.ToString("dd MMM yyyy")</td>
+                                        <td class="small">@(receipt.ReceivedBy ?? "—")</td>
+                                        <td class="small">@receipt.TotalQuantity.ToString("N2")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                @if (_showCancelForm)
+                {
+                    <div class="subtle-box" style="margin-top:1rem;">
+                        <label class="field">
+                            <span>Cancel reason</span>
+                            <input @bind="_cancelReason" maxlength="500" />
+                        </label>
+                        <div class="row-wrap" style="justify-content:flex-end; gap:.5rem; margin-top:.5rem;">
+                            <button class="btn btn-ghost btn-sm" @onclick="() => _showCancelForm = false">Keep order</button>
+                            <button class="btn btn-danger btn-sm" @onclick="ConfirmCancelAsync" disabled="@_saving">Cancel order</button>
+                        </div>
+                    </div>
+                }
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseOrderDetail">Close</button>
+                @if (_orderDetail.Status == "Draft" && State.Can("procurement.orders.issue"))
+                {
+                    <button class="btn btn-primary" @onclick="IssueOrderAsync" disabled="@_saving">Issue order</button>
+                }
+                @if (_orderDetail.Status is "Issued" or "PartiallyReceived" or "Overdue" && State.Can("procurement.receipts.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenReceiveForm" disabled="@_saving">Record receipt</button>
+                }
+                @if (_orderDetail.Status != "Cancelled" && State.Can("procurement.orders.cancel"))
+                {
+                    <button class="btn btn-danger" @onclick="OpenCancelForm" disabled="@_saving">Cancel</button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- receive form ---------- *@
+@if (_showReceiveForm && _receivingOrder is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseReceiveForm">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Record goods receipt</h2>
+                    <p>@_receivingOrder.Number · @_receivingOrder.VendorName</p>
+                </div>
+                <button class="icon-button" @onclick="CloseReceiveForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Receipt date</span>
+                        <input type="date" @bind="_receiveForm.Date" />
+                    </label>
+                    <label class="field">
+                        <span>Received by</span>
+                        <input @bind="_receiveForm.ReceivedBy" maxlength="120" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <input @bind="_receiveForm.Notes" maxlength="1000" />
+                    </label>
+                </div>
+
+                <div class="table-wrap" style="margin-top:1rem;">
+                    <table class="table">
+                        <thead>
+                            <tr><th>Description</th><th>Ordered</th><th>Received</th><th>Remaining</th><th>Receive now</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var line in _receiveForm.Lines)
+                            {
+                                <tr>
+                                    <td class="small">@line.Description</td>
+                                    <td class="small">@line.Ordered.ToString("N2")</td>
+                                    <td class="small">@line.Received.ToString("N2")</td>
+                                    <td class="small">@line.Remaining.ToString("N2")</td>
+                                    <td style="width:130px;">
+                                        <input type="number" step="0.01" min="0" max="@line.Remaining" @bind="line.Quantity" aria-label="Quantity to receive" />
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseReceiveForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveReceiveAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Post receipt")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- goods receipt detail ---------- *@
+@if (_receiptDetail is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseReceiptDetail">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@_receiptDetail.Number</h2>
+                    <p>@_receiptDetail.OrderNumber · @_receiptDetail.VendorName</p>
+                </div>
+                <button class="icon-button" @onclick="CloseReceiptDetail">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="detail-grid">
+                    <DetailItem Label="Date" Value="@_receiptDetail.Date.ToString("dd MMM yyyy")" />
+                    <DetailItem Label="Received by" Value="@(_receiptDetail.ReceivedBy ?? "—")" />
+                    <DetailItem Label="Total quantity" Value="@_receiptDetail.TotalQuantity.ToString("N2")" />
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_receiptDetail.Notes))
+                {
+                    <p class="muted small" style="margin-top:.75rem;">@_receiptDetail.Notes</p>
+                }
+
+                <div class="table-wrap" style="margin-top:1rem;">
+                    <table class="table">
+                        <thead><tr><th>Description</th><th>Quantity</th></tr></thead>
+                        <tbody>
+                            @foreach (var line in _receiptDetail.Lines)
+                            {
+                                <tr>
+                                    <td class="small">@line.Description</td>
+                                    <td class="small">@line.Quantity.ToString("N2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseReceiptDetail">Close</button>
+            </div>
+        </div>
+    </div>
+}
+
+<Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+
+@code {
+    private static readonly string[] VendorStatuses = ["Active", "OnHold", "Inactive"];
+    private static readonly string[] VendorCategories = ["Contractor", "Materials", "Professional", "Logistics", "Utilities", "Other"];
+    private static readonly string[] SpendCategories = ["Works", "Materials", "Services", "Equipment", "Fees", "Other"];
+    private static readonly string[] OrderStatuses = ["Draft", "Issued", "PartiallyReceived", "Received", "Overdue", "Cancelled"];
+
+    private string _tab = "overview";
+    private bool _forbidden;
+    private string? _error;
+
+    private ProcurementDashboardDto? _dashboard;
+
+    private PagedResult<VendorListItemDto>? _vendors;
+    private bool _loadingVendors;
+    private string _vendorSearch = string.Empty;
+    private string _vendorStatus = string.Empty;
+    private string _vendorCategory = string.Empty;
+
+    private PagedResult<PurchaseOrderListItemDto>? _orders;
+    private bool _loadingOrders;
+    private string _orderSearch = string.Empty;
+    private string _orderStatus = string.Empty;
+
+    private PagedResult<GoodsReceiptListItemDto>? _receipts;
+    private bool _loadingReceipts;
+    private string _receiptSearch = string.Empty;
+
+    private List<VendorOptionDto> _vendorOptions = [];
+
+    private bool _saving;
+    private string? _formError;
+
+    private bool _showVendorForm;
+    private Guid? _editingVendorId;
+    private VendorForm _vendorForm = new();
+    private VendorDto? _vendorDetail;
+
+    private bool _showOrderForm;
+    private OrderForm _orderForm = new();
+    private PurchaseOrderDto? _orderDetail;
+
+    private bool _showCancelForm;
+    private string _cancelReason = string.Empty;
+
+    private bool _showReceiveForm;
+    private PurchaseOrderDto? _receivingOrder;
+    private ReceiveForm _receiveForm = new();
+
+    private GoodsReceiptDto? _receiptDetail;
+
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private IReadOnlyList<ChartPoint> SpendPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.SpendByMonth.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    private IReadOnlyList<ChartPoint> CategoryPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.SpendByCategory.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    private decimal OrderFormSubtotal =>
+        _orderForm.Lines.Sum(l => decimal.Round(l.Quantity * l.UnitPrice, 2));
+
+    private decimal OrderFormTax => _orderForm.Lines.Sum(l => l.TaxAmount);
+
+    private decimal OrderFormTotal => OrderFormSubtotal + OrderFormTax;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        try
+        {
+            await Task.WhenAll(
+                LoadDashboardAsync(),
+                LoadVendors(1),
+                LoadOrders(1),
+                LoadReceipts(1),
+                LoadVendorOptionsAsync());
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<ProcurementDashboardDto>("/api/v1/procurement/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadVendors(int page)
+    {
+        _loadingVendors = true;
+        try
+        {
+            var url = $"/api/v1/procurement/vendors?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_vendorSearch)) url += $"&search={Uri.EscapeDataString(_vendorSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_vendorStatus)) url += $"&status={Uri.EscapeDataString(_vendorStatus)}";
+            if (!string.IsNullOrWhiteSpace(_vendorCategory)) url += $"&category={Uri.EscapeDataString(_vendorCategory)}";
+
+            _vendors = await Api.GetAsync<PagedResult<VendorListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingVendors = false;
+        }
+    }
+
+    private async Task LoadOrders(int page)
+    {
+        _loadingOrders = true;
+        try
+        {
+            var url = $"/api/v1/procurement/purchase-orders?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_orderSearch)) url += $"&search={Uri.EscapeDataString(_orderSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_orderStatus)) url += $"&status={Uri.EscapeDataString(_orderStatus)}";
+
+            _orders = await Api.GetAsync<PagedResult<PurchaseOrderListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingOrders = false;
+        }
+    }
+
+    private async Task LoadReceipts(int page)
+    {
+        _loadingReceipts = true;
+        try
+        {
+            var url = $"/api/v1/procurement/receipts?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_receiptSearch)) url += $"&search={Uri.EscapeDataString(_receiptSearch.Trim())}";
+
+            _receipts = await Api.GetAsync<PagedResult<GoodsReceiptListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingReceipts = false;
+        }
+    }
+
+    private async Task LoadVendorOptionsAsync()
+    {
+        try
+        {
+            _vendorOptions = await Api.GetAsync<List<VendorOptionDto>>("/api/v1/procurement/vendors/options?limit=200");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private Task ApplyVendorFiltersAsync() => LoadVendors(1);
+
+    private async Task OnVendorSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadVendors(1);
+    }
+
+    private Task ApplyOrderFiltersAsync() => LoadOrders(1);
+
+    private async Task OnOrderSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadOrders(1);
+    }
+
+    private Task ApplyReceiptFiltersAsync() => LoadReceipts(1);
+
+    private async Task OnReceiptSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadReceipts(1);
+    }
+
+    // ----- vendors -------------------------------------------------------
+
+    private void OpenVendorForm()
+    {
+        _editingVendorId = null;
+        _vendorForm = new VendorForm();
+        _formError = null;
+        _showVendorForm = true;
+    }
+
+    private async Task OpenVendorDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _vendorDetail = await Api.GetAsync<VendorDto>($"/api/v1/procurement/vendors/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void OpenVendorEditFromDetail()
+    {
+        if (_vendorDetail is null) return;
+        _editingVendorId = _vendorDetail.Id;
+        _vendorForm = new VendorForm
+        {
+            Name = _vendorDetail.Name,
+            Category = _vendorDetail.Category,
+            Status = _vendorDetail.Status,
+            Email = _vendorDetail.Email,
+            Phone = _vendorDetail.Phone,
+            ContactName = _vendorDetail.ContactName,
+            TaxId = _vendorDetail.TaxId,
+            Address = _vendorDetail.Address,
+            Notes = _vendorDetail.Notes
+        };
+        _formError = null;
+        _showVendorForm = true;
+    }
+
+    private void CloseVendorForm()
+    {
+        _showVendorForm = false;
+        _formError = null;
+    }
+
+    private void CloseVendorDetail()
+    {
+        _vendorDetail = null;
+        _formError = null;
+    }
+
+    private async Task SaveVendorAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_vendorForm.Name))
+        {
+            _formError = "Enter a vendor name.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var detailId = _vendorDetail?.Id;
+
+            if (_editingVendorId is null)
+            {
+                var created = await Api.PostAsync<VendorDto>("/api/v1/procurement/vendors", new
+                {
+                    name = _vendorForm.Name.Trim(),
+                    category = _vendorForm.Category,
+                    email = Clean(_vendorForm.Email),
+                    phone = Clean(_vendorForm.Phone),
+                    contactName = Clean(_vendorForm.ContactName),
+                    taxId = Clean(_vendorForm.TaxId),
+                    address = Clean(_vendorForm.Address),
+                    notes = Clean(_vendorForm.Notes)
+                });
+                Notify($"Vendor {created.Number} created.");
+            }
+            else
+            {
+                await Api.PutAsync<VendorDto>($"/api/v1/procurement/vendors/{_editingVendorId}", new
+                {
+                    id = _editingVendorId,
+                    name = _vendorForm.Name.Trim(),
+                    category = _vendorForm.Category,
+                    status = _vendorForm.Status,
+                    email = Clean(_vendorForm.Email),
+                    phone = Clean(_vendorForm.Phone),
+                    contactName = Clean(_vendorForm.ContactName),
+                    taxId = Clean(_vendorForm.TaxId),
+                    address = Clean(_vendorForm.Address),
+                    notes = Clean(_vendorForm.Notes)
+                });
+                Notify("Vendor updated.");
+            }
+
+            _showVendorForm = false;
+            await Task.WhenAll(LoadVendors(_vendors?.Page ?? 1), LoadVendorOptionsAsync(), LoadDashboardAsync());
+
+            if (detailId is not null)
+            {
+                _vendorDetail = await Api.GetAsync<VendorDto>($"/api/v1/procurement/vendors/{detailId}");
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- purchase orders -----------------------------------------------
+
+    private void OpenOrderForm()
+    {
+        _orderForm = new OrderForm();
+        _formError = null;
+        _showOrderForm = true;
+    }
+
+    private void CloseOrderForm()
+    {
+        _showOrderForm = false;
+        _formError = null;
+    }
+
+    private void AddOrderLine() => _orderForm.Lines.Add(new OrderLineForm());
+
+    private void RemoveOrderLine(OrderLineForm line) => _orderForm.Lines.Remove(line);
+
+    private static decimal OrderLineTotal(OrderLineForm line) =>
+        decimal.Round(line.Quantity * line.UnitPrice, 2) + line.TaxAmount;
+
+    private async Task SaveOrderAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_orderForm.VendorId))
+        {
+            _formError = "Select a vendor for this purchase order.";
+            return;
+        }
+        if (_orderForm.ExpectedDate < _orderForm.Date)
+        {
+            _formError = "The expected date cannot be before the order date.";
+            return;
+        }
+
+        var lines = _orderForm.Lines
+            .Where(l => !string.IsNullOrWhiteSpace(l.Description) && l.Quantity > 0)
+            .ToArray();
+        if (lines.Length == 0)
+        {
+            _formError = "Add at least one line with a description and quantity.";
+            return;
+        }
+        if (lines.Any(l => l.UnitPrice < 0 || l.TaxAmount < 0))
+        {
+            _formError = "Line prices and tax cannot be negative.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var created = await Api.PostAsync<PurchaseOrderDto>("/api/v1/procurement/purchase-orders", new
+            {
+                vendorId = _orderForm.VendorId,
+                date = _orderForm.Date.ToString("yyyy-MM-dd"),
+                expectedDate = _orderForm.ExpectedDate.ToString("yyyy-MM-dd"),
+                currency = NormalizeCurrency(_orderForm.Currency),
+                notes = Clean(_orderForm.Notes),
+                lines = lines.Select(l => new
+                {
+                    description = l.Description.Trim(),
+                    category = l.Category,
+                    quantity = l.Quantity,
+                    unitPrice = l.UnitPrice,
+                    taxAmount = l.TaxAmount
+                }).ToArray()
+            });
+
+            _showOrderForm = false;
+            _orderDetail = created;
+            Notify($"Purchase order {created.Number} created.");
+            await Task.WhenAll(LoadOrders(1), LoadDashboardAsync(), LoadVendors(_vendors?.Page ?? 1));
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task OpenOrderDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _showCancelForm = false;
+            _orderDetail = await Api.GetAsync<PurchaseOrderDto>($"/api/v1/procurement/purchase-orders/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseOrderDetail()
+    {
+        _orderDetail = null;
+        _showCancelForm = false;
+        _cancelReason = string.Empty;
+        _formError = null;
+    }
+
+    private async Task IssueOrderAsync()
+    {
+        if (_orderDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _orderDetail = await Api.PostAsync<PurchaseOrderDto>(
+                $"/api/v1/procurement/purchase-orders/{_orderDetail.Id}/issue", new { });
+            Notify("Purchase order issued.");
+            await Task.WhenAll(LoadOrders(_orders?.Page ?? 1), LoadDashboardAsync(), LoadVendors(_vendors?.Page ?? 1));
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenCancelForm()
+    {
+        _cancelReason = string.Empty;
+        _formError = null;
+        _showCancelForm = true;
+    }
+
+    private async Task ConfirmCancelAsync()
+    {
+        if (_orderDetail is null) return;
+        if (string.IsNullOrWhiteSpace(_cancelReason))
+        {
+            _formError = "Enter a reason before cancelling the order.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _orderDetail = await Api.PostAsync<PurchaseOrderDto>(
+                $"/api/v1/procurement/purchase-orders/{_orderDetail.Id}/cancel",
+                new { reason = _cancelReason.Trim() });
+            _showCancelForm = false;
+            Notify("Purchase order cancelled.", "toast-info");
+            await Task.WhenAll(LoadOrders(_orders?.Page ?? 1), LoadDashboardAsync(), LoadVendors(_vendors?.Page ?? 1));
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- goods receipts -------------------------------------------------
+
+    private void OpenReceiveForm()
+    {
+        if (_orderDetail is null) return;
+
+        _receivingOrder = _orderDetail;
+        _receiveForm = new ReceiveForm
+        {
+            ReceivedBy = "Site store",
+            Lines = _orderDetail.Lines
+                .Where(l => l.Remaining > 0)
+                .Select(l => new ReceiveLineForm
+                {
+                    LineId = l.Id,
+                    Description = l.Description,
+                    Ordered = l.Quantity,
+                    Received = l.QuantityReceived,
+                    Remaining = l.Remaining
+                })
+                .ToList()
+        };
+        _formError = null;
+        _showReceiveForm = true;
+    }
+
+    private void CloseReceiveForm()
+    {
+        _showReceiveForm = false;
+        _receivingOrder = null;
+        _formError = null;
+    }
+
+    private async Task SaveReceiveAsync()
+    {
+        if (_receivingOrder is null) return;
+
+        var picked = _receiveForm.Lines.Where(l => l.Quantity > 0).ToArray();
+        if (picked.Length == 0)
+        {
+            _formError = "Enter at least one received quantity.";
+            return;
+        }
+
+        var over = picked.FirstOrDefault(l => l.Quantity > l.Remaining);
+        if (over is not null)
+        {
+            _formError = $"Cannot receive more than {over.Remaining:N2} of \"{over.Description}\".";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var orderId = _receivingOrder.Id;
+            await Api.PostAsync<GoodsReceiptDto>(
+                $"/api/v1/procurement/purchase-orders/{orderId}/receipts",
+                new
+                {
+                    purchaseOrderId = orderId,
+                    date = _receiveForm.Date.ToString("yyyy-MM-dd"),
+                    receivedBy = Clean(_receiveForm.ReceivedBy),
+                    notes = Clean(_receiveForm.Notes),
+                    lines = picked.Select(l => new
+                    {
+                        purchaseOrderLineId = l.LineId,
+                        quantity = l.Quantity
+                    }).ToArray()
+                });
+
+            _showReceiveForm = false;
+            _receivingOrder = null;
+            Notify("Goods receipt posted.");
+            await Task.WhenAll(
+                LoadOrders(_orders?.Page ?? 1),
+                LoadReceipts(1),
+                LoadDashboardAsync(),
+                LoadVendors(_vendors?.Page ?? 1));
+
+            if (_orderDetail is not null)
+            {
+                _orderDetail = await Api.GetAsync<PurchaseOrderDto>(
+                    $"/api/v1/procurement/purchase-orders/{orderId}");
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task OpenReceiptDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _receiptDetail = await Api.GetAsync<GoodsReceiptDto>($"/api/v1/procurement/receipts/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseReceiptDetail() => _receiptDetail = null;
+
+    // ----- helpers --------------------------------------------------------
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "OnHold" => "On hold",
+        "PartiallyReceived" => "Partially received",
+        _ => status
+    };
+
+    private static string NormalizeCurrency(string? currency) =>
+        string.IsNullOrWhiteSpace(currency) ? "USD" : currency.Trim().ToUpperInvariant();
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string Money(decimal value, string? currency = null) =>
+        string.IsNullOrWhiteSpace(currency) ? value.ToString("N2") : $"{value:N2} {currency}";
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class VendorForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Category { get; set; } = "Materials";
+        public string Status { get; set; } = "Active";
+        public string? Email { get; set; }
+        public string? Phone { get; set; }
+        public string? ContactName { get; set; }
+        public string? TaxId { get; set; }
+        public string? Address { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class OrderForm
+    {
+        public string? VendorId { get; set; }
+        public DateTime Date { get; set; } = DateTime.Today;
+        public DateTime ExpectedDate { get; set; } = DateTime.Today.AddDays(14);
+        public string Currency { get; set; } = "USD";
+        public string? Notes { get; set; }
+        public List<OrderLineForm> Lines { get; set; } = [new()];
+    }
+
+    private sealed class OrderLineForm
+    {
+        public string Description { get; set; } = string.Empty;
+        public string Category { get; set; } = "Materials";
+        public decimal Quantity { get; set; } = 1;
+        public decimal UnitPrice { get; set; }
+        public decimal TaxAmount { get; set; }
+    }
+
+    private sealed class ReceiveForm
+    {
+        public DateTime Date { get; set; } = DateTime.Today;
+        public string? ReceivedBy { get; set; }
+        public string? Notes { get; set; }
+        public List<ReceiveLineForm> Lines { get; set; } = [];
+    }
+
+    private sealed class ReceiveLineForm
+    {
+        public Guid LineId { get; set; }
+        public string Description { get; set; } = string.Empty;
+        public decimal Ordered { get; set; }
+        public decimal Received { get; set; }
+        public decimal Remaining { get; set; }
+        public decimal Quantity { get; set; }
+    }
+}

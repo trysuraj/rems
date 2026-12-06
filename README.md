@@ -4,11 +4,11 @@ A working, modular real-estate platform built with **ASP.NET Core Web API (.NET 
 standalone **Blazor WebAssembly** client. The product name, theme, roles, permissions and
 per-user module access are configuration, not code.
 
-The repository currently implements five full business modules — **Properties**, **CRM**,
-**Customers**, **Sales / Revenue Operations** and **Accounting** — plus the **Administration**
-core (users, roles, permissions, branding, audit). The remaining thirteen modules exist in the
-module catalogue, permission catalogue and navigation, and are routed to a roadmap screen until
-they are built.
+The repository currently implements six full business modules — **Properties**, **CRM**,
+**Customers**, **Sales / Revenue Operations**, **Accounting** and **Procurement** — plus the
+**Administration** core (users, roles, permissions, branding, audit). The remaining twelve
+modules exist in the module catalogue, permission catalogue and navigation, and are routed to a
+roadmap screen until they are built.
 
 The full business requirements document is in [`docs/BRD.md`](docs/BRD.md).
 
@@ -98,6 +98,8 @@ rems/
 │  ├─ Rems.Modules.Crm/           # leads, activities, opportunities
 │  ├─ Rems.Modules.Customers/     # customer master, KYC documents, interactions, 360 view
 │  ├─ Rems.Modules.Sales/         # quotes, contracts, payment plans, targets, discounts
+│  ├─ Rems.Modules.Accounting/    # chart of accounts, journals, invoices, receipts, trial balance
+│  ├─ Rems.Modules.Procurement/   # vendors, purchase orders, goods receipts, spend reports
 │  ├─ Rems.Api/                   # minimal API host, JWT, CORS, OpenAPI/Scalar, exception mapping
 │  └─ Rems.Web/                   # Blazor WASM UI, design system, pages, API client
 └─ tests/
@@ -108,7 +110,7 @@ rems/
 ### Dependency direction
 
 ```
-SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales)
+SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement)
                      ↑
                 Infrastructure
                      ↑
@@ -140,7 +142,7 @@ manual and explicit.
 
 - EF Core for writes and transactional reads
 - One `RemsDbContext` in phase 1, with entities isolated by schema:
-  `core`, `audit`, `prop`, `crm`, `crx`, `sor`
+  `core`, `audit`, `prop`, `crm`, `crx`, `sor`, `acc`, `prc`
 - Soft delete, `RowVersion` concurrency tokens, `CreatedAt/By`, `ModifiedAt/By`
 - `AuditSaveChangesInterceptor` writes an immutable audit row for every change, including a
   SHA-256 hash chain (`PrevHash` → `RowHash`)
@@ -270,12 +272,31 @@ module-assignment policy. The client applies the colours at runtime through CSS 
 - Tabbed UI: Overview, Invoices, Receipts, Journals, Chart of accounts and Trial balance, with
   create/detail modals, receipt capture, voiding, posting and account maintenance
 
+### Procurement (`/procurement`, schema `prc`)
+
+- Vendor master with number (`VEN-0001`), category (contractor, materials, professional,
+  logistics, utilities, other) and status (`Active`, `OnHold`, `Inactive`), plus contacts,
+  tax ID and address; vendors with open orders are protected from deactivation
+- Purchase orders (`PO-{year}-0001`) with priced lines (works, materials, services, equipment,
+  fees, other), tax, expected date and a stored `Draft`/`Issued`/`Cancelled` lifecycle; issuing
+  stamps the order and freezes the draft
+- Display status derived from lifecycle and receipts: `Draft`, `Issued`, `PartiallyReceived`,
+  `Received`, `Overdue`, `Cancelled`
+- Goods receipts (`GRN-{year}-0001`) that receive against order lines, never exceed the ordered
+  quantity and roll the parent order into partially or fully received
+- Dashboard with committed spend, received value, spend this month, open orders, pending
+  deliveries and active vendors, plus spend-by-month and spend-by-category charts (each toggling
+  between bar and line), top vendors and recent orders
+- Tabbed UI: Overview, Vendors, Purchase orders and Goods receipts, with create/edit/detail
+  modals, issuing, cancellation with a reason and receipt posting
+- Cross-module lookups are self-contained; Procurement never references another module assembly
+
 ### Module catalogue
 
 `core`, `properties`, `crm`, `customers`, `sales`, `accounting`, `procurement`, `inventory`,
 `investment`, `budgeting`, `assets`, `hr`, `documents`, `messaging`, `marketing`, `workspace`,
-`helpdesk`, `reports`, `settings` — 19 modules in total. Five business modules plus the core are
-implemented; the other thirteen are visible only when granted and lead to a roadmap screen.
+`helpdesk`, `reports`, `settings` — 19 modules in total. Six business modules plus the core are
+implemented; the other twelve are visible only when granted and lead to a roadmap screen.
 
 ---
 
@@ -295,6 +316,7 @@ implemented; the other thirteen are visible only when granted and lead to a road
 | Customers | `/api/v1/customers`, `/{id}`, `/{id}/360`, `/{id}/kyc`, `/{id}/kyc/{documentId}/verify`, `/{id}/kyc/{documentId}/reject`, `/{id}/interactions`, `/{id}/status`, `/summary` |
 | Sales | `/api/v1/sales/dashboard`, `/quotes`, `/quotes/{id}`, `/quotes/{id}/send`, `/accept`, `/reject`, `/convert`, `/contracts`, `/contracts/{id}`, `/submit`, `/activate`, `/suspend`, `/resume`, `/cancel`, `/complete`, `/contracts/{id}/payment-plan`, `/payments`, `/deposit`, `/targets`, `/discounts`, `/lookups/customers`, `/lookups/developments`, `/lookups/plots`, `/lookups/users` |
 | Accounting | `/api/v1/accounting/dashboard`, `/accounts`, `/accounts/options`, `/journals`, `/journals/{id}`, `/journals/{id}/post`, `/invoices`, `/invoices/{id}`, `/invoices/{id}/issue`, `/invoices/{id}/void`, `/invoices/{id}/receipts`, `/receipts`, `/reports/trial-balance`, `/lookups/customers` |
+| Procurement | `/api/v1/procurement/dashboard`, `/vendors`, `/vendors/options`, `/vendors/{id}`, `/purchase-orders`, `/purchase-orders/{id}`, `/purchase-orders/{id}/issue`, `/purchase-orders/{id}/cancel`, `/purchase-orders/{id}/receipts`, `/receipts`, `/receipts/{id}` |
 
 All list endpoints are paginated (`page`, `pageSize`, `search`, module-specific filters).
 
@@ -312,9 +334,10 @@ dotnet test tests/Rems.ArchitectureTests/Rems.ArchitectureTests.csproj
 The unit tests cover plot lifecycle invariants, reservation rules, development creation,
 catalogue consistency, customer aggregate/KYC/interaction rules, idempotent lead conversion,
 AES-256-GCM secret protection, sales quote/contract/payment-plan/target/discount invariants,
-accounting journal balance/posting rules, invoice totals/payment/void/terms invariants, and
-EF Core aggregate-child tracking (new status-history, reservation-extension, KYC and instalment
-rows are inserted, never updated). The architecture tests enforce:
+accounting journal balance/posting rules, invoice totals/payment/void/terms invariants,
+procurement vendor/order/receipt invariants (issue, over-receipt and cancellation guards), and
+EF Core aggregate-child tracking (new status-history, reservation-extension, KYC, instalment,
+purchase-order-line and receipt-line rows are inserted, never updated). The architecture tests enforce:
 
 - SharedKernel has no platform dependencies
 - Core does not reference Infrastructure, the API or modules
@@ -366,7 +389,7 @@ current key is committed only so the demo runs out of the box.
 - **Multitenancy is out of scope** for this phase; the data model is single-organisation.
 - One shared `RemsDbContext` is used; module schemas keep boundaries enforceable and a split
   into per-module contexts remains possible without changing handlers.
-- Thirteen catalogue modules are planned, not built. They are navigable to a roadmap page and
+- Twelve catalogue modules are planned, not built. They are navigable to a roadmap page and
   their permissions can already be granted.
 - Automated instalment invoicing from sales contracts, revenue-recognition schedules, the
   configurable approval engine, contract amendments, cancellations/refunds, document
@@ -375,6 +398,9 @@ current key is committed only so the demo runs out of the box.
   trial balance are complete.
 - Customer statements, dunning, promise-to-pay, disputes and the customer self-service portal
   are deliberately deferred; the customer master, KYC, interactions and 360° view are complete.
+- Procurement RFQs, supplier invoices and three-way matching, purchase requisitions and approval
+  routing are deliberately deferred; the vendor master, purchase orders, goods receipts and
+  committed-spend reporting are complete.
 - No git history is included; the repository is a plain working tree.
 
 ---

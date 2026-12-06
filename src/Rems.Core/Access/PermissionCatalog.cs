@@ -89,6 +89,13 @@ public static class PermissionCatalog
         Add("accounting", "dashboard", "read");
         Add("accounting", "lookups", "read");
 
+        // Procurement / Supply chain (PRC)
+        Add("procurement", "vendors", "read", "create", "update");
+        Add("procurement", "orders", "read", "create", "issue", "cancel");
+        Add("procurement", "receipts", "read", "create");
+        Add("procurement", "reports", "read");
+        Add("procurement", "dashboard", "read");
+
         // Every other shipped module gets a read + manage baseline so role composition works
         // before the module is implemented.
         foreach (var module in ModuleCatalog.All.Where(m => !m.IsCore))
@@ -100,6 +107,7 @@ public static class PermissionCatalog
                 "customers" => null,
                 "sales" => null,
                 "accounting" => null,
+                "procurement" => null,
                 "hr" => "employees",
                 "documents" => "documents",
                 "settings" => "lookups",

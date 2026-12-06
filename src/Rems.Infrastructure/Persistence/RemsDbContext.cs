@@ -5,6 +5,7 @@ using Rems.Core.Persistence;
 using Rems.Modules.Accounting.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Customers.Domain;
+using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
 using Rems.SharedKernel.Abstractions;
@@ -64,6 +65,12 @@ public sealed class RemsDbContext(
     public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
     public DbSet<Receipt> Receipts => Set<Receipt>();
 
+    public DbSet<Vendor> Vendors => Set<Vendor>();
+    public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
+    public DbSet<PurchaseOrderLine> PurchaseOrderLines => Set<PurchaseOrderLine>();
+    public DbSet<GoodsReceipt> GoodsReceipts => Set<GoodsReceipt>();
+    public DbSet<GoodsReceiptLine> GoodsReceiptLines => Set<GoodsReceiptLine>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -76,6 +83,7 @@ public sealed class RemsDbContext(
         ConfigureCustomers(modelBuilder);
         ConfigureSales(modelBuilder);
         ConfigureAccounting(modelBuilder);
+        ConfigureProcurement(modelBuilder);
 
         ApplySoftDeleteAndConcurrency(modelBuilder);
     }
@@ -787,6 +795,95 @@ public sealed class RemsDbContext(
             e.HasIndex(x => x.InvoiceId);
             e.HasIndex(x => x.CustomerId);
             e.HasIndex(x => x.Date);
+        });
+    }
+
+    private static void ConfigureProcurement(ModelBuilder b)
+    {
+        b.Entity<Vendor>(e =>
+        {
+            e.ToTable("Vendors", "prc");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Category).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Email).HasMaxLength(200);
+            e.Property(x => x.Phone).HasMaxLength(50);
+            e.Property(x => x.ContactName).HasMaxLength(120);
+            e.Property(x => x.TaxId).HasMaxLength(60);
+            e.Property(x => x.Address).HasMaxLength(400);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Name);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Category);
+        });
+
+        b.Entity<PurchaseOrder>(e =>
+        {
+            e.ToTable("PurchaseOrders", "prc");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.SubTotal).HasPrecision(18, 2);
+            e.Property(x => x.TaxTotal).HasPrecision(18, 2);
+            e.Property(x => x.Total).HasPrecision(18, 2);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Property(x => x.CancelReason).HasMaxLength(500);
+            e.Ignore(x => x.IsFullyReceived);
+            e.Ignore(x => x.HasReceipts);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.VendorId);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Date);
+            e.HasIndex(x => x.ExpectedDate);
+            e.HasMany(x => x.Lines).WithOne(l => l.PurchaseOrder!)
+                .HasForeignKey(l => l.PurchaseOrderId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Receipts).WithOne(r => r.PurchaseOrder!)
+                .HasForeignKey(r => r.PurchaseOrderId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<PurchaseOrderLine>(e =>
+        {
+            e.ToTable("PurchaseOrderLines", "prc");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Description).HasMaxLength(300).IsRequired();
+            e.Property(x => x.Category).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Quantity).HasPrecision(18, 2);
+            e.Property(x => x.UnitPrice).HasPrecision(18, 2);
+            e.Property(x => x.TaxAmount).HasPrecision(18, 2);
+            e.Property(x => x.LineTotal).HasPrecision(18, 2);
+            e.Property(x => x.QuantityReceived).HasPrecision(18, 2);
+            e.Ignore(x => x.Remaining);
+            e.HasIndex(x => x.PurchaseOrderId);
+        });
+
+        b.Entity<GoodsReceipt>(e =>
+        {
+            e.ToTable("GoodsReceipts", "prc");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.ReceivedBy).HasMaxLength(120);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Property(x => x.TotalQuantity).HasPrecision(18, 2);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.PurchaseOrderId);
+            e.HasIndex(x => x.VendorId);
+            e.HasIndex(x => x.Date);
+            e.HasMany(x => x.Lines).WithOne(l => l.GoodsReceipt!)
+                .HasForeignKey(l => l.GoodsReceiptId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<GoodsReceiptLine>(e =>
+        {
+            e.ToTable("GoodsReceiptLines", "prc");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Description).HasMaxLength(300).IsRequired();
+            e.Property(x => x.Quantity).HasPrecision(18, 2);
+            e.HasIndex(x => x.GoodsReceiptId);
+            e.HasIndex(x => x.PurchaseOrderLineId);
         });
     }
 

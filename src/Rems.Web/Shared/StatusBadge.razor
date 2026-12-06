@@ -1,15 +1,16 @@
-<span class="badge @CssClass">@Status</span>
+<span class="badge @CssClass">@(Label ?? Status)</span>
 
 @code {
     [Parameter] public string Status { get; set; } = string.Empty;
+    [Parameter] public string? Label { get; set; }
 
     private string CssClass => Status.ToLowerInvariant() switch
     {
-        "available" or "active" or "won" or "completed" or "verified" or "low" or "accepted" or "paid" or "approved" => "badge-success",
-        "reserved" or "qualified" or "visitsscheduled" or "negotiation" or "selling" or "onboarding" or "pending" or "medium" or "sent" or "pendingapproval" or "partpaid" or "due" => "badge-warning",
-        "sold" or "handedover" or "converted" or "transferred" => "badge-info",
+        "available" or "active" or "won" or "completed" or "verified" or "low" or "accepted" or "paid" or "approved" or "received" => "badge-success",
+        "reserved" or "qualified" or "visitsscheduled" or "negotiation" or "selling" or "onboarding" or "pending" or "medium" or "sent" or "pendingapproval" or "partpaid" or "due" or "partiallyreceived" or "onhold" => "badge-warning",
+        "sold" or "handedover" or "converted" or "transferred" or "issued" => "badge-info",
         "cancelled" or "lost" or "expired" or "withdrawn" or "suspended" or "closed" or "blacklisted" or "rejected" or "high" or "overdue" => "badge-danger",
-        "new" or "contacted" or "planned" or "notstarted" or "draft" or "waived" => "badge-neutral",
+        "new" or "contacted" or "planned" or "notstarted" or "draft" or "waived" or "inactive" => "badge-neutral",
         _ => "badge-neutral"
     };
 }

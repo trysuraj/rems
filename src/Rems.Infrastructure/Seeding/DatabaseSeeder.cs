@@ -7,6 +7,7 @@ using Rems.Infrastructure.Persistence;
 using Rems.Modules.Accounting.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Customers.Domain;
+using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
 using Rems.SharedKernel.Abstractions;
@@ -107,7 +108,7 @@ public sealed class DatabaseSeeder(
                 "Full platform configuration and all business modules.", ["*"], ["*"]),
             new RoleDefinition("COMPANY_ADMIN", "Company Administrator",
                 "Structure, users and branding with broad business access.",
-                ["core.*", "properties.*", "crm.*", "customers.*", "sales.*", "accounting.*", "reports.*", "settings.*"], ["*"]),
+                ["core.*", "properties.*", "crm.*", "customers.*", "sales.*", "accounting.*", "procurement.*", "reports.*", "settings.*"], ["*"]),
             new RoleDefinition("SALES_DIRECTOR", "Sales Director",
                 "Revenue ownership, pricing approvals and sales performance.",
                 ["sales.*", "customers.*", "properties.*", "reports.*"],
@@ -361,6 +362,11 @@ public sealed class DatabaseSeeder(
         if (!await db.GlAccounts.AnyAsync(ct))
         {
             await SeedAccountingAsync(ct);
+        }
+
+        if (!await db.Vendors.AnyAsync(ct))
+        {
+            await SeedProcurementAsync(ct);
         }
     }
 
@@ -1039,6 +1045,174 @@ public sealed class DatabaseSeeder(
             (Account("5200"), "Marketing accrual for the current month", 15_000m, 0m),
             (Account("2200"), "Accrued supplier balance", 0m, 15_000m)
         ], post: false);
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedProcurementAsync(CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var year = now.Year;
+
+        var admin = await db.Users.FirstOrDefaultAsync(u => u.Email == "admin@rems.local", ct);
+        var issuedBy = admin?.Id;
+
+        // ----- vendor master ------------------------------------------------------
+        var vendors = new List<Vendor>
+        {
+            Vendor.Create("VEN-0001", "Coastline Civil Works", VendorCategory.Contractor,
+                "accounts@coastline.co.tz", "+255 22 555 0101", "Amina Hassan",
+                "TIN-100-201-301", "Plot 12, Nyerere Road, Dar es Salaam",
+                "Civil works, boundary walls and site preparation."),
+            Vendor.Create("VEN-0002", "Tanga Cement & Aggregates", VendorCategory.Materials,
+                "sales@tangacement.co.tz", "+255 27 555 0142", "Joseph Mwita",
+                "TIN-100-311-402", "Industrial Area, Tanga",
+                "Cement, sand, aggregates and structural materials."),
+            Vendor.Create("VEN-0003", "Mwanza Legal Partners", VendorCategory.Professional,
+                "clients@mwnzalaw.co.tz", "+255 28 555 0188", "Grace Mushi",
+                "TIN-100-422-503", "Kenyatta Road, Mwanza",
+                "Conveyancing, due diligence and land advisory."),
+            Vendor.Create("VEN-0004", "Eastway Logistics", VendorCategory.Logistics,
+                "dispatch@eastway.co.tz", "+255 22 555 0166", "Rashid Atu",
+                "TIN-100-533-604", "Port Access Road, Dar es Salaam",
+                "Haulage, equipment transport and site deliveries."),
+            Vendor.Create("VEN-0005", "PowerGrid Utilities", VendorCategory.Utilities,
+                "service@powergrid.co.tz", "+255 22 555 0177", "Neema Kileo",
+                "TIN-100-644-705", "Ubungo Industrial Park, Dar es Salaam",
+                "Power and water connections for new developments."),
+            Vendor.Create("VEN-0006", "GreenScape Landscaping", VendorCategory.Other,
+                "hello@greenscape.co.tz", "+255 22 555 0199", "Peter Lwanga",
+                "TIN-100-755-806", "Mbezi Beach, Dar es Salaam",
+                "Landscaping and external works. Currently inactive.")
+        };
+
+        db.Vendors.AddRange(vendors);
+
+        var byNumber = vendors.ToDictionary(v => v.Number);
+        Vendor V(string number) => byNumber[number];
+
+        V("VEN-0005").Status = VendorStatus.OnHold;
+        V("VEN-0006").Status = VendorStatus.Inactive;
+
+        // ----- purchase order + receipt helpers -----------------------------------
+        (string Description, SpendCategory Category, decimal Quantity, decimal UnitPrice, decimal TaxAmount) Line(
+            string description, SpendCategory category, decimal quantity, decimal unitPrice)
+        {
+            var tax = decimal.Round(quantity * unitPrice * 0.18m, 2, MidpointRounding.AwayFromZero);
+            return (description, category, quantity, unitPrice, tax);
+        }
+
+        var orderSequence = 0;
+        PurchaseOrder Order(
+            string vendorNumber,
+            DateOnly date,
+            DateOnly expected,
+            params (string Description, SpendCategory Category, decimal Quantity, decimal UnitPrice, decimal TaxAmount)[] lines)
+        {
+            orderSequence++;
+            var order = PurchaseOrder.Create(
+                $"PO-{year}-{orderSequence:0000}",
+                V(vendorNumber).Id,
+                date,
+                expected,
+                "USD",
+                null,
+                now);
+
+            order.ReplaceLines(lines.Select(l => PurchaseOrderLine.Create(
+                l.Description, l.Category, l.Quantity, l.UnitPrice, l.TaxAmount)));
+
+            db.PurchaseOrders.Add(order);
+            return order;
+        }
+
+        var receiptSequence = 0;
+        void Receive(
+            PurchaseOrder order,
+            DateOnly date,
+            string receivedBy,
+            params (Guid LineId, decimal Quantity)[] lines)
+        {
+            receiptSequence++;
+
+            foreach (var (lineId, quantity) in lines)
+            {
+                order.Lines.First(l => l.Id == lineId).Receive(quantity);
+            }
+
+            var receipt = GoodsReceipt.Create(
+                $"GRN-{year}-{receiptSequence:0000}",
+                order.Id,
+                order.VendorId,
+                date,
+                receivedBy,
+                null);
+
+            receipt.ReplaceLines(lines.Select(l => GoodsReceiptLine.Create(
+                l.LineId,
+                order.Lines.First(x => x.Id == l.LineId).Description,
+                l.Quantity)));
+
+            db.GoodsReceipts.Add(receipt);
+        }
+
+        // ----- purchase orders ----------------------------------------------------
+        // 1: fully received materials order.
+        var po1 = Order("VEN-0002", today.AddDays(-60), today.AddDays(-45),
+            Line("Cement 50kg bags — Phase 2", SpendCategory.Materials, 400m, 12.5m),
+            Line("River sand (tonnes)", SpendCategory.Materials, 60m, 28m));
+        po1.Issue(now, issuedBy);
+        var po1Lines = po1.Lines.ToList();
+        Receive(po1, today.AddDays(-40), "Site store — J. Mwita",
+            (po1Lines[0].Id, po1Lines[0].Quantity),
+            (po1Lines[1].Id, po1Lines[1].Quantity));
+
+        // 2: partially received logistics order.
+        var po2 = Order("VEN-0004", today.AddDays(-45), today.AddDays(-30),
+            Line("Site haulage trips", SpendCategory.Services, 40m, 95m),
+            Line("Equipment transport", SpendCategory.Equipment, 10m, 220m));
+        po2.Issue(now, issuedBy);
+        var po2Lines = po2.Lines.ToList();
+        Receive(po2, today.AddDays(-28), "Logistics desk — R. Atu",
+            (po2Lines[0].Id, 25m));
+
+        // 3: issued and overdue with no deliveries.
+        var po3 = Order("VEN-0001", today.AddDays(-40), today.AddDays(-20),
+            Line("Boundary wall construction (m)", SpendCategory.Works, 180m, 145m),
+            Line("Gatehouse works", SpendCategory.Works, 1m, 12_500m));
+        po3.Issue(now, issuedBy);
+
+        // 4: draft awaiting approval.
+        Order("VEN-0003", today.AddDays(-5), today.AddDays(10),
+            Line("Conveyancing services", SpendCategory.Fees, 1m, 8_000m),
+            Line("Due diligence report", SpendCategory.Fees, 1m, 3_500m));
+
+        // 5: fully received materials order from an earlier phase.
+        var po5 = Order("VEN-0002", today.AddDays(-90), today.AddDays(-75),
+            Line("Roofing sheets", SpendCategory.Materials, 320m, 18m),
+            Line("Timber beams", SpendCategory.Materials, 150m, 22m));
+        po5.Issue(now, issuedBy);
+        var po5Lines = po5.Lines.ToList();
+        Receive(po5, today.AddDays(-72), "Site store — J. Mwita",
+            (po5Lines[0].Id, po5Lines[0].Quantity),
+            (po5Lines[1].Id, po5Lines[1].Quantity));
+
+        // 6: cancelled order.
+        var po6 = Order("VEN-0006", today.AddDays(-30), today.AddDays(-15),
+            Line("Landscaping of show garden", SpendCategory.Services, 1m, 6_500m));
+        po6.Issue(now, issuedBy);
+        po6.Cancel("Scope merged into the main works contract.", now);
+
+        // 7: issued and current.
+        var po7 = Order("VEN-0005", today.AddDays(-3), today.AddDays(12),
+            Line("Electricity connection — Phase 2", SpendCategory.Other, 1m, 4_200m),
+            Line("Water meter installations", SpendCategory.Other, 12m, 180m));
+        po7.Issue(now, issuedBy);
+
+        // 8: draft awaiting approval.
+        Order("VEN-0001", today.AddDays(-2), today.AddDays(20),
+            Line("Site survey and setting out", SpendCategory.Works, 1m, 5_500m));
 
         await db.SaveChangesAsync(ct);
     }

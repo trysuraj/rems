@@ -765,3 +765,145 @@ public sealed record InvoiceDto(
     IReadOnlyList<InvoiceLineDto> Lines,
     IReadOnlyList<ReceiptDto> Receipts,
     DateTimeOffset? CreatedAt);
+
+// ----- procurement --------------------------------------------------------
+
+public sealed record ProcurementChartPointDto(string Label, decimal Value);
+
+public sealed record VendorSpendDto(
+    Guid VendorId,
+    string VendorName,
+    decimal Spend,
+    int Orders);
+
+public sealed record RecentPurchaseOrderDto(
+    Guid Id,
+    string Number,
+    string VendorName,
+    decimal Total,
+    string Status,
+    DateOnly Date,
+    DateOnly ExpectedDate);
+
+public sealed record ProcurementDashboardDto(
+    decimal CommittedSpend,
+    decimal ReceivedValue,
+    decimal ThisMonthSpend,
+    int OpenOrders,
+    int PendingReceipts,
+    int ActiveVendors,
+    IReadOnlyList<ProcurementChartPointDto> SpendByMonth,
+    IReadOnlyList<ProcurementChartPointDto> SpendByCategory,
+    IReadOnlyList<VendorSpendDto> TopVendors,
+    IReadOnlyList<RecentPurchaseOrderDto> RecentOrders);
+
+public sealed record VendorDto(
+    Guid Id,
+    string Number,
+    string Name,
+    string Category,
+    string Status,
+    string? Email,
+    string? Phone,
+    string? ContactName,
+    string? TaxId,
+    string? Address,
+    string? Notes,
+    int OrderCount,
+    decimal CommittedSpend,
+    DateTimeOffset? CreatedAt);
+
+public sealed record VendorListItemDto(
+    Guid Id,
+    string Number,
+    string Name,
+    string Category,
+    string Status,
+    string? Email,
+    string? Phone,
+    int OrderCount,
+    decimal CommittedSpend);
+
+public sealed record VendorOptionDto(Guid Id, string Number, string Name, string Status);
+
+public sealed record PurchaseOrderLineDto(
+    Guid Id,
+    string Description,
+    string Category,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal TaxAmount,
+    decimal LineTotal,
+    decimal QuantityReceived,
+    decimal Remaining);
+
+public sealed record GoodsReceiptSummaryDto(
+    Guid Id,
+    string Number,
+    DateOnly Date,
+    string? ReceivedBy,
+    decimal TotalQuantity);
+
+public sealed record PurchaseOrderListItemDto(
+    Guid Id,
+    string Number,
+    Guid VendorId,
+    string VendorName,
+    DateOnly Date,
+    DateOnly ExpectedDate,
+    string Currency,
+    decimal Total,
+    string Status,
+    DateTimeOffset? IssuedAt);
+
+public sealed record PurchaseOrderDto(
+    Guid Id,
+    string Number,
+    Guid VendorId,
+    string VendorName,
+    string VendorNumber,
+    DateOnly Date,
+    DateOnly ExpectedDate,
+    string Currency,
+    string Status,
+    decimal SubTotal,
+    decimal TaxTotal,
+    decimal Total,
+    string? Notes,
+    DateTimeOffset? IssuedAt,
+    DateTimeOffset? CancelledAt,
+    string? CancelReason,
+    IReadOnlyList<PurchaseOrderLineDto> Lines,
+    IReadOnlyList<GoodsReceiptSummaryDto> Receipts,
+    DateTimeOffset? CreatedAt);
+
+public sealed record GoodsReceiptLineDto(
+    Guid Id,
+    Guid PurchaseOrderLineId,
+    string Description,
+    decimal Quantity);
+
+public sealed record GoodsReceiptListItemDto(
+    Guid Id,
+    string Number,
+    Guid PurchaseOrderId,
+    string OrderNumber,
+    Guid VendorId,
+    string VendorName,
+    DateOnly Date,
+    string? ReceivedBy,
+    decimal TotalQuantity);
+
+public sealed record GoodsReceiptDto(
+    Guid Id,
+    string Number,
+    Guid PurchaseOrderId,
+    string OrderNumber,
+    Guid VendorId,
+    string VendorName,
+    DateOnly Date,
+    string? ReceivedBy,
+    string? Notes,
+    decimal TotalQuantity,
+    IReadOnlyList<GoodsReceiptLineDto> Lines,
+    DateTimeOffset? CreatedAt);

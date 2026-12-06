@@ -22,6 +22,7 @@
 | 0.5 | 29 Nov 2026 | Product Office | Platform, Properties, CRM and Customers requirements |
 | 0.9 | 30 Nov 2026 | Product Office | Sales / Revenue Operations requirements and access model |
 | 1.0 | 1 Dec 2026 | Product Office | Baseline for the implemented platform and forward roadmap |
+| 1.1 | 5 Dec 2026 | Product Office | Accounting and Procurement delivered; module counts and API surface updated |
 
 ### Approval
 
@@ -62,11 +63,13 @@ manager and an auditor see different applications built from the same product.
    cross-module lookups.
 6. **Accounting** — chart of accounts, double-entry journals, sales invoices and receivables,
    receipts, automatic ledger posting, aging, revenue reporting and trial balance.
+7. **Procurement** — vendor master, purchase orders, goods receipts, committed-spend reporting
+   and a supply-chain dashboard.
 
-The remaining thirteen catalogue modules — Procurement, Inventory, Investment, Budgeting, Assets,
-HR, Documents, Messaging, Marketing, Workspace, Help Desk, Reports and Settings — are registered
-in the module and permission catalogues and are deliberately routed to a roadmap screen until they
-are built. Their permissions can already be composed into roles.
+The remaining twelve catalogue modules — Inventory, Investment, Budgeting, Assets, HR, Documents,
+Messaging, Marketing, Workspace, Help Desk, Reports and Settings — are registered in the module and
+permission catalogues and are deliberately routed to a roadmap screen until they are built. Their
+permissions can already be composed into roles.
 
 The business outcome is a single source of truth in which **every plot, quotation, contract,
 instalment, customer interaction and access change is attributable, permissioned and audited**.
@@ -145,6 +148,8 @@ slow approvals, failed audits and no executive visibility.
 | CRM | Leads, lead lifecycle, activities, conversion to customer, opportunities |
 | Customers | Customer master, lifecycle, KYC, interactions, 360° view, encrypted identifiers |
 | Sales | Quotes, quote lines, quote lifecycle, contracts, contract lines, contract lifecycle, payment plans, instalments, deposits, payments, targets, discount requests, sales dashboard, lookups |
+| Accounting | Chart of accounts, journals, sales invoices, receipts, automatic ledger posting, trial balance, receivables and revenue reporting |
+| Procurement | Vendors, purchase orders, goods receipts, issue/cancel lifecycle, committed-spend reporting, procurement dashboard |
 | Security | Server-side module and permission enforcement, deny precedence, sensitive-field masking |
 | Audit | Hash-chained audit rows for every material change, with filters and verification |
 | UX | Responsive Blazor client, custom design system, white sidebar and card surfaces, teal/amber brand |
@@ -155,8 +160,8 @@ slow approvals, failed audits and no executive visibility.
 These are designed for, referenced in the data model or explicitly excluded from the current build.
 They are documented as roadmap items, not delivered behaviour.
 
-- Invoicing, receipts, credit notes and accounting posting.
-- Revenue recognition schedules and accounting period close.
+- Credit notes, revenue recognition schedules and accounting period close.
+- Procurement RFQs, purchase requisitions, supplier invoices and three-way matching.
 - A configurable, multi-step approval engine for contracts, amendments and cancellations.
 - Contract amendments after activation.
 - Cancellation refund calculation and approval workflow.
@@ -170,8 +175,8 @@ They are documented as roadmap items, not delivered behaviour.
 - Email/SMS/WhatsApp notifications.
 - Payment gateway and bank reconciliation.
 - Multi-currency exchange-rate capture at activation.
-- The remaining thirteen modules (Procurement, Inventory, Investment, Budgeting, Assets, HR,
-  Documents, Messaging, Marketing, Workspace, Help Desk, Reports, Settings).
+- The remaining twelve modules (Inventory, Investment, Budgeting, Assets, HR, Documents,
+  Messaging, Marketing, Workspace, Help Desk, Reports, Settings).
 
 ### 3.3 Out of scope — all phases
 
@@ -193,6 +198,7 @@ They are documented as roadmap items, not delivered behaviour.
 | Per-user module assignment is an allow-list | Least privilege by default; explicit grants override role bundles |
 | Sales reads other modules through Dapper/contracts | Avoids assembly references between modules and keeps read models fast |
 | Accounting is a separate vertical-slice module | Keeps the ledger, receivables and journals isolated behind a narrow contract; contract-to-invoice automation can follow without coupling Sales to ledger internals |
+| Procurement is a separate vertical-slice module | Owns vendors, orders and receipts behind a narrow contract; supplier invoicing and three-way matching can attach later without coupling Accounting to procurement internals |
 
 ---
 
@@ -264,7 +270,7 @@ financial agreement that binds the two.
 | 4 | Customers | `customers` | `crx` | `/customers` | Implemented |
 | 5 | Sales / Revenue Operations | `sales` | `sor` | `/sales` | Implemented |
 | 6 | Accounting | `accounting` | `acc` | `/accounting` | Implemented |
-| 7 | Procurement | `procurement` | future | `/procurement` | Planned |
+| 7 | Procurement | `procurement` | `prc` | `/procurement` | Implemented |
 | 8 | Inventory | `inventory` | future | `/inventory` | Planned |
 | 9 | Investment | `investment` | future | `/investment` | Planned |
 | 10 | Budgeting | `budgeting` | future | `/budgeting` | Planned |
@@ -287,9 +293,9 @@ Blazor WebAssembly client
 ASP.NET Core Web API (minimal APIs, JWT)
         │
         ├── Core (identity, access, audit, dispatcher, dashboard)
-        ├── Modules (Properties, CRM, Customers, Sales)
+        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement)
         ├── Infrastructure (EF Core, Dapper, migrations, seeding, interceptors)
-        └── SQL Server (schemas: core, audit, prop, crm, crx, sor)
+        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc)
 ```
 
 - **Vertical slices**: each feature contains its command/query, validator, handler and DTOs.
@@ -544,7 +550,69 @@ dependency on them.
 | FR-SOR-102 | List users who can act as sales representatives. | Must | Implemented |
 | FR-SOR-103 | Lookups require the `sales.lookups.read` permission and return only the fields needed by the UI. | Must | Implemented |
 
-### 6.7 Audit and compliance
+### 6.7 Accounting (`accounting`)
+
+Accounting owns the ledger and receivables: a chart of accounts, double-entry journals, sales
+invoices, receipts and trial balance. It reads customers across the module boundary through a
+lookup and never references the Sales assembly.
+
+#### 6.7.1 Chart of accounts and journals
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-ACC-001 | Maintain a chart of accounts with code, name, type, parent, postable flag and active flag. | Must | Implemented |
+| FR-ACC-002 | Account codes are unique and stable; header accounts cannot receive postings. | Must | Implemented |
+| FR-ACC-003 | Create balanced double-entry journals with at least two lines. | Must | Implemented |
+| FR-ACC-004 | A journal posts only when total debits equal total credits. | Must | Implemented |
+| FR-ACC-005 | Journal lifecycle is Draft → Posted; a posted journal cannot be edited. | Must | Implemented |
+| FR-ACC-006 | Generate journal numbers automatically and keep them gap-free. | Must | Implemented |
+| FR-ACC-007 | Trial balance is derived from posted journal lines and balances to zero. | Must | Implemented |
+
+#### 6.7.2 Invoices and receipts
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-ACC-020 | Create a sales invoice with priced lines, tax, terms and due date. | Must | Implemented |
+| FR-ACC-021 | Invoice lifecycle is Draft → Issued → Void; display status is derived from amounts and dates. | Must | Implemented |
+| FR-ACC-022 | Issuing an invoice posts receivables, revenue and VAT to the ledger. | Must | Implemented |
+| FR-ACC-023 | Voiding reverses the posting and is blocked once a payment is recorded. | Must | Implemented |
+| FR-ACC-024 | Record receipts against an invoice with method, reference and notes. | Must | Implemented |
+| FR-ACC-025 | A receipt cannot exceed the outstanding balance and posts cash/bank against receivables. | Must | Implemented |
+| FR-ACC-026 | Dashboard shows receivables, overdue, cash and invoiced totals, revenue by month and aging, each chart toggling bar/line. | Should | Implemented |
+| FR-ACC-027 | Credit notes, period close and multi-currency ledger. | Should | Planned |
+
+### 6.8 Procurement (`procurement`)
+
+Procurement owns the supplier relationship and the purchase-to-receipt flow: the vendor master,
+purchase orders, goods receipts and committed-spend reporting. It is self-contained and reads no
+other module's assembly.
+
+#### 6.8.1 Vendors
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-PRC-001 | Maintain a vendor master with a generated `VEN-####` number, name, category and status. | Must | Implemented |
+| FR-PRC-002 | Categories: Contractor, Materials, Professional, Logistics, Utilities, Other. | Must | Implemented |
+| FR-PRC-003 | Status: Active, On Hold, Inactive; inactive vendors cannot receive new orders. | Must | Implemented |
+| FR-PRC-004 | Store contact name, email, phone, tax ID, address and notes. | Should | Implemented |
+| FR-PRC-005 | List vendors with search and category/status filters and pagination. | Must | Implemented |
+
+#### 6.8.2 Purchase orders and receipts
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-PRC-020 | Create a purchase order for a vendor with dated, priced lines and tax. | Must | Implemented |
+| FR-PRC-021 | Generate order numbers in the form `PO-YYYY-####`. | Must | Implemented |
+| FR-PRC-022 | Order lifecycle is Draft → Issued → Cancelled; issuing stamps actor and time and freezes the draft. | Must | Implemented |
+| FR-PRC-023 | The expected date cannot precede the order date; lines require a description and positive quantity. | Must | Implemented |
+| FR-PRC-024 | Record a goods receipt (`GRN-YYYY-####`) against order lines. | Must | Implemented |
+| FR-PRC-025 | A receipt cannot exceed the ordered quantity and cannot target a cancelled order. | Must | Implemented |
+| FR-PRC-026 | Display status is derived: Draft, Issued, Partially Received, Received, Overdue, Cancelled. | Must | Implemented |
+| FR-PRC-027 | Cancellation requires a reason and is blocked once goods have been received. | Must | Implemented |
+| FR-PRC-028 | Dashboard shows committed spend, received value, month spend, open orders and active vendors, with bar/line charts. | Should | Implemented |
+| FR-PRC-029 | RFQs, purchase requisitions, supplier invoices and three-way matching. | Should | Planned |
+
+### 6.9 Audit and compliance
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -558,7 +626,7 @@ dependency on them.
 | FR-AUD-008 | Domain events are written to an outbox in the same transaction as the change. | Should | Implemented |
 | FR-AUD-009 | Audit retention and legal hold policies are configurable. | Could | Planned |
 
-### 6.8 Reporting and analytics
+### 6.10 Reporting and analytics
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -570,15 +638,14 @@ dependency on them.
 | FR-RPT-006 | Saved report views, scheduling and a KPI library. | Could | Planned |
 | FR-RPT-007 | Collections ageing, cancellation analysis, discount analysis, price realisation and backlog reports. | Should | Planned |
 
-### 6.9 Future modules
+### 6.11 Future modules
 
-The remaining thirteen modules are represented in the catalogue with names, short codes, routes,
+The remaining twelve modules are represented in the catalogue with names, short codes, routes,
 descriptions and baseline permissions. Selecting one when granted routes to a roadmap screen.
 Each will be delivered as a vertical-slice module with its own schema, contract and audit trail.
 
 | Module | First-release intent (roadmap) |
 |---|---|
-| Procurement | Vendors, RFQs, purchase orders, goods receipt, three-way match |
 | Inventory | Stores, items, issues, transfers, counts, reorder |
 | Investment | Investors, commitments, capital calls, distributions, IRR |
 | Budgeting | Budgets, forecasts, commitments, variance |
@@ -592,7 +659,7 @@ Each will be delivered as a vertical-slice module with its own schema, contract 
 | Reports | KPI library, saved views, scheduled exports, board packs |
 | Settings | Lookups, sequences, custom fields, localisation |
 
-### 6.10 User experience requirements
+### 6.12 User experience requirements
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -756,6 +823,8 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 | `crm` | CRM | Leads, activities, opportunities |
 | `crx` | Customers | Customers, KYC documents, interactions |
 | `sor` | Sales | Quotes, quote lines, contracts, contract lines, payment plans, instalments, payments, targets, discount requests |
+| `acc` | Accounting | Accounts, journal entries, journal lines, sales invoices, invoice lines, receipts |
+| `prc` | Procurement | Vendors, purchase orders, purchase order lines, goods receipts, goods receipt lines |
 
 No module writes another module's tables directly. Cross-module reads use Dapper projections or
 core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
@@ -815,18 +884,44 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | `SalesTarget` | Period, start/end, scope, scope name/reference, amount, units, currency, notes |
 | `DiscountRequest` | Quote/contract, type, value, reason, status, requester/time, decider/time, notes |
 
-### 8.7 Numbering
+### 8.7 Accounting entities
+
+| Entity | Key attributes |
+|---|---|
+| `GlAccount` | Code, name, type (Asset, Liability, Equity, Revenue, Expense), parent code, description, postable flag, active flag |
+| `JournalEntry` | Number, date, description, reference, currency, source, source id, status, totals, posted by/at, lines |
+| `JournalLine` | Account id/code/name, description, debit, credit |
+| `SalesInvoice` | Number, customer, dates, currency, status, subtotal, tax, total, amount paid, balance, notes, journal entry, issued/voided times and reason, lines, receipts |
+| `SalesInvoiceLine` | Description, quantity, unit price, tax amount, line total |
+| `Receipt` | Number, invoice, customer, date, amount, method, reference, notes, journal entry |
+
+### 8.8 Procurement entities
+
+| Entity | Key attributes |
+|---|---|
+| `Vendor` | Number, name, category, status, contact, email, phone, tax id, address, notes |
+| `PurchaseOrder` | Number, vendor, dates, currency, status, subtotal, tax, total, notes, issued by/at, cancelled at/reason, lines, receipts |
+| `PurchaseOrderLine` | Description, spend category, quantity, unit price, tax amount, line total, quantity received |
+| `GoodsReceipt` | Number, purchase order, vendor, date, received by, notes, lines |
+| `GoodsReceiptLine` | Purchase order line, description, quantity |
+
+### 8.9 Numbering
 
 | Record | Format | Generation |
 |---|---|---|
 | Customer | `CUS-######` | Per organisation, atomic sequence |
 | Quote | `QUO-YYYY-####` | Per year, atomic sequence |
 | Contract | `CTR-YYYY-####` | Per year, atomic sequence |
+| Invoice | `INV-YYYY-####` | Per year, atomic sequence |
+| Journal | `JE-YYYY-####` | Per year, atomic sequence |
+| Vendor | `VEN-####` | Per organisation, atomic sequence |
+| Purchase order | `PO-YYYY-####` | Per year, atomic sequence |
+| Goods receipt | `GRN-YYYY-####` | Per year, atomic sequence |
 | Reservation | Module-defined reference | Per organisation |
 
 Numbers are immutable, unique and never reused, including after cancellation.
 
-### 8.8 Audit and history
+### 8.10 Audit and history
 
 - Every change writes an audit row through a `SaveChangesInterceptor`.
 - Rows include `PrevHash` and `RowHash`; the next row's previous hash must equal the prior row's
@@ -837,7 +932,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Plot status history, KYC decisions, payment receipts and contract lifecycle timestamps provide
   business-level history in addition to the audit chain.
 
-### 8.9 Concurrency and integrity
+### 8.11 Concurrency and integrity
 
 - Aggregate roots carry a row version for optimistic concurrency.
 - Unique filtered indexes prevent a second live contract for the same plot.
@@ -847,7 +942,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Transactions cover multi-table writes (contract + lines, plan + instalments, payment +
   receipt).
 
-### 8.10 Sensitive data
+### 8.12 Sensitive data
 
 | Data | At rest | In API | In audit |
 |---|---|---|---|
@@ -857,7 +952,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 | Password | ASP.NET Core password hash | Never returned | Never logged |
 | JWT signing key | Configuration/secret store | Never returned | Never logged |
 
-### 8.11 Retention
+### 8.13 Retention
 
 - Business records (contracts, payments, KYC decisions, audit) are retained for the statutory
   period defined by the organisation, with legal hold support planned.
@@ -1100,7 +1195,7 @@ auditable.
 | R-07 | Manual invoice capture creates a reconciliation gap with sales contracts | High | Medium | Ledger, AR and trial balance are live; automated contract-to-invoice posting is a Phase 2 item |
 | R-08 | Sensitive KYC data leakage | Low | High | Encryption, masking, permission gate, audit of access |
 | R-09 | Performance degrades with instalment volume | Medium | Medium | Indexes, pagination, projections, query review, load tests |
-| R-10 | Scope creep across thirteen modules | High | Medium | Phase gates, catalogue placeholders, change control |
+| R-10 | Scope creep across twelve modules | High | Medium | Phase gates, catalogue placeholders, change control |
 | R-11 | Key-person dependency | Medium | Medium | Documentation, architecture tests, code review, runbooks |
 | R-12 | Browser/service-worker staleness after deploy | Medium | Low | Cache-busting, service-worker update policy, smoke tests |
 
@@ -1181,8 +1276,8 @@ auditable.
 | Phase | Scope | Exit |
 |---|---|---|
 | **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, audit | Implemented and smoke-verified |
-| **Phase 2 — Money and evidence** | Invoicing, receipts, accounting integration, revenue schedules, document generation/e-signature, notifications, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
-| **Phase 3 — Operate** | Procurement, Inventory, Budgeting, Workspace, Assets, HR | Project cost and operations integrated |
+| **Phase 2 - Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, notifications, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
+| **Phase 3 - Operate** | RFQs and supplier invoices, Inventory, Budgeting, Workspace, Assets, HR | Project cost and operations integrated |
 | **Phase 4 — Grow** | Investment, Marketing, Help Desk, Messaging, Reports, Settings | Full nineteen-module suite |
 
 Each phase must preserve the access model, audit chain and module boundaries. No phase may
@@ -1239,6 +1334,8 @@ introduce a repository layer or a monetised runtime dependency.
 | Sales targets | `GET/POST /api/v1/sales/targets`, `PUT/DELETE /targets/{id}` |
 | Sales discounts | `GET/POST /api/v1/sales/discounts`, `POST /discounts/{id}/approve`, `/reject` |
 | Sales lookups | `GET /api/v1/sales/lookups/customers`, `/developments`, `/plots`, `/users` |
+| Accounting | `GET /api/v1/accounting/dashboard`, `GET/POST /accounts`, `GET /accounts/options`, `GET/POST /journals`, `GET /journals/{id}`, `POST /journals/{id}/post`, `GET/POST /invoices`, `GET /invoices/{id}`, `POST /invoices/{id}/issue`, `/void`, `/receipts`, `GET /receipts`, `GET /reports/trial-balance`, `GET /lookups/customers` |
+| Procurement | `GET /api/v1/procurement/dashboard`, `GET/POST /vendors`, `GET /vendors/options`, `GET /vendors/{id}`, `GET/POST /purchase-orders`, `GET /purchase-orders/{id}`, `POST /purchase-orders/{id}/issue`, `/cancel`, `GET/POST /purchase-orders/{id}/receipts`, `GET /receipts`, `GET /receipts/{id}` |
 | Health | `GET /health` |
 | Documentation | `GET /openapi/v1.json`, `GET /scalar/v1` |
 
@@ -1269,6 +1366,16 @@ Discount:    Pending → Approved / Rejected / Cancelled
 
 Reservation: Active → Expired / Cancelled / Converted
 
+Invoice:     Draft → Issued → Void
+                   ↘ PartPaid / Paid / Overdue (derived)
+
+Journal:     Draft → Posted
+
+PurchaseOrder: Draft → Issued → PartiallyReceived → Received
+                    ↘ Cancelled (blocked once received)
+
+Vendor:      Active ⇄ OnHold → Inactive
+
 Plot:        Available → Reserved → Sold → HandedOver
                     ↘ Blocked     ↘ Allocated
               Any non-terminal → Withdrawn
@@ -1285,6 +1392,8 @@ Plot:        Available → Reserved → Sold → HandedOver
 | `crm` | leads (read/create/update/delete/assign/convert/import/export); activities, opportunities (read/create/update/delete); inspections (read/create/update/cancel); pipelines (read/configure); teams (read/create/update) |
 | `customers` | customers (read/create/update/delete/export/merge); kyc (read/create/verify); interactions (read/create); sensitive (read) |
 | `sales` | quotes (read/create/update/delete/send/accept/reject/convert); contracts (read/create/update/delete/submit/activate/suspend/resume/cancel/complete); payment-plans (read/preview/create); instalments (read/pay/waive); discounts (read/request/approve/reject); targets (read/create/update/delete); dashboard (read); lookups (read) |
+| `accounting` | accounts (read/create/update); journals (read/create/post); invoices (read/create/issue/void); receipts (read/create); reports (read); dashboard (read); lookups (read) |
+| `procurement` | vendors (read/create/update); orders (read/create/issue/cancel); receipts (read/create); reports (read); dashboard (read) |
 | Other modules | Baseline read/create/update/delete/export/configure permissions so roles can be composed before implementation |
 
 Sensitivity flag: `customers.sensitive.read` is marked sensitive, as are other resources whose
@@ -1312,6 +1421,10 @@ Seed data includes:
 - Three quotations, three contracts, three payment plans and a 24-instalment schedule.
 - Three sales targets and a discount request.
 - Payment history used by the dashboard, including a recorded deposit/payment.
+- A chart of accounts and posted journals, six sales invoices with receipts, and a balanced trial
+  balance for the accounting module.
+- Six vendors, eight purchase orders (draft, issued, partially/fully received, overdue and
+  cancelled) and three goods receipts for the procurement module.
 
 The seeder is idempotent: it upserts catalogue, roles, profile and demo users, adds missing access
 rows for existing users, and never deletes audit history.
@@ -1328,6 +1441,8 @@ rows for existing users, and never deletes audit history.
 | CRM | `Rems.Modules.Crm` (`CrmModule`, domain, features), `crm` schema |
 | Customers | `Rems.Modules.Customers` (`CustomersModule`, domain, features), `crx` schema |
 | Sales | `Rems.Modules.Sales` (`SalesModule`, `SalesEntities`, quote/contract/plan/target/discount/dashboard/lookup features), `sor` schema |
+| Accounting | `Rems.Modules.Accounting` (`AccountingModule`, domain, account/journal/invoice/receipt/report features), `acc` schema |
+| Procurement | `Rems.Modules.Procurement` (`ProcurementModule`, domain, vendor/order/receipt/report features), `prc` schema |
 | Cross-module safety | `ICustomerProvisioner`, `ISalesInventoryCoordinator`, `SalesDirectory`, Dapper |
 | Client | `Rems.Web` (pages, `ApiClient`, `Models`, design system in `wwwroot/css/app.css`) |
 | Quality | `Rems.UnitTests` (domain invariants), `Rems.ArchitectureTests` (layering and boundaries) |

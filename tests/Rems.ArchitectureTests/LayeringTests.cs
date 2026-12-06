@@ -3,6 +3,7 @@ using Rems.Core.Access;
 using Rems.Modules.Accounting;
 using Rems.Modules.Crm;
 using Rems.Modules.Customers;
+using Rems.Modules.Procurement;
 using Rems.Modules.Properties;
 using Rems.Modules.Sales;
 using Rems.SharedKernel.Domain;
@@ -18,6 +19,16 @@ public class LayeringTests
     private static readonly Assembly Customers = typeof(CustomersModule).Assembly;
     private static readonly Assembly Sales = typeof(SalesModule).Assembly;
     private static readonly Assembly Accounting = typeof(AccountingModule).Assembly;
+    private static readonly Assembly Procurement = typeof(ProcurementModule).Assembly;
+
+    private static readonly Assembly[] BusinessModules =
+        [Properties, Crm, Customers, Sales, Accounting, Procurement];
+
+    private static readonly string[] ModuleNames =
+    [
+        "Rems.Modules.Properties", "Rems.Modules.Crm", "Rems.Modules.Customers",
+        "Rems.Modules.Sales", "Rems.Modules.Accounting", "Rems.Modules.Procurement"
+    ];
 
     private static string[] References(Assembly assembly) =>
         assembly.GetReferencedAssemblies().Select(a => a.Name ?? string.Empty).ToArray();
@@ -30,11 +41,7 @@ public class LayeringTests
         Assert.DoesNotContain("Rems.Core", references);
         Assert.DoesNotContain("Rems.Infrastructure", references);
         Assert.DoesNotContain("Rems.Api", references);
-        Assert.DoesNotContain("Rems.Modules.Properties", references);
-        Assert.DoesNotContain("Rems.Modules.Crm", references);
-        Assert.DoesNotContain("Rems.Modules.Customers", references);
-        Assert.DoesNotContain("Rems.Modules.Sales", references);
-        Assert.DoesNotContain("Rems.Modules.Accounting", references);
+        Assert.All(ModuleNames, name => Assert.DoesNotContain(name, references));
     }
 
     [Fact]
@@ -44,58 +51,29 @@ public class LayeringTests
 
         Assert.DoesNotContain("Rems.Infrastructure", references);
         Assert.DoesNotContain("Rems.Api", references);
-        Assert.DoesNotContain("Rems.Modules.Properties", references);
-        Assert.DoesNotContain("Rems.Modules.Crm", references);
-        Assert.DoesNotContain("Rems.Modules.Customers", references);
-        Assert.DoesNotContain("Rems.Modules.Sales", references);
-        Assert.DoesNotContain("Rems.Modules.Accounting", references);
+        Assert.All(ModuleNames, name => Assert.DoesNotContain(name, references));
     }
 
     [Fact]
     public void Modules_do_not_depend_on_each_other_or_infrastructure()
     {
-        var properties = References(Properties);
-        var crm = References(Crm);
-        var customers = References(Customers);
-        var sales = References(Sales);
-        var accounting = References(Accounting);
+        foreach (var module in BusinessModules)
+        {
+            var references = References(module);
+            var ownName = module.GetName().Name;
 
-        Assert.DoesNotContain("Rems.Infrastructure", properties);
-        Assert.DoesNotContain("Rems.Api", properties);
-        Assert.DoesNotContain("Rems.Modules.Crm", properties);
-        Assert.DoesNotContain("Rems.Modules.Customers", properties);
-        Assert.DoesNotContain("Rems.Modules.Sales", properties);
-
-        Assert.DoesNotContain("Rems.Infrastructure", crm);
-        Assert.DoesNotContain("Rems.Api", crm);
-        Assert.DoesNotContain("Rems.Modules.Properties", crm);
-        Assert.DoesNotContain("Rems.Modules.Customers", crm);
-        Assert.DoesNotContain("Rems.Modules.Sales", crm);
-
-        Assert.DoesNotContain("Rems.Infrastructure", customers);
-        Assert.DoesNotContain("Rems.Api", customers);
-        Assert.DoesNotContain("Rems.Modules.Properties", customers);
-        Assert.DoesNotContain("Rems.Modules.Crm", customers);
-        Assert.DoesNotContain("Rems.Modules.Sales", customers);
-
-        Assert.DoesNotContain("Rems.Infrastructure", sales);
-        Assert.DoesNotContain("Rems.Api", sales);
-        Assert.DoesNotContain("Rems.Modules.Properties", sales);
-        Assert.DoesNotContain("Rems.Modules.Crm", sales);
-        Assert.DoesNotContain("Rems.Modules.Customers", sales);
-
-        Assert.DoesNotContain("Rems.Infrastructure", accounting);
-        Assert.DoesNotContain("Rems.Api", accounting);
-        Assert.DoesNotContain("Rems.Modules.Properties", accounting);
-        Assert.DoesNotContain("Rems.Modules.Crm", accounting);
-        Assert.DoesNotContain("Rems.Modules.Customers", accounting);
-        Assert.DoesNotContain("Rems.Modules.Sales", accounting);
+            Assert.DoesNotContain("Rems.Infrastructure", references);
+            Assert.DoesNotContain("Rems.Api", references);
+            Assert.All(ModuleNames.Where(name => name != ownName),
+                name => Assert.DoesNotContain(name, references));
+        }
     }
 
     [Fact]
     public void There_is_no_repository_layer()
     {
-        var offenders = new[] { SharedKernel, Core, Properties, Crm, Customers, Sales, Accounting }
+        var offenders = new[] { SharedKernel, Core }
+            .Concat(BusinessModules)
             .SelectMany(a => a.GetTypes())
             .Where(t => t.Name.EndsWith("Repository", StringComparison.OrdinalIgnoreCase)
                         || t.Name.EndsWith("Repository`1", StringComparison.OrdinalIgnoreCase))
@@ -108,7 +86,8 @@ public class LayeringTests
     [Fact]
     public void Handlers_never_take_a_concrete_db_context()
     {
-        var offenders = new[] { Core, Properties, Crm, Customers, Sales, Accounting }
+        var offenders = new[] { Core }
+            .Concat(BusinessModules)
             .SelectMany(a => a.GetTypes())
             .Where(t => t.Name.EndsWith("Handler", StringComparison.Ordinal))
             .SelectMany(t => t.GetConstructors())
@@ -123,12 +102,12 @@ public class LayeringTests
     [Fact]
     public void Every_module_ships_a_registration_entry_point()
     {
-        var moduleTypes = new[] { Properties, Crm, Customers, Sales, Accounting }
+        var moduleTypes = BusinessModules
             .SelectMany(a => a.GetExportedTypes())
             .Where(t => t.Name.EndsWith("Module", StringComparison.Ordinal) && t.IsAbstract && t.IsSealed)
             .ToArray();
 
-        Assert.Equal(5, moduleTypes.Length);
+        Assert.Equal(6, moduleTypes.Length);
         Assert.All(moduleTypes, t => Assert.Contains(t.GetMethods(BindingFlags.Public | BindingFlags.Static),
             m => m.Name.EndsWith("Endpoints", StringComparison.Ordinal)));
     }
