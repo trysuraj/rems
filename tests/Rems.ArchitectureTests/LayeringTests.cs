@@ -3,6 +3,7 @@ using Rems.Core.Access;
 using Rems.Modules.Accounting;
 using Rems.Modules.Crm;
 using Rems.Modules.Customers;
+using Rems.Modules.Inventory;
 using Rems.Modules.Procurement;
 using Rems.Modules.Properties;
 using Rems.Modules.Sales;
@@ -20,14 +21,16 @@ public class LayeringTests
     private static readonly Assembly Sales = typeof(SalesModule).Assembly;
     private static readonly Assembly Accounting = typeof(AccountingModule).Assembly;
     private static readonly Assembly Procurement = typeof(ProcurementModule).Assembly;
+    private static readonly Assembly Inventory = typeof(InventoryModule).Assembly;
 
     private static readonly Assembly[] BusinessModules =
-        [Properties, Crm, Customers, Sales, Accounting, Procurement];
+        [Properties, Crm, Customers, Sales, Accounting, Procurement, Inventory];
 
     private static readonly string[] ModuleNames =
     [
         "Rems.Modules.Properties", "Rems.Modules.Crm", "Rems.Modules.Customers",
-        "Rems.Modules.Sales", "Rems.Modules.Accounting", "Rems.Modules.Procurement"
+        "Rems.Modules.Sales", "Rems.Modules.Accounting", "Rems.Modules.Procurement",
+        "Rems.Modules.Inventory"
     ];
 
     private static string[] References(Assembly assembly) =>
@@ -107,7 +110,7 @@ public class LayeringTests
             .Where(t => t.Name.EndsWith("Module", StringComparison.Ordinal) && t.IsAbstract && t.IsSealed)
             .ToArray();
 
-        Assert.Equal(6, moduleTypes.Length);
+        Assert.Equal(7, moduleTypes.Length);
         Assert.All(moduleTypes, t => Assert.Contains(t.GetMethods(BindingFlags.Public | BindingFlags.Static),
             m => m.Name.EndsWith("Endpoints", StringComparison.Ordinal)));
     }

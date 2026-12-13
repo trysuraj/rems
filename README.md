@@ -4,11 +4,11 @@ A working, modular real-estate platform built with **ASP.NET Core Web API (.NET 
 standalone **Blazor WebAssembly** client. The product name, theme, roles, permissions and
 per-user module access are configuration, not code.
 
-The repository currently implements six full business modules — **Properties**, **CRM**,
-**Customers**, **Sales / Revenue Operations**, **Accounting** and **Procurement** — plus the
-**Administration** core (users, roles, permissions, branding, audit). The remaining twelve
-modules exist in the module catalogue, permission catalogue and navigation, and are routed to a
-roadmap screen until they are built.
+The repository currently implements seven full business modules — **Properties**, **CRM**,
+**Customers**, **Sales / Revenue Operations**, **Accounting**, **Procurement** and **Inventory**
+— plus the **Administration** core (users, roles, permissions, branding, audit). The remaining
+eleven modules exist in the module catalogue, permission catalogue and navigation, and are routed
+to a roadmap screen until they are built.
 
 The full business requirements document is in [`docs/BRD.md`](docs/BRD.md).
 
@@ -34,7 +34,8 @@ dotnet run --launch-profile http
 - Health: <http://localhost:5221/health>
 
 On first start the API applies EF Core migrations and seeds the module catalogue, permissions,
-roles, branding, demo users and demo estate/CRM/customer/sales data. The seeder is idempotent.
+roles, branding, demo users and demo estate, CRM, customer, sales, accounting, procurement and
+inventory data. The seeder is idempotent.
 
 ### Run the client
 
@@ -100,6 +101,7 @@ rems/
 │  ├─ Rems.Modules.Sales/         # quotes, contracts, payment plans, targets, discounts
 │  ├─ Rems.Modules.Accounting/    # chart of accounts, journals, invoices, receipts, trial balance
 │  ├─ Rems.Modules.Procurement/   # vendors, purchase orders, goods receipts, spend reports
+│  ├─ Rems.Modules.Inventory/     # stores, stock items, movements, transfers, counts
 │  ├─ Rems.Api/                   # minimal API host, JWT, CORS, OpenAPI/Scalar, exception mapping
 │  └─ Rems.Web/                   # Blazor WASM UI, design system, pages, API client
 └─ tests/
@@ -110,7 +112,7 @@ rems/
 ### Dependency direction
 
 ```
-SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement)
+SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory)
                      ↑
                 Infrastructure
                      ↑
@@ -142,7 +144,7 @@ manual and explicit.
 
 - EF Core for writes and transactional reads
 - One `RemsDbContext` in phase 1, with entities isolated by schema:
-  `core`, `audit`, `prop`, `crm`, `crx`, `sor`, `acc`, `prc`
+  `core`, `audit`, `prop`, `crm`, `crx`, `sor`, `acc`, `prc`, `inv`
 - Soft delete, `RowVersion` concurrency tokens, `CreatedAt/By`, `ModifiedAt/By`
 - `AuditSaveChangesInterceptor` writes an immutable audit row for every change, including a
   SHA-256 hash chain (`PrevHash` → `RowHash`)
@@ -291,12 +293,37 @@ module-assignment policy. The client applies the colours at runtime through CSS 
   modals, issuing, cancellation with a reason and receipt posting
 - Cross-module lookups are self-contained; Procurement never references another module assembly
 
+### Inventory (`/inventory`, schema `inv`)
+
+- Store master (`STR-0001`) with kind (`Main`, `Site`, `Transit`, `Other`) and status
+  (`Active`, `Inactive`), location and notes; inactive stores can still be inspected but cannot
+  receive new stock activity through the UI
+- Item master (`ITM-0001`) with category (`Materials`, `Equipment`, `Consumables`, `Tools`,
+  `Other`), unit (`Each`, `Bag`, `Tonne`, `Kilogram`, `Litre`, `Metre`, `Box`, `Roll`), reorder
+  level, unit cost, status and notes; on-hand quantity and stock value are derived per item and
+  per store, with a low-stock flag at or below the reorder level
+- Stock movement ledger (`MOV-YYYY-0001`) with receipt, issue, transfer-in, transfer-out and
+  adjustment types; quantities are signed so receipts and transfers-in add stock while issues and
+  transfers-out reduce it, and issues that would overdraw a store are rejected
+- Stock transfers (`TRF-YYYY-0001`) between two different stores with multiple lines and a
+  `Draft` → `Completed`/`Cancelled` lifecycle; completing a transfer posts a paired outbound and
+  inbound movement for every line and validates availability first
+- Stock counts (`CNT-YYYY-0001`) that snapshot system quantities when created, capture counted
+  quantities, and post one adjustment movement per non-zero variance on completion; `Draft` →
+  `Completed`/`Cancelled`
+- Dashboard with stock value, low-stock count, movements this month and active stores, plus stock
+  value by category and movements by month (each chart toggling between bar and line), a
+  low-stock list and recent movements
+- Tabbed UI: Overview, Items, Stores, Movements, Transfers and Counts, with search and filters,
+  create/edit/detail modals, movement posting, transfer completion/cancellation and count
+  completion/cancellation
+
 ### Module catalogue
 
 `core`, `properties`, `crm`, `customers`, `sales`, `accounting`, `procurement`, `inventory`,
 `investment`, `budgeting`, `assets`, `hr`, `documents`, `messaging`, `marketing`, `workspace`,
-`helpdesk`, `reports`, `settings` — 19 modules in total. Six business modules plus the core are
-implemented; the other twelve are visible only when granted and lead to a roadmap screen.
+`helpdesk`, `reports`, `settings` — 19 modules in total. Seven business modules plus the core are
+implemented; the other eleven are visible only when granted and lead to a roadmap screen.
 
 ---
 
@@ -317,6 +344,7 @@ implemented; the other twelve are visible only when granted and lead to a roadma
 | Sales | `/api/v1/sales/dashboard`, `/quotes`, `/quotes/{id}`, `/quotes/{id}/send`, `/accept`, `/reject`, `/convert`, `/contracts`, `/contracts/{id}`, `/submit`, `/activate`, `/suspend`, `/resume`, `/cancel`, `/complete`, `/contracts/{id}/payment-plan`, `/payments`, `/deposit`, `/targets`, `/discounts`, `/lookups/customers`, `/lookups/developments`, `/lookups/plots`, `/lookups/users` |
 | Accounting | `/api/v1/accounting/dashboard`, `/accounts`, `/accounts/options`, `/journals`, `/journals/{id}`, `/journals/{id}/post`, `/invoices`, `/invoices/{id}`, `/invoices/{id}/issue`, `/invoices/{id}/void`, `/invoices/{id}/receipts`, `/receipts`, `/reports/trial-balance`, `/lookups/customers` |
 | Procurement | `/api/v1/procurement/dashboard`, `/vendors`, `/vendors/options`, `/vendors/{id}`, `/purchase-orders`, `/purchase-orders/{id}`, `/purchase-orders/{id}/issue`, `/purchase-orders/{id}/cancel`, `/purchase-orders/{id}/receipts`, `/receipts`, `/receipts/{id}` |
+| Inventory | `/api/v1/inventory/dashboard`, `/items`, `/items/options`, `/items/{id}`, `/stores`, `/stores/options`, `/stores/{id}`, `/movements`, `/transfers`, `/transfers/{id}`, `/transfers/{id}/complete`, `/transfers/{id}/cancel`, `/counts`, `/counts/{id}`, `/counts/{id}/complete`, `/counts/{id}/cancel` |
 
 All list endpoints are paginated (`page`, `pageSize`, `search`, module-specific filters).
 
@@ -335,7 +363,9 @@ The unit tests cover plot lifecycle invariants, reservation rules, development c
 catalogue consistency, customer aggregate/KYC/interaction rules, idempotent lead conversion,
 AES-256-GCM secret protection, sales quote/contract/payment-plan/target/discount invariants,
 accounting journal balance/posting rules, invoice totals/payment/void/terms invariants,
-procurement vendor/order/receipt invariants (issue, over-receipt and cancellation guards), and
+procurement vendor/order/receipt invariants (issue, over-receipt and cancellation guards),
+inventory store/item/movement/transfer/count invariants (signed movements, paired transfer legs,
+count variance and lifecycle guards), and
 EF Core aggregate-child tracking (new status-history, reservation-extension, KYC, instalment,
 purchase-order-line and receipt-line rows are inserted, never updated). The architecture tests enforce:
 
@@ -389,7 +419,7 @@ current key is committed only so the demo runs out of the box.
 - **Multitenancy is out of scope** for this phase; the data model is single-organisation.
 - One shared `RemsDbContext` is used; module schemas keep boundaries enforceable and a split
   into per-module contexts remains possible without changing handlers.
-- Twelve catalogue modules are planned, not built. They are navigable to a roadmap page and
+- Eleven catalogue modules are planned, not built. They are navigable to a roadmap page and
   their permissions can already be granted.
 - Automated instalment invoicing from sales contracts, revenue-recognition schedules, the
   configurable approval engine, contract amendments, cancellations/refunds, document
@@ -401,6 +431,9 @@ current key is committed only so the demo runs out of the box.
 - Procurement RFQs, supplier invoices and three-way matching, purchase requisitions and approval
   routing are deliberately deferred; the vendor master, purchase orders, goods receipts and
   committed-spend reporting are complete.
+- Barcode/QR scanning, automatic reorder suggestions, purchase-requisition raising from reorder
+  levels, bin/lot tracking and serial-number tracking are deliberately deferred; the store and
+  item masters, movement ledger, transfers, counts and stock reporting are complete.
 - No git history is included; the repository is a plain working tree.
 
 ---

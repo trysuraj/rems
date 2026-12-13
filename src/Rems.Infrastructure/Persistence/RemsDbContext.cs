@@ -5,6 +5,7 @@ using Rems.Core.Persistence;
 using Rems.Modules.Accounting.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Customers.Domain;
+using Rems.Modules.Inventory.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -71,6 +72,14 @@ public sealed class RemsDbContext(
     public DbSet<GoodsReceipt> GoodsReceipts => Set<GoodsReceipt>();
     public DbSet<GoodsReceiptLine> GoodsReceiptLines => Set<GoodsReceiptLine>();
 
+    public DbSet<Store> Stores => Set<Store>();
+    public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
+    public DbSet<StockTransfer> StockTransfers => Set<StockTransfer>();
+    public DbSet<StockTransferLine> StockTransferLines => Set<StockTransferLine>();
+    public DbSet<StockCount> StockCounts => Set<StockCount>();
+    public DbSet<StockCountLine> StockCountLines => Set<StockCountLine>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -84,6 +93,7 @@ public sealed class RemsDbContext(
         ConfigureSales(modelBuilder);
         ConfigureAccounting(modelBuilder);
         ConfigureProcurement(modelBuilder);
+        ConfigureInventory(modelBuilder);
 
         ApplySoftDeleteAndConcurrency(modelBuilder);
     }
@@ -884,6 +894,117 @@ public sealed class RemsDbContext(
             e.Property(x => x.Quantity).HasPrecision(18, 2);
             e.HasIndex(x => x.GoodsReceiptId);
             e.HasIndex(x => x.PurchaseOrderLineId);
+        });
+    }
+
+    private static void ConfigureInventory(ModelBuilder b)
+    {
+        b.Entity<Store>(e =>
+        {
+            e.ToTable("Stores", "inv");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Location).HasMaxLength(300);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Name);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Kind);
+        });
+
+        b.Entity<InventoryItem>(e =>
+        {
+            e.ToTable("Items", "inv");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Category).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Unit).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ReorderLevel).HasPrecision(18, 2);
+            e.Property(x => x.UnitCost).HasPrecision(18, 2);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasIndex(x => x.Name);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Category);
+        });
+
+        b.Entity<StockMovement>(e =>
+        {
+            e.ToTable("StockMovements", "inv");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Quantity).HasPrecision(18, 2);
+            e.Property(x => x.Reference).HasMaxLength(120);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Ignore(x => x.IsInbound);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.ItemId);
+            e.HasIndex(x => x.StoreId);
+            e.HasIndex(x => x.Date);
+            e.HasIndex(x => x.Type);
+            e.HasOne(x => x.Item).WithMany()
+                .HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Store).WithMany()
+                .HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<StockTransfer>(e =>
+        {
+            e.ToTable("StockTransfers", "inv");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.FromStoreId);
+            e.HasIndex(x => x.ToStoreId);
+            e.HasIndex(x => x.Date);
+            e.HasIndex(x => x.Status);
+            e.HasMany(x => x.Lines).WithOne(l => l.StockTransfer!)
+                .HasForeignKey(l => l.StockTransferId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<StockTransferLine>(e =>
+        {
+            e.ToTable("StockTransferLines", "inv");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Description).HasMaxLength(300).IsRequired();
+            e.Property(x => x.Quantity).HasPrecision(18, 2);
+            e.HasIndex(x => x.StockTransferId);
+            e.HasIndex(x => x.ItemId);
+        });
+
+        b.Entity<StockCount>(e =>
+        {
+            e.ToTable("StockCounts", "inv");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.StoreId);
+            e.HasIndex(x => x.Date);
+            e.HasIndex(x => x.Status);
+            e.HasMany(x => x.Lines).WithOne(l => l.StockCount!)
+                .HasForeignKey(l => l.StockCountId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<StockCountLine>(e =>
+        {
+            e.ToTable("StockCountLines", "inv");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Description).HasMaxLength(300).IsRequired();
+            e.Property(x => x.SystemQuantity).HasPrecision(18, 2);
+            e.Property(x => x.CountedQuantity).HasPrecision(18, 2);
+            e.Ignore(x => x.Variance);
+            e.HasIndex(x => x.StockCountId);
+            e.HasIndex(x => x.ItemId);
         });
     }
 

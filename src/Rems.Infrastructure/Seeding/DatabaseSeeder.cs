@@ -7,6 +7,7 @@ using Rems.Infrastructure.Persistence;
 using Rems.Modules.Accounting.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Customers.Domain;
+using Rems.Modules.Inventory.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -108,7 +109,7 @@ public sealed class DatabaseSeeder(
                 "Full platform configuration and all business modules.", ["*"], ["*"]),
             new RoleDefinition("COMPANY_ADMIN", "Company Administrator",
                 "Structure, users and branding with broad business access.",
-                ["core.*", "properties.*", "crm.*", "customers.*", "sales.*", "accounting.*", "procurement.*", "reports.*", "settings.*"], ["*"]),
+                ["core.*", "properties.*", "crm.*", "customers.*", "sales.*", "accounting.*", "procurement.*", "inventory.*", "reports.*", "settings.*"], ["*"]),
             new RoleDefinition("SALES_DIRECTOR", "Sales Director",
                 "Revenue ownership, pricing approvals and sales performance.",
                 ["sales.*", "customers.*", "properties.*", "reports.*"],
@@ -367,6 +368,11 @@ public sealed class DatabaseSeeder(
         if (!await db.Vendors.AnyAsync(ct))
         {
             await SeedProcurementAsync(ct);
+        }
+
+        if (!await db.Stores.AnyAsync(ct))
+        {
+            await SeedInventoryAsync(ct);
         }
     }
 
@@ -1213,6 +1219,266 @@ public sealed class DatabaseSeeder(
         // 8: draft awaiting approval.
         Order("VEN-0001", today.AddDays(-2), today.AddDays(20),
             Line("Site survey and setting out", SpendCategory.Works, 1m, 5_500m));
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedInventoryAsync(CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+
+        // ----- stores -------------------------------------------------------------
+        var central = Store.Create("STR-0001", "Central Warehouse", StoreKind.Main,
+            "Plot 7, Nyerere Road, Dar es Salaam",
+            "Primary receiving store for all supplier deliveries.");
+        var palmGrove = Store.Create("STR-0002", "Palm Grove Site Store", StoreKind.Site,
+            "Palm Grove Estate, Mbezi Beach",
+            "Materials staged for the Phase 2 build.");
+        var kigamboni = Store.Create("STR-0003", "Kigamboni Site Store", StoreKind.Site,
+            "Kigamboni Phase 1, Dar es Salaam",
+            "Fit-out materials for handover units.");
+        var transit = Store.Create("STR-0004", "Transit Yard", StoreKind.Transit,
+            "Port Access Road, Dar es Salaam",
+            "Holding area for goods moving between stores.");
+        var oldDepot = Store.Create("STR-0005", "Mbagala Depot", StoreKind.Other,
+            "Mbagala, Dar es Salaam",
+            "Decommissioned store retained for historical records.");
+        oldDepot.Update(oldDepot.Name, StoreKind.Other, StoreStatus.Inactive,
+            oldDepot.Location, oldDepot.Notes);
+
+        db.Stores.AddRange(central, palmGrove, kigamboni, transit, oldDepot);
+
+        // ----- item master --------------------------------------------------------
+        var items = new List<InventoryItem>
+        {
+            InventoryItem.Create("ITM-0001", "Cement 50kg bags", ItemCategory.Materials,
+                ItemUnit.Bag, 400m, 12.50m, "Ordinary Portland cement for structural works."),
+            InventoryItem.Create("ITM-0002", "River sand", ItemCategory.Materials,
+                ItemUnit.Tonne, 40m, 28.00m, "Washed river sand for concrete and screed."),
+            InventoryItem.Create("ITM-0003", "Steel reinforcement 12mm", ItemCategory.Materials,
+                ItemUnit.Kilogram, 1_000m, 2.80m, "High-yield deformed bars cut to length."),
+            InventoryItem.Create("ITM-0004", "Roofing sheets", ItemCategory.Materials,
+                ItemUnit.Each, 100m, 18.00m, "Pre-painted corrugated sheets, 3m."),
+            InventoryItem.Create("ITM-0005", "PVC pipe 110mm x 6m", ItemCategory.Materials,
+                ItemUnit.Each, 40m, 24.00m, "Soil and waste pipework."),
+            InventoryItem.Create("ITM-0006", "Plate compactor", ItemCategory.Equipment,
+                ItemUnit.Each, 0m, 4_200.00m, "Honda-powered plate compactor for backfill."),
+            InventoryItem.Create("ITM-0007", "Safety helmets", ItemCategory.Consumables,
+                ItemUnit.Each, 100m, 9.50m, "ANSI-rated hard hats issued to site crews."),
+            InventoryItem.Create("ITM-0008", "Diesel", ItemCategory.Consumables,
+                ItemUnit.Litre, 500m, 2.10m, "Bulk diesel for plant and generators."),
+            InventoryItem.Create("ITM-0009", "Wheelbarrow", ItemCategory.Tools,
+                ItemUnit.Each, 10m, 65.00m, "Heavy-duty builder's wheelbarrow."),
+            InventoryItem.Create("ITM-0010", "Weatherguard paint 20L", ItemCategory.Materials,
+                ItemUnit.Each, 30m, 78.00m, "Exterior masonry paint, off-white."),
+            InventoryItem.Create("ITM-0011", "Electrical cable 2.5mm (100m)", ItemCategory.Materials,
+                ItemUnit.Roll, 10m, 120.00m, "Single-core copper cable on 100m rolls."),
+            InventoryItem.Create("ITM-0012", "Survey total station", ItemCategory.Equipment,
+                ItemUnit.Each, 1m, 6_500.00m, "Robotic total station for setting out.")
+        };
+
+        db.InventoryItems.AddRange(items);
+        var byCode = items.ToDictionary(i => i.Code);
+        InventoryItem I(string code) => byCode[code];
+
+        // ----- movement ledger ----------------------------------------------------
+        var counters = new Dictionary<int, int>();
+        var balances = new Dictionary<(Guid ItemId, Guid StoreId), decimal>();
+
+        decimal BalanceOf(Guid itemId, Guid storeId) =>
+            balances.TryGetValue((itemId, storeId), out var value) ? value : 0m;
+
+        void Apply(Guid itemId, Guid storeId, decimal quantity)
+        {
+            balances[(itemId, storeId)] = decimal.Round(
+                BalanceOf(itemId, storeId) + quantity, 2, MidpointRounding.AwayFromZero);
+        }
+
+        string NextMovementNumber(DateOnly date)
+        {
+            counters.TryGetValue(date.Year, out var sequence);
+            sequence++;
+            counters[date.Year] = sequence;
+            return $"MOV-{date.Year}-{sequence:0000}";
+        }
+
+        void Move(DateOnly date, MovementType type, InventoryItem item, Store store,
+            decimal quantity, string? reference, string? notes)
+        {
+            var movement = StockMovement.Create(
+                NextMovementNumber(date), item.Id, store.Id, type, quantity, date, reference, notes);
+            db.StockMovements.Add(movement);
+            Apply(movement.ItemId, movement.StoreId, movement.Quantity);
+        }
+
+        void Receive(DateOnly date, InventoryItem item, Store store, decimal quantity,
+            string reference) =>
+            Move(date, MovementType.Receipt, item, store, Math.Abs(quantity), reference, "Supplier delivery");
+
+        void Issue(DateOnly date, InventoryItem item, Store store, decimal quantity,
+            string reference, string? notes = null) =>
+            Move(date, MovementType.Issue, item, store, -Math.Abs(quantity), reference, notes ?? "Issued to works");
+
+        // Supplier receipts land in the central warehouse.
+        Receive(today.AddDays(-150), I("ITM-0001"), central, 500m, "GRN-2026-0001");
+        Receive(today.AddDays(-150), I("ITM-0002"), central, 80m, "GRN-2026-0001");
+        Receive(today.AddDays(-150), I("ITM-0003"), central, 2_000m, "GRN-2026-0001");
+        Receive(today.AddDays(-140), I("ITM-0004"), central, 300m, "GRN-2026-0002");
+        Receive(today.AddDays(-140), I("ITM-0005"), central, 80m, "GRN-2026-0002");
+        Receive(today.AddDays(-140), I("ITM-0009"), central, 10m, "GRN-2026-0002");
+        Receive(today.AddDays(-120), I("ITM-0010"), central, 60m, "GRN-2026-0003");
+        Receive(today.AddDays(-120), I("ITM-0011"), central, 40m, "GRN-2026-0003");
+        Receive(today.AddDays(-120), I("ITM-0007"), central, 120m, "GRN-2026-0003");
+        Receive(today.AddDays(-90), I("ITM-0008"), central, 2_000m, "GRN-2026-0004");
+        Receive(today.AddDays(-90), I("ITM-0006"), central, 1m, "GRN-2026-0004");
+        Receive(today.AddDays(-45), I("ITM-0001"), central, 200m, "GRN-2026-0005");
+        Receive(today.AddDays(-45), I("ITM-0002"), central, 20m, "GRN-2026-0005");
+        Receive(today.AddDays(-20), I("ITM-0012"), central, 1m, "GRN-2026-0006");
+        Receive(today.AddDays(-20), I("ITM-0007"), central, 40m, "GRN-2026-0006");
+
+        // ----- transfers ----------------------------------------------------------
+        var transferSequence = 0;
+        var transfers = new List<StockTransfer>();
+
+        StockTransfer Transfer(DateOnly date, Store from, Store to, string? notes,
+            params (InventoryItem Item, decimal Quantity)[] lines)
+        {
+            transferSequence++;
+            var transfer = StockTransfer.Create(
+                $"TRF-{date.Year}-{transferSequence:0000}", from.Id, to.Id, date, notes);
+            transfer.ReplaceLines(lines.Select(l =>
+                StockTransferLine.Create(l.Item.Id, l.Item.Name, l.Quantity)));
+            db.StockTransfers.Add(transfer);
+            transfers.Add(transfer);
+            return transfer;
+        }
+
+        void PostTransfer(StockTransfer transfer)
+        {
+            foreach (var line in transfer.Lines)
+            {
+                var (outbound, inbound) = StockMovement.ForTransfer(
+                    NextMovementNumber(transfer.Date),
+                    NextMovementNumber(transfer.Date),
+                    line.ItemId,
+                    transfer.FromStoreId,
+                    transfer.ToStoreId,
+                    line.Quantity,
+                    transfer.Date,
+                    transfer.Number);
+
+                db.StockMovements.Add(outbound);
+                Apply(outbound.ItemId, outbound.StoreId, outbound.Quantity);
+                db.StockMovements.Add(inbound);
+                Apply(inbound.ItemId, inbound.StoreId, inbound.Quantity);
+            }
+
+            transfer.Complete(now);
+        }
+
+        var t1 = Transfer(today.AddDays(-110), central, palmGrove,
+            "Phase 2 substructure materials",
+            (I("ITM-0001"), 220m), (I("ITM-0002"), 25m), (I("ITM-0003"), 600m));
+        PostTransfer(t1);
+
+        var t2 = Transfer(today.AddDays(-80), central, palmGrove,
+            "Roofing and finishes",
+            (I("ITM-0004"), 120m), (I("ITM-0005"), 30m), (I("ITM-0010"), 24m));
+        PostTransfer(t2);
+
+        var t3 = Transfer(today.AddDays(-60), central, kigamboni,
+            "Handover unit fit-out",
+            (I("ITM-0001"), 90m), (I("ITM-0011"), 12m), (I("ITM-0010"), 16m),
+            (I("ITM-0005"), 25m));
+        PostTransfer(t3);
+
+        var t4 = Transfer(today.AddDays(-25), central, palmGrove,
+            "Plant consumables for compaction works",
+            (I("ITM-0007"), 90m), (I("ITM-0008"), 1600m), (I("ITM-0009"), 6m));
+        PostTransfer(t4);
+
+        Transfer(today.AddDays(-4), central, kigamboni,
+            "Cable top-up requested by electrical subcontractor",
+            (I("ITM-0011"), 5m));
+
+        var t6 = Transfer(today.AddDays(-6), central, transit,
+            "Bulk diesel movement superseded by direct delivery",
+            (I("ITM-0008"), 200m));
+        t6.Cancel();
+
+        // ----- issues to works ----------------------------------------------------
+        Issue(today.AddDays(-95), I("ITM-0001"), palmGrove, 85m, "REQ-2026-0011");
+        Issue(today.AddDays(-92), I("ITM-0002"), palmGrove, 9m, "REQ-2026-0011");
+        Issue(today.AddDays(-88), I("ITM-0003"), palmGrove, 150m, "REQ-2026-0012");
+        Issue(today.AddDays(-70), I("ITM-0004"), palmGrove, 45m, "REQ-2026-0015");
+        Issue(today.AddDays(-55), I("ITM-0001"), kigamboni, 30m, "REQ-2026-0018");
+        Issue(today.AddDays(-50), I("ITM-0011"), kigamboni, 8m, "REQ-2026-0018");
+        Issue(today.AddDays(-48), I("ITM-0010"), kigamboni, 12m, "REQ-2026-0019");
+        Issue(today.AddDays(-45), I("ITM-0005"), kigamboni, 20m, "REQ-2026-0019");
+        Issue(today.AddDays(-30), I("ITM-0007"), palmGrove, 75m, "REQ-2026-0021",
+            "Issued to the full site crew at shift start.");
+        Issue(today.AddDays(-28), I("ITM-0008"), palmGrove, 600m, "REQ-2026-0021");
+        Issue(today.AddDays(-18), I("ITM-0009"), palmGrove, 2m, "REQ-2026-0023",
+            "Two barrows written off after axle failure.");
+        Issue(today.AddDays(-35), I("ITM-0001"), palmGrove, 70m, "REQ-2026-0020");
+        Issue(today.AddDays(-33), I("ITM-0001"), kigamboni, 50m, "REQ-2026-0022");
+        Issue(today.AddDays(-12), I("ITM-0008"), palmGrove, 950m, "REQ-2026-0024",
+            "Generator servicing and compaction plant fuel.");
+
+        // A minor shrinkage adjustment picked up by a supervisor.
+        Move(today.AddDays(-10), MovementType.Adjustment, I("ITM-0008"), palmGrove,
+            -10m, "ADJ-2026-0001", "Evaporation and spillage correction");
+
+        // ----- stock counts -------------------------------------------------------
+        var countSequence = 0;
+        StockCount NewCount(DateOnly date, Store store, string? notes,
+            params (InventoryItem Item, decimal CountedQuantity)[] lines)
+        {
+            countSequence++;
+            var count = StockCount.Create(
+                $"CNT-{date.Year}-{countSequence:0000}", store.Id, date, notes);
+            count.ReplaceLines(lines.Select(l => StockCountLine.Create(
+                l.Item.Id,
+                l.Item.Name,
+                BalanceOf(l.Item.Id, store.Id),
+                l.CountedQuantity)));
+            db.StockCounts.Add(count);
+            return count;
+        }
+
+        var cementCounted = BalanceOf(I("ITM-0001").Id, palmGrove.Id) - 2m;
+        var sandAtPalm = BalanceOf(I("ITM-0002").Id, palmGrove.Id);
+
+        var completedCount = NewCount(today.AddDays(-7), palmGrove,
+            "Quarterly stock take — variance reviewed by the storekeeper.",
+            (I("ITM-0001"), cementCounted), (I("ITM-0002"), sandAtPalm));
+
+        foreach (var line in completedCount.Lines)
+        {
+            var variance = decimal.Round(
+                line.CountedQuantity - line.SystemQuantity, 2, MidpointRounding.AwayFromZero);
+            if (variance == 0m) continue;
+
+            var adjustment = StockMovement.Create(
+                NextMovementNumber(completedCount.Date),
+                line.ItemId,
+                palmGrove.Id,
+                MovementType.Adjustment,
+                variance,
+                completedCount.Date,
+                completedCount.Number,
+                "Stock count adjustment");
+            db.StockMovements.Add(adjustment);
+            Apply(adjustment.ItemId, adjustment.StoreId, adjustment.Quantity);
+        }
+
+        completedCount.Complete(now);
+
+        NewCount(today.AddDays(-1), central,
+            "Mid-month count of high-value materials.",
+            (I("ITM-0001"), BalanceOf(I("ITM-0001").Id, central.Id) - 5m),
+            (I("ITM-0004"), BalanceOf(I("ITM-0004").Id, central.Id)));
 
         await db.SaveChangesAsync(ct);
     }

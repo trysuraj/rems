@@ -1,0 +1,2134 @@
+@page "/inventory"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Inventory</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Inventory &amp; stores"
+                Subtitle="Stock items, store balances, movements, transfers and counts across every site.">
+        <Actions>
+            @if (State.Can("inventory.movements.create"))
+            {
+                <button class="btn btn-ghost" @onclick="OpenMovementForm">
+                    <AppIcon Name="box-seam" Size="16" /> Record movement
+                </button>
+            }
+            @if (State.Can("inventory.items.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenItemForm">
+                    <AppIcon Name="plus" Size="16" /> New item
+                </button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Inventory is not enabled for you</h1>
+            <p>Your account has not been assigned the Inventory module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            <button class="tab @(_tab == "items" ? "active" : "")" @onclick='() => _tab = "items"'>Items</button>
+            <button class="tab @(_tab == "stores" ? "active" : "")" @onclick='() => _tab = "stores"'>Stores</button>
+            <button class="tab @(_tab == "movements" ? "active" : "")" @onclick='() => _tab = "movements"'>Movements</button>
+            <button class="tab @(_tab == "transfers" ? "active" : "")" @onclick='() => _tab = "transfers"'>Transfers</button>
+            <button class="tab @(_tab == "counts" ? "active" : "")" @onclick='() => _tab = "counts"'>Counts</button>
+        </div>
+
+        @if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading inventory dashboard…</div>
+            }
+            else
+            {
+                <div class="stat-grid">
+                    <StatCard Label="Stock value" Value="@Money(_dashboard.TotalStockValue)" Icon="box-seam"
+                              Hint="@($"{_dashboard.TotalItems} items tracked")" />
+                    <StatCard Label="Low stock" Value="@_dashboard.LowStockCount.ToString("N0")" Icon="alert"
+                              Hint="At or below reorder level" Tone="danger" />
+                    <StatCard Label="Movements this month" Value="@_dashboard.MovementsThisMonth.ToString("N0")" Icon="refresh"
+                              Hint="Receipts, issues and adjustments" Tone="info" />
+                    <StatCard Label="Active stores" Value="@_dashboard.ActiveStores.ToString("N0")" Icon="buildings"
+                              Hint="Main, site and transit" Tone="accent" />
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Stock value by category</h2>
+                                <p>On-hand quantity valued at the item unit cost.</p>
+                            </div>
+                            <span class="pill">@_dashboard.StockValueByCategory.Count categories</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="ValuePoints" />
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Movements by month</h2>
+                                <p>Ledger entries posted over the last six months.</p>
+                            </div>
+                            <span class="pill">@_dashboard.MovementsThisMonth this month</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="MovementPoints" InitialMode="line" />
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Low stock</h2>
+                                <p>Items that have reached their reorder level.</p>
+                            </div>
+                            <span class="pill">@_dashboard.LowStockItems.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.LowStockItems.Count == 0)
+                            {
+                                <p class="muted small">Every item is above its reorder level.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table">
+                                    <thead><tr><th>Item</th><th>On hand</th><th>Reorder</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var item in _dashboard.LowStockItems)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@item.Name</div>
+                                                    <div class="muted small">@item.Code · @item.Unit</div>
+                                                </td>
+                                                <td class="nowrap">@item.OnHand.ToString("N2")</td>
+                                                <td class="nowrap">@item.ReorderLevel.ToString("N2")</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Recent movements</h2>
+                                <p>The latest stock ledger entries.</p>
+                            </div>
+                            <span class="pill">@_dashboard.RecentMovements.Count entries</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.RecentMovements.Count == 0)
+                            {
+                                <p class="muted small">No stock movements have been posted yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table">
+                                    <thead><tr><th>Movement</th><th>Quantity</th><th>Type</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var movement in _dashboard.RecentMovements)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@movement.ItemName</div>
+                                                    <div class="muted small">@movement.StoreName · @movement.Date.ToString("dd MMM")</div>
+                                                </td>
+                                                <td class="nowrap">@movement.Quantity.ToString("N2")</td>
+                                                <td><StatusBadge Status="@movement.Direction" Label="@movement.Direction" /></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        }
+        else if (_tab == "items")
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <input class="search" type="search" placeholder="Search item code or name…"
+                           @bind="_itemSearch" @bind:event="oninput" @onkeyup="OnItemSearchKey" />
+                    <select @bind="_itemCategory" @bind:after="ApplyItemFiltersAsync" aria-label="Filter items by category">
+                        <option value="">Any category</option>
+                        @foreach (var category in ItemCategories)
+                        {
+                            <option value="@category">@category</option>
+                        }
+                    </select>
+                    <select @bind="_itemStatus" @bind:after="ApplyItemFiltersAsync" aria-label="Filter items by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in ItemStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                    <select @bind="_itemLow" @bind:after="ApplyItemFiltersAsync" aria-label="Filter by stock level">
+                        <option value="false">All stock levels</option>
+                        <option value="true">Low stock only</option>
+                    </select>
+                    <button class="btn btn-ghost btn-sm" @onclick="ApplyItemFiltersAsync">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_items?.TotalCount ?? 0) items</span>
+                    @if (State.Can("inventory.items.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="OpenItemForm">New item</button>
+                    }
+                </div>
+
+                @if (_loadingItems)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading items…</div>
+                }
+                else if (_items is null || _items.Items.Count == 0)
+                {
+                    <div class="table-empty">No items match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Item</th>
+                                    <th>Category</th>
+                                    <th>On hand</th>
+                                    <th>Unit cost</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in _items.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@item.Name</div>
+                                            <div class="muted small">@item.Code · @item.Unit</div>
+                                        </td>
+                                        <td class="small">@item.Category</td>
+                                        <td class="nowrap">
+                                            @item.OnHand.ToString("N2")
+                                            @if (item.IsLow)
+                                            {
+                                                <span class="badge badge-danger" style="margin-left:.4rem;">Low</span>
+                                            }
+                                        </td>
+                                        <td class="nowrap">@Money(item.UnitCost)</td>
+                                        <td><StatusBadge Status="@item.Status" Label="@StatusLabel(item.Status)" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenItemDetailAsync(item.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_items.Page" TotalPages="_items.TotalPages" TotalCount="_items.TotalCount"
+                           OnChange="LoadItems" />
+                }
+            </section>
+        }
+        else if (_tab == "stores")
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <input class="search" type="search" placeholder="Search store number, name or location…"
+                           @bind="_storeSearch" @bind:event="oninput" @onkeyup="OnStoreSearchKey" />
+                    <select @bind="_storeKind" @bind:after="ApplyStoreFiltersAsync" aria-label="Filter stores by kind">
+                        <option value="">Any kind</option>
+                        @foreach (var kind in StoreKinds)
+                        {
+                            <option value="@kind">@kind</option>
+                        }
+                    </select>
+                    <select @bind="_storeStatus" @bind:after="ApplyStoreFiltersAsync" aria-label="Filter stores by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in StoreStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                    <button class="btn btn-ghost btn-sm" @onclick="ApplyStoreFiltersAsync">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_stores?.TotalCount ?? 0) stores</span>
+                    @if (State.Can("inventory.stores.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="OpenStoreForm">New store</button>
+                    }
+                </div>
+
+                @if (_loadingStores)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading stores…</div>
+                }
+                else if (_stores is null || _stores.Items.Count == 0)
+                {
+                    <div class="table-empty">No stores match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Store</th>
+                                    <th>Kind</th>
+                                    <th>Items</th>
+                                    <th>On hand</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var store in _stores.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@store.Name</div>
+                                            <div class="muted small">@store.Number@(string.IsNullOrWhiteSpace(store.Location) ? "" : $" · {store.Location}")</div>
+                                        </td>
+                                        <td class="small">@store.Kind</td>
+                                        <td class="small">@store.ItemCount</td>
+                                        <td class="nowrap">@store.OnHand.ToString("N2")</td>
+                                        <td><StatusBadge Status="@store.Status" Label="@StatusLabel(store.Status)" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenStoreDetailAsync(store.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_stores.Page" TotalPages="_stores.TotalPages" TotalCount="_stores.TotalCount"
+                           OnChange="LoadStores" />
+                }
+            </section>
+        }
+        else if (_tab == "movements")
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <input class="search" type="search" placeholder="Search movement, item, store or reference…"
+                           @bind="_movementSearch" @bind:event="oninput" @onkeyup="OnMovementSearchKey" />
+                    <select @bind="_movementType" @bind:after="ApplyMovementFiltersAsync" aria-label="Filter movements by type">
+                        <option value="">Any type</option>
+                        @foreach (var type in MovementTypes)
+                        {
+                            <option value="@type">@StatusLabel(type)</option>
+                        }
+                    </select>
+                    <select @bind="_movementStore" @bind:after="ApplyMovementFiltersAsync" aria-label="Filter movements by store">
+                        <option value="">All stores</option>
+                        @foreach (var store in _storeOptions)
+                        {
+                            <option value="@store.Id">@store.Name</option>
+                        }
+                    </select>
+                    <button class="btn btn-ghost btn-sm" @onclick="ApplyMovementFiltersAsync">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_movements?.TotalCount ?? 0) movements</span>
+                    @if (State.Can("inventory.movements.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="OpenMovementForm">Record movement</button>
+                    }
+                </div>
+
+                @if (_loadingMovements)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading movements…</div>
+                }
+                else if (_movements is null || _movements.Items.Count == 0)
+                {
+                    <div class="table-empty">No stock movements match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Movement</th>
+                                    <th>Item</th>
+                                    <th>Store</th>
+                                    <th>Type</th>
+                                    <th>Quantity</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var movement in _movements.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell" style="white-space:nowrap;">@movement.Number</div>
+                                            <div class="muted small">@movement.Date.ToString("dd MMM yyyy")@(string.IsNullOrWhiteSpace(movement.Reference) ? "" : $" · {movement.Reference}")</div>
+                                        </td>
+                                        <td class="small">@movement.ItemName<div class="muted small">@movement.ItemCode</div></td>
+                                        <td class="small">@movement.StoreName</td>
+                                        <td>
+                                            <StatusBadge Status="@movement.Direction" Label="@StatusLabel(movement.Type)" />
+                                        </td>
+                                        <td class="nowrap">@movement.Quantity.ToString("N2") @movement.Unit</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_movements.Page" TotalPages="_movements.TotalPages" TotalCount="_movements.TotalCount"
+                           OnChange="LoadMovements" />
+                }
+            </section>
+        }
+        else if (_tab == "transfers")
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <input class="search" type="search" placeholder="Search transfer number, store or notes…"
+                           @bind="_transferSearch" @bind:event="oninput" @onkeyup="OnTransferSearchKey" />
+                    <select @bind="_transferStatus" @bind:after="ApplyTransferFiltersAsync" aria-label="Filter transfers by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in TransferStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                    <button class="btn btn-ghost btn-sm" @onclick="ApplyTransferFiltersAsync">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_transfers?.TotalCount ?? 0) transfers</span>
+                    @if (State.Can("inventory.transfers.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="OpenTransferForm">New transfer</button>
+                    }
+                </div>
+
+                @if (_loadingTransfers)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading transfers…</div>
+                }
+                else if (_transfers is null || _transfers.Items.Count == 0)
+                {
+                    <div class="table-empty">No stock transfers match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Transfer</th>
+                                    <th>Route</th>
+                                    <th>Quantity</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var transfer in _transfers.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell" style="white-space:nowrap;">@transfer.Number</div>
+                                            <div class="muted small">@transfer.Date.ToString("dd MMM yyyy")</div>
+                                        </td>
+                                        <td class="small">@transfer.FromStoreName → @transfer.ToStoreName</td>
+                                        <td class="nowrap">@transfer.TotalQuantity.ToString("N2")</td>
+                                        <td><StatusBadge Status="@transfer.Status" Label="@StatusLabel(transfer.Status)" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenTransferDetailAsync(transfer.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_transfers.Page" TotalPages="_transfers.TotalPages" TotalCount="_transfers.TotalCount"
+                           OnChange="LoadTransfers" />
+                }
+            </section>
+        }
+        else
+        {
+            <section class="card">
+                <div class="table-toolbar">
+                    <input class="search" type="search" placeholder="Search count number, store or notes…"
+                           @bind="_countSearch" @bind:event="oninput" @onkeyup="OnCountSearchKey" />
+                    <select @bind="_countStatus" @bind:after="ApplyCountFiltersAsync" aria-label="Filter counts by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in CountStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                    <select @bind="_countStore" @bind:after="ApplyCountFiltersAsync" aria-label="Filter counts by store">
+                        <option value="">All stores</option>
+                        @foreach (var store in _storeOptions)
+                        {
+                            <option value="@store.Id">@store.Name</option>
+                        }
+                    </select>
+                    <button class="btn btn-ghost btn-sm" @onclick="ApplyCountFiltersAsync">Apply</button>
+                    <span class="muted small" style="margin-left:auto;">@(_counts?.TotalCount ?? 0) counts</span>
+                    @if (State.Can("inventory.counts.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="OpenCountForm">New count</button>
+                    }
+                </div>
+
+                @if (_loadingCounts)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading stock counts…</div>
+                }
+                else if (_counts is null || _counts.Items.Count == 0)
+                {
+                    <div class="table-empty">No stock counts match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Count</th>
+                                    <th>Store</th>
+                                    <th>Lines</th>
+                                    <th>Variance</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var count in _counts.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell" style="white-space:nowrap;">@count.Number</div>
+                                            <div class="muted small">@count.Date.ToString("dd MMM yyyy")</div>
+                                        </td>
+                                        <td class="small">@count.StoreName</td>
+                                        <td class="small">@count.LineCount</td>
+                                        <td class="nowrap">@count.Variance.ToString("N2")</td>
+                                        <td><StatusBadge Status="@count.Status" Label="@StatusLabel(count.Status)" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenCountDetailAsync(count.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_counts.Page" TotalPages="_counts.TotalPages" TotalCount="_counts.TotalCount"
+                           OnChange="LoadCounts" />
+                }
+            </section>
+        }
+    }
+</div>
+
+@* ---------- item form ---------- *@
+@if (_showItemForm)
+{
+    <div class="modal-backdrop" @onclick="CloseItemForm">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@(_editingItemId is null ? "New stock item" : "Edit stock item")</h2>
+                    <p>@(_editingItemId is null ? "Add a stock-keeping unit to the inventory catalogue." : "Update the item classification, pricing and reorder level.")</p>
+                </div>
+                <button class="icon-button" @onclick="CloseItemForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field span-2">
+                        <span>Item name</span>
+                        <input @bind="_itemForm.Name" maxlength="160" />
+                    </label>
+                    <label class="field">
+                        <span>Category</span>
+                        <select @bind="_itemForm.Category">
+                            @foreach (var category in ItemCategories)
+                            {
+                                <option value="@category">@category</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Unit</span>
+                        <select @bind="_itemForm.Unit">
+                            @foreach (var unit in ItemUnits)
+                            {
+                                <option value="@unit">@unit</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Reorder level</span>
+                        <input type="number" step="0.01" min="0" @bind="_itemForm.ReorderLevel" />
+                    </label>
+                    <label class="field">
+                        <span>Unit cost</span>
+                        <input type="number" step="0.01" min="0" @bind="_itemForm.UnitCost" />
+                    </label>
+                    @if (_editingItemId is not null)
+                    {
+                        <label class="field">
+                            <span>Status</span>
+                            <select @bind="_itemForm.Status">
+                                @foreach (var status in ItemStatuses)
+                                {
+                                    <option value="@status">@StatusLabel(status)</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_itemForm.Notes" maxlength="1000"></textarea>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseItemForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveItemAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Save item")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- item detail ---------- *@
+@if (_itemDetail is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseItemDetail">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@_itemDetail.Name</h2>
+                    <p>@_itemDetail.Code · @_itemDetail.Category</p>
+                </div>
+                <button class="icon-button" @onclick="CloseItemDetail">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="detail-grid">
+                    <DetailItem Label="Status" Value="@StatusLabel(_itemDetail.Status)" />
+                    <DetailItem Label="Unit" Value="@_itemDetail.Unit" />
+                    <DetailItem Label="On hand" Value="@_itemDetail.OnHand.ToString("N2")" />
+                    <DetailItem Label="Reorder level" Value="@_itemDetail.ReorderLevel.ToString("N2")" />
+                    <DetailItem Label="Unit cost" Value="@Money(_itemDetail.UnitCost)" />
+                    <DetailItem Label="Stock value" Value="@Money(_itemDetail.StockValue)" />
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_itemDetail.Notes))
+                {
+                    <p class="muted small" style="margin-top:.75rem;">@_itemDetail.Notes</p>
+                }
+
+                <div class="card-head" style="margin-top:1rem;">
+                    <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);">Store balances</h3>
+                </div>
+                @if (_itemDetail.StoreBalances.Count == 0)
+                {
+                    <p class="muted small">This item is not held in any store yet.</p>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead><tr><th>Store</th><th>On hand</th></tr></thead>
+                            <tbody>
+                                @foreach (var balance in _itemDetail.StoreBalances)
+                                {
+                                    <tr>
+                                        <td class="small">@balance.StoreName</td>
+                                        <td class="small">@balance.OnHand.ToString("N2") @_itemDetail.Unit</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseItemDetail">Close</button>
+                @if (State.Can("inventory.items.update"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenItemEditFromDetail">Edit item</button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- store form ---------- *@
+@if (_showStoreForm)
+{
+    <div class="modal-backdrop" @onclick="CloseStoreForm">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@(_editingStoreId is null ? "New store" : "Edit store")</h2>
+                    <p>@(_editingStoreId is null ? "Add a physical location that holds stock." : "Update the store classification and status.")</p>
+                </div>
+                <button class="icon-button" @onclick="CloseStoreForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field span-2">
+                        <span>Store name</span>
+                        <input @bind="_storeForm.Name" maxlength="120" />
+                    </label>
+                    <label class="field">
+                        <span>Kind</span>
+                        <select @bind="_storeForm.Kind">
+                            @foreach (var kind in StoreKinds)
+                            {
+                                <option value="@kind">@kind</option>
+                            }
+                        </select>
+                    </label>
+                    @if (_editingStoreId is not null)
+                    {
+                        <label class="field">
+                            <span>Status</span>
+                            <select @bind="_storeForm.Status">
+                                @foreach (var status in StoreStatuses)
+                                {
+                                    <option value="@status">@StatusLabel(status)</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    <label class="field span-2">
+                        <span>Location</span>
+                        <input @bind="_storeForm.Location" maxlength="300" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_storeForm.Notes" maxlength="1000"></textarea>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseStoreForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveStoreAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Save store")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- store detail ---------- *@
+@if (_storeDetail is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseStoreDetail">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@_storeDetail.Name</h2>
+                    <p>@_storeDetail.Number · @_storeDetail.Kind</p>
+                </div>
+                <button class="icon-button" @onclick="CloseStoreDetail">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="detail-grid">
+                    <DetailItem Label="Status" Value="@StatusLabel(_storeDetail.Status)" />
+                    <DetailItem Label="Kind" Value="@_storeDetail.Kind" />
+                    <DetailItem Label="Items held" Value="@_storeDetail.ItemCount.ToString("N0")" />
+                    <DetailItem Label="On hand" Value="@_storeDetail.OnHand.ToString("N2")" />
+                    <DetailItem Label="Stock value" Value="@Money(_storeDetail.StockValue)" />
+                    <DetailItem Label="Location" Value="@(_storeDetail.Location ?? "—")" />
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_storeDetail.Notes))
+                {
+                    <p class="muted small" style="margin-top:.75rem;">@_storeDetail.Notes</p>
+                }
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseStoreDetail">Close</button>
+                @if (State.Can("inventory.stores.update"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenStoreEditFromDetail">Edit store</button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- movement form ---------- *@
+@if (_showMovementForm)
+{
+    <div class="modal-backdrop" @onclick="CloseMovementForm">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>Record stock movement</h2>
+                    <p>Receipts and transfer-ins add stock. Issues and transfer-outs reduce it. Adjustments keep their sign.</p>
+                </div>
+                <button class="icon-button" @onclick="CloseMovementForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field span-2">
+                        <span>Item</span>
+                        <select @bind="_movementForm.ItemId">
+                            <option value="">Select an item…</option>
+                            @foreach (var item in _itemOptions)
+                            {
+                                <option value="@item.Id">@item.Name · @item.Code (@item.Unit)</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Store</span>
+                        <select @bind="_movementForm.StoreId">
+                            <option value="">Select a store…</option>
+                            @foreach (var store in _storeOptions)
+                            {
+                                <option value="@store.Id">@store.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Type</span>
+                        <select @bind="_movementForm.Type">
+                            @foreach (var type in MovementTypes)
+                            {
+                                <option value="@type">@StatusLabel(type)</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Quantity</span>
+                        <input type="number" step="0.01" @bind="_movementForm.Quantity" />
+                    </label>
+                    <label class="field">
+                        <span>Date</span>
+                        <input type="date" @bind="_movementForm.Date" />
+                    </label>
+                    <label class="field">
+                        <span>Reference</span>
+                        <input @bind="_movementForm.Reference" maxlength="120" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <input @bind="_movementForm.Notes" maxlength="1000" />
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseMovementForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveMovementAsync" disabled="@_saving">
+                    @(_saving ? "Posting…" : "Post movement")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- transfer form ---------- *@
+@if (_showTransferForm)
+{
+    <div class="modal-backdrop" @onclick="CloseTransferForm">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>New stock transfer</h2>
+                    <p>Move stock between active stores. Completing the transfer posts paired out and in movements.</p>
+                </div>
+                <button class="icon-button" @onclick="CloseTransferForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>From store</span>
+                        <select @bind="_transferForm.FromStoreId">
+                            <option value="">Select a source…</option>
+                            @foreach (var store in _storeOptions)
+                            {
+                                <option value="@store.Id">@store.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>To store</span>
+                        <select @bind="_transferForm.ToStoreId">
+                            <option value="">Select a destination…</option>
+                            @foreach (var store in _storeOptions)
+                            {
+                                <option value="@store.Id">@store.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Transfer date</span>
+                        <input type="date" @bind="_transferForm.Date" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_transferForm.Notes" maxlength="1000"></textarea>
+                    </label>
+                </div>
+
+                <div class="card-head" style="margin-top:1rem;">
+                    <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);">Lines</h3>
+                    <button class="btn btn-ghost btn-sm" @onclick="AddTransferLine">Add line</button>
+                </div>
+
+                @foreach (var line in _transferForm.Lines)
+                {
+                    <div class="subtle-box" style="margin-bottom:.75rem;">
+                        <div class="form-grid">
+                            <label class="field span-2">
+                                <span>Item</span>
+                                <select @bind="line.ItemId">
+                                    <option value="">Select an item…</option>
+                                    @foreach (var item in _itemOptions)
+                                    {
+                                        <option value="@item.Id">@item.Name · @item.Code (@item.Unit)</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Quantity</span>
+                                <input type="number" step="0.01" min="0.01" @bind="line.Quantity" />
+                            </label>
+                        </div>
+                        @if (_transferForm.Lines.Count > 1)
+                        {
+                            <button class="btn btn-ghost btn-sm" @onclick="() => RemoveTransferLine(line)">Remove line</button>
+                        }
+                    </div>
+                }
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseTransferForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveTransferAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Create transfer")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- transfer detail ---------- *@
+@if (_transferDetail is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseTransferDetail">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@_transferDetail.Number</h2>
+                    <p>@_transferDetail.FromStoreName → @_transferDetail.ToStoreName</p>
+                </div>
+                <button class="icon-button" @onclick="CloseTransferDetail">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="detail-grid">
+                    <DetailItem Label="Status" Value="@StatusLabel(_transferDetail.Status)" />
+                    <DetailItem Label="Date" Value="@_transferDetail.Date.ToString("dd MMM yyyy")" />
+                    <DetailItem Label="Total quantity" Value="@_transferDetail.TotalQuantity.ToString("N2")" />
+                    <DetailItem Label="Completed" Value="@(_transferDetail.CompletedAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Not completed")" />
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_transferDetail.Notes))
+                {
+                    <p class="muted small" style="margin-top:.75rem;">@_transferDetail.Notes</p>
+                }
+
+                <div class="table-wrap" style="margin-top:1rem;">
+                    <table class="table">
+                        <thead><tr><th>Item</th><th>Code</th><th>Quantity</th></tr></thead>
+                        <tbody>
+                            @foreach (var line in _transferDetail.Lines)
+                            {
+                                <tr>
+                                    <td class="small">@line.ItemName</td>
+                                    <td class="small">@line.ItemCode</td>
+                                    <td class="small">@line.Quantity.ToString("N2") @line.Unit</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseTransferDetail">Close</button>
+                @if (_transferDetail.Status == "Draft" && State.Can("inventory.transfers.complete"))
+                {
+                    <button class="btn btn-danger" @onclick="CancelTransferAsync" disabled="@_saving">Cancel transfer</button>
+                    <button class="btn btn-primary" @onclick="CompleteTransferAsync" disabled="@_saving">Complete transfer</button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- count form ---------- *@
+@if (_showCountForm)
+{
+    <div class="modal-backdrop" @onclick="CloseCountForm">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>New stock count</h2>
+                    <p>Enter counted quantities. System quantities are captured when the count is created; completing it posts an adjustment per variance.</p>
+                </div>
+                <button class="icon-button" @onclick="CloseCountForm">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Store</span>
+                        <select @bind="_countForm.StoreId">
+                            <option value="">Select a store…</option>
+                            @foreach (var store in _storeOptions)
+                            {
+                                <option value="@store.Id">@store.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Count date</span>
+                        <input type="date" @bind="_countForm.Date" />
+                    </label>
+                    <label class="field span-2">
+                        <span>Notes</span>
+                        <textarea @bind="_countForm.Notes" maxlength="1000"></textarea>
+                    </label>
+                </div>
+
+                <div class="card-head" style="margin-top:1rem;">
+                    <h3 style="font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);">Lines</h3>
+                    <button class="btn btn-ghost btn-sm" @onclick="AddCountLine">Add line</button>
+                </div>
+
+                @foreach (var line in _countForm.Lines)
+                {
+                    <div class="subtle-box" style="margin-bottom:.75rem;">
+                        <div class="form-grid">
+                            <label class="field span-2">
+                                <span>Item</span>
+                                <select @bind="line.ItemId">
+                                    <option value="">Select an item…</option>
+                                    @foreach (var item in _itemOptions)
+                                    {
+                                        <option value="@item.Id">@item.Name · @item.Code (@item.Unit)</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Counted quantity</span>
+                                <input type="number" step="0.01" min="0" @bind="line.CountedQuantity" />
+                            </label>
+                        </div>
+                        @if (_countForm.Lines.Count > 1)
+                        {
+                            <button class="btn btn-ghost btn-sm" @onclick="() => RemoveCountLine(line)">Remove line</button>
+                        }
+                    </div>
+                }
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseCountForm">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveCountAsync" disabled="@_saving">
+                    @(_saving ? "Saving…" : "Create count")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ---------- count detail ---------- *@
+@if (_countDetail is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseCountDetail">
+        <div class="modal wide" @onclick:stopPropagation="true">
+            <div class="modal-head">
+                <div>
+                    <h2>@_countDetail.Number</h2>
+                    <p>@_countDetail.StoreName · @_countDetail.Date.ToString("dd MMM yyyy")</p>
+                </div>
+                <button class="icon-button" @onclick="CloseCountDetail">×</button>
+            </div>
+            <div class="modal-body">
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                }
+
+                <div class="detail-grid">
+                    <DetailItem Label="Status" Value="@StatusLabel(_countDetail.Status)" />
+                    <DetailItem Label="Variance" Value="@_countDetail.Variance.ToString("N2")" />
+                    <DetailItem Label="Completed" Value="@(_countDetail.CompletedAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Not completed")" />
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_countDetail.Notes))
+                {
+                    <p class="muted small" style="margin-top:.75rem;">@_countDetail.Notes</p>
+                }
+
+                <div class="table-wrap" style="margin-top:1rem;">
+                    <table class="table">
+                        <thead><tr><th>Item</th><th>System</th><th>Counted</th><th>Variance</th></tr></thead>
+                        <tbody>
+                            @foreach (var line in _countDetail.Lines)
+                            {
+                                <tr>
+                                    <td class="small">@line.ItemName<div class="muted small">@line.ItemCode · @line.Unit</div></td>
+                                    <td class="small">@line.SystemQuantity.ToString("N2")</td>
+                                    <td class="small">@line.CountedQuantity.ToString("N2")</td>
+                                    <td class="small">@line.Variance.ToString("N2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" @onclick="CloseCountDetail">Close</button>
+                @if (_countDetail.Status == "Draft" && State.Can("inventory.counts.complete"))
+                {
+                    <button class="btn btn-danger" @onclick="CancelCountAsync" disabled="@_saving">Cancel count</button>
+                    <button class="btn btn-primary" @onclick="CompleteCountAsync" disabled="@_saving">Complete count</button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+<Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+
+@code {
+    private static readonly string[] StoreKinds = ["Main", "Site", "Transit", "Other"];
+    private static readonly string[] StoreStatuses = ["Active", "Inactive"];
+    private static readonly string[] ItemCategories = ["Materials", "Equipment", "Consumables", "Tools", "Other"];
+    private static readonly string[] ItemUnits = ["Each", "Bag", "Tonne", "Kilogram", "Litre", "Metre", "Box", "Roll"];
+    private static readonly string[] ItemStatuses = ["Active", "Inactive"];
+    private static readonly string[] MovementTypes = ["Receipt", "Issue", "TransferIn", "TransferOut", "Adjustment"];
+    private static readonly string[] TransferStatuses = ["Draft", "Completed", "Cancelled"];
+    private static readonly string[] CountStatuses = ["Draft", "Completed", "Cancelled"];
+
+    private string _tab = "overview";
+    private bool _forbidden;
+    private string? _error;
+
+    private InventoryDashboardDto? _dashboard;
+
+    private PagedResult<ItemListItemDto>? _items;
+    private bool _loadingItems;
+    private string _itemSearch = string.Empty;
+    private string _itemCategory = string.Empty;
+    private string _itemStatus = string.Empty;
+    private string _itemLow = "false";
+
+    private PagedResult<StoreListItemDto>? _stores;
+    private bool _loadingStores;
+    private string _storeSearch = string.Empty;
+    private string _storeKind = string.Empty;
+    private string _storeStatus = string.Empty;
+
+    private PagedResult<MovementListItemDto>? _movements;
+    private bool _loadingMovements;
+    private string _movementSearch = string.Empty;
+    private string _movementType = string.Empty;
+    private string _movementStore = string.Empty;
+
+    private PagedResult<TransferListItemDto>? _transfers;
+    private bool _loadingTransfers;
+    private string _transferSearch = string.Empty;
+    private string _transferStatus = string.Empty;
+
+    private PagedResult<CountListItemDto>? _counts;
+    private bool _loadingCounts;
+    private string _countSearch = string.Empty;
+    private string _countStatus = string.Empty;
+    private string _countStore = string.Empty;
+
+    private List<StoreOptionDto> _storeOptions = [];
+    private List<ItemOptionDto> _itemOptions = [];
+
+    private bool _saving;
+    private string? _formError;
+
+    private bool _showItemForm;
+    private Guid? _editingItemId;
+    private ItemForm _itemForm = new();
+    private ItemDto? _itemDetail;
+
+    private bool _showStoreForm;
+    private Guid? _editingStoreId;
+    private StoreForm _storeForm = new();
+    private StoreDto? _storeDetail;
+
+    private bool _showMovementForm;
+    private MovementForm _movementForm = new();
+
+    private bool _showTransferForm;
+    private TransferForm _transferForm = new();
+    private TransferDto? _transferDetail;
+
+    private bool _showCountForm;
+    private CountForm _countForm = new();
+    private CountDto? _countDetail;
+
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private IReadOnlyList<ChartPoint> ValuePoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.StockValueByCategory.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    private IReadOnlyList<ChartPoint> MovementPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.MovementsByMonth.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        try
+        {
+            await Task.WhenAll(
+                LoadDashboardAsync(),
+                LoadItems(1),
+                LoadStores(1),
+                LoadMovements(1),
+                LoadTransfers(1),
+                LoadCounts(1),
+                LoadOptionsAsync());
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<InventoryDashboardDto>("/api/v1/inventory/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadItems(int page)
+    {
+        _loadingItems = true;
+        try
+        {
+            var url = $"/api/v1/inventory/items?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_itemSearch)) url += $"&search={Uri.EscapeDataString(_itemSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_itemCategory)) url += $"&category={Uri.EscapeDataString(_itemCategory)}";
+            if (!string.IsNullOrWhiteSpace(_itemStatus)) url += $"&status={Uri.EscapeDataString(_itemStatus)}";
+            if (_itemLow == "true") url += "&lowStock=true";
+
+            _items = await Api.GetAsync<PagedResult<ItemListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingItems = false;
+        }
+    }
+
+    private async Task LoadStores(int page)
+    {
+        _loadingStores = true;
+        try
+        {
+            var url = $"/api/v1/inventory/stores?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_storeSearch)) url += $"&search={Uri.EscapeDataString(_storeSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_storeKind)) url += $"&kind={Uri.EscapeDataString(_storeKind)}";
+            if (!string.IsNullOrWhiteSpace(_storeStatus)) url += $"&status={Uri.EscapeDataString(_storeStatus)}";
+
+            _stores = await Api.GetAsync<PagedResult<StoreListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingStores = false;
+        }
+    }
+
+    private async Task LoadMovements(int page)
+    {
+        _loadingMovements = true;
+        try
+        {
+            var url = $"/api/v1/inventory/movements?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_movementSearch)) url += $"&search={Uri.EscapeDataString(_movementSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_movementType)) url += $"&type={Uri.EscapeDataString(_movementType)}";
+            if (!string.IsNullOrWhiteSpace(_movementStore)) url += $"&storeId={Uri.EscapeDataString(_movementStore)}";
+
+            _movements = await Api.GetAsync<PagedResult<MovementListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingMovements = false;
+        }
+    }
+
+    private async Task LoadTransfers(int page)
+    {
+        _loadingTransfers = true;
+        try
+        {
+            var url = $"/api/v1/inventory/transfers?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_transferSearch)) url += $"&search={Uri.EscapeDataString(_transferSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_transferStatus)) url += $"&status={Uri.EscapeDataString(_transferStatus)}";
+
+            _transfers = await Api.GetAsync<PagedResult<TransferListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingTransfers = false;
+        }
+    }
+
+    private async Task LoadCounts(int page)
+    {
+        _loadingCounts = true;
+        try
+        {
+            var url = $"/api/v1/inventory/counts?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_countSearch)) url += $"&search={Uri.EscapeDataString(_countSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_countStatus)) url += $"&status={Uri.EscapeDataString(_countStatus)}";
+            if (!string.IsNullOrWhiteSpace(_countStore)) url += $"&storeId={Uri.EscapeDataString(_countStore)}";
+
+            _counts = await Api.GetAsync<PagedResult<CountListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingCounts = false;
+        }
+    }
+
+    private async Task LoadOptionsAsync()
+    {
+        try
+        {
+            _storeOptions = await Api.GetAsync<List<StoreOptionDto>>("/api/v1/inventory/stores/options?limit=200");
+            _itemOptions = await Api.GetAsync<List<ItemOptionDto>>("/api/v1/inventory/items/options?limit=300");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private Task ApplyItemFiltersAsync() => LoadItems(1);
+
+    private async Task OnItemSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadItems(1);
+    }
+
+    private Task ApplyStoreFiltersAsync() => LoadStores(1);
+
+    private async Task OnStoreSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadStores(1);
+    }
+
+    private Task ApplyMovementFiltersAsync() => LoadMovements(1);
+
+    private async Task OnMovementSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadMovements(1);
+    }
+
+    private Task ApplyTransferFiltersAsync() => LoadTransfers(1);
+
+    private async Task OnTransferSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadTransfers(1);
+    }
+
+    private Task ApplyCountFiltersAsync() => LoadCounts(1);
+
+    private async Task OnCountSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadCounts(1);
+    }
+
+    // ----- items ---------------------------------------------------------
+
+    private void OpenItemForm()
+    {
+        _editingItemId = null;
+        _itemForm = new ItemForm();
+        _formError = null;
+        _showItemForm = true;
+    }
+
+    private async Task OpenItemDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _itemDetail = await Api.GetAsync<ItemDto>($"/api/v1/inventory/items/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void OpenItemEditFromDetail()
+    {
+        if (_itemDetail is null) return;
+        _editingItemId = _itemDetail.Id;
+        _itemForm = new ItemForm
+        {
+            Name = _itemDetail.Name,
+            Category = _itemDetail.Category,
+            Unit = _itemDetail.Unit,
+            ReorderLevel = _itemDetail.ReorderLevel,
+            UnitCost = _itemDetail.UnitCost,
+            Status = _itemDetail.Status,
+            Notes = _itemDetail.Notes
+        };
+        _formError = null;
+        _showItemForm = true;
+    }
+
+    private void CloseItemForm()
+    {
+        _showItemForm = false;
+        _formError = null;
+    }
+
+    private void CloseItemDetail()
+    {
+        _itemDetail = null;
+        _formError = null;
+    }
+
+    private async Task SaveItemAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_itemForm.Name))
+        {
+            _formError = "Enter an item name.";
+            return;
+        }
+        if (_itemForm.ReorderLevel < 0 || _itemForm.UnitCost < 0)
+        {
+            _formError = "Reorder level and unit cost cannot be negative.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var detailId = _itemDetail?.Id;
+
+            if (_editingItemId is null)
+            {
+                var created = await Api.PostAsync<ItemDto>("/api/v1/inventory/items", new
+                {
+                    name = _itemForm.Name.Trim(),
+                    category = _itemForm.Category,
+                    unit = _itemForm.Unit,
+                    reorderLevel = _itemForm.ReorderLevel,
+                    unitCost = _itemForm.UnitCost,
+                    notes = Clean(_itemForm.Notes)
+                });
+                Notify($"Item {created.Code} created.");
+            }
+            else
+            {
+                await Api.PutAsync<ItemDto>($"/api/v1/inventory/items/{_editingItemId}", new
+                {
+                    id = _editingItemId,
+                    name = _itemForm.Name.Trim(),
+                    category = _itemForm.Category,
+                    unit = _itemForm.Unit,
+                    reorderLevel = _itemForm.ReorderLevel,
+                    unitCost = _itemForm.UnitCost,
+                    status = _itemForm.Status,
+                    notes = Clean(_itemForm.Notes)
+                });
+                Notify("Item updated.");
+            }
+
+            _showItemForm = false;
+            await Task.WhenAll(LoadItems(_items?.Page ?? 1), LoadOptionsAsync(), LoadDashboardAsync());
+
+            if (detailId is not null)
+            {
+                _itemDetail = await Api.GetAsync<ItemDto>($"/api/v1/inventory/items/{detailId}");
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- stores --------------------------------------------------------
+
+    private void OpenStoreForm()
+    {
+        _editingStoreId = null;
+        _storeForm = new StoreForm();
+        _formError = null;
+        _showStoreForm = true;
+    }
+
+    private async Task OpenStoreDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _storeDetail = await Api.GetAsync<StoreDto>($"/api/v1/inventory/stores/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void OpenStoreEditFromDetail()
+    {
+        if (_storeDetail is null) return;
+        _editingStoreId = _storeDetail.Id;
+        _storeForm = new StoreForm
+        {
+            Name = _storeDetail.Name,
+            Kind = _storeDetail.Kind,
+            Status = _storeDetail.Status,
+            Location = _storeDetail.Location,
+            Notes = _storeDetail.Notes
+        };
+        _formError = null;
+        _showStoreForm = true;
+    }
+
+    private void CloseStoreForm()
+    {
+        _showStoreForm = false;
+        _formError = null;
+    }
+
+    private void CloseStoreDetail()
+    {
+        _storeDetail = null;
+        _formError = null;
+    }
+
+    private async Task SaveStoreAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_storeForm.Name))
+        {
+            _formError = "Enter a store name.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            if (_editingStoreId is null)
+            {
+                var created = await Api.PostAsync<StoreDto>("/api/v1/inventory/stores", new
+                {
+                    name = _storeForm.Name.Trim(),
+                    kind = _storeForm.Kind,
+                    location = Clean(_storeForm.Location),
+                    notes = Clean(_storeForm.Notes)
+                });
+                Notify($"Store {created.Number} created.");
+            }
+            else
+            {
+                await Api.PutAsync<StoreDto>($"/api/v1/inventory/stores/{_editingStoreId}", new
+                {
+                    id = _editingStoreId,
+                    name = _storeForm.Name.Trim(),
+                    kind = _storeForm.Kind,
+                    status = _storeForm.Status,
+                    location = Clean(_storeForm.Location),
+                    notes = Clean(_storeForm.Notes)
+                });
+                Notify("Store updated.");
+            }
+
+            _showStoreForm = false;
+            await Task.WhenAll(LoadStores(_stores?.Page ?? 1), LoadOptionsAsync(), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- movements -----------------------------------------------------
+
+    private void OpenMovementForm()
+    {
+        _movementForm = new MovementForm();
+        _formError = null;
+        _showMovementForm = true;
+    }
+
+    private void CloseMovementForm()
+    {
+        _showMovementForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveMovementAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_movementForm.ItemId))
+        {
+            _formError = "Select an item.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_movementForm.StoreId))
+        {
+            _formError = "Select a store.";
+            return;
+        }
+        if (_movementForm.Quantity == 0)
+        {
+            _formError = "Enter a non-zero quantity.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            await Api.PostAsync<MovementDto>("/api/v1/inventory/movements", new
+            {
+                itemId = _movementForm.ItemId,
+                storeId = _movementForm.StoreId,
+                type = _movementForm.Type,
+                quantity = _movementForm.Quantity,
+                date = _movementForm.Date.ToString("yyyy-MM-dd"),
+                reference = Clean(_movementForm.Reference),
+                notes = Clean(_movementForm.Notes)
+            });
+
+            _showMovementForm = false;
+            Notify("Stock movement posted.");
+            await Task.WhenAll(
+                LoadMovements(1),
+                LoadItems(_items?.Page ?? 1),
+                LoadStores(_stores?.Page ?? 1),
+                LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- transfers -----------------------------------------------------
+
+    private void OpenTransferForm()
+    {
+        _transferForm = new TransferForm();
+        _formError = null;
+        _showTransferForm = true;
+    }
+
+    private void CloseTransferForm()
+    {
+        _showTransferForm = false;
+        _formError = null;
+    }
+
+    private void AddTransferLine() => _transferForm.Lines.Add(new TransferLineForm());
+
+    private void RemoveTransferLine(TransferLineForm line) => _transferForm.Lines.Remove(line);
+
+    private async Task SaveTransferAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_transferForm.FromStoreId))
+        {
+            _formError = "Select a source store.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_transferForm.ToStoreId))
+        {
+            _formError = "Select a destination store.";
+            return;
+        }
+        if (_transferForm.FromStoreId == _transferForm.ToStoreId)
+        {
+            _formError = "The source and destination stores must differ.";
+            return;
+        }
+
+        var lines = _transferForm.Lines
+            .Where(l => !string.IsNullOrWhiteSpace(l.ItemId) && l.Quantity > 0)
+            .ToArray();
+        if (lines.Length == 0)
+        {
+            _formError = "Add at least one line with an item and quantity.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var created = await Api.PostAsync<TransferDto>("/api/v1/inventory/transfers", new
+            {
+                fromStoreId = _transferForm.FromStoreId,
+                toStoreId = _transferForm.ToStoreId,
+                date = _transferForm.Date.ToString("yyyy-MM-dd"),
+                notes = Clean(_transferForm.Notes),
+                lines = lines.Select(l => new { itemId = l.ItemId, quantity = l.Quantity }).ToArray()
+            });
+
+            _showTransferForm = false;
+            _transferDetail = created;
+            Notify($"Transfer {created.Number} created.");
+            await Task.WhenAll(LoadTransfers(1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task OpenTransferDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _transferDetail = await Api.GetAsync<TransferDto>($"/api/v1/inventory/transfers/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseTransferDetail()
+    {
+        _transferDetail = null;
+        _formError = null;
+    }
+
+    private async Task CompleteTransferAsync()
+    {
+        if (_transferDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _transferDetail = await Api.PostAsync<TransferDto>(
+                $"/api/v1/inventory/transfers/{_transferDetail.Id}/complete", new { });
+            Notify("Transfer completed and stock moved.");
+            await Task.WhenAll(
+                LoadTransfers(_transfers?.Page ?? 1),
+                LoadItems(_items?.Page ?? 1),
+                LoadStores(_stores?.Page ?? 1),
+                LoadMovements(1),
+                LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CancelTransferAsync()
+    {
+        if (_transferDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _transferDetail = await Api.PostAsync<TransferDto>(
+                $"/api/v1/inventory/transfers/{_transferDetail.Id}/cancel", new { });
+            Notify("Transfer cancelled.", "toast-info");
+            await Task.WhenAll(LoadTransfers(_transfers?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- counts --------------------------------------------------------
+
+    private void OpenCountForm()
+    {
+        _countForm = new CountForm();
+        _formError = null;
+        _showCountForm = true;
+    }
+
+    private void CloseCountForm()
+    {
+        _showCountForm = false;
+        _formError = null;
+    }
+
+    private void AddCountLine() => _countForm.Lines.Add(new CountLineForm());
+
+    private void RemoveCountLine(CountLineForm line) => _countForm.Lines.Remove(line);
+
+    private async Task SaveCountAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_countForm.StoreId))
+        {
+            _formError = "Select a store to count.";
+            return;
+        }
+
+        var lines = _countForm.Lines
+            .Where(l => !string.IsNullOrWhiteSpace(l.ItemId))
+            .ToArray();
+        if (lines.Length == 0)
+        {
+            _formError = "Add at least one item line.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var created = await Api.PostAsync<CountDto>("/api/v1/inventory/counts", new
+            {
+                storeId = _countForm.StoreId,
+                date = _countForm.Date.ToString("yyyy-MM-dd"),
+                notes = Clean(_countForm.Notes),
+                lines = lines.Select(l => new
+                {
+                    itemId = l.ItemId,
+                    countedQuantity = l.CountedQuantity
+                }).ToArray()
+            });
+
+            _showCountForm = false;
+            _countDetail = created;
+            Notify($"Stock count {created.Number} created.");
+            await Task.WhenAll(LoadCounts(1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task OpenCountDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _countDetail = await Api.GetAsync<CountDto>($"/api/v1/inventory/counts/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseCountDetail()
+    {
+        _countDetail = null;
+        _formError = null;
+    }
+
+    private async Task CompleteCountAsync()
+    {
+        if (_countDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _countDetail = await Api.PostAsync<CountDto>(
+                $"/api/v1/inventory/counts/{_countDetail.Id}/complete", new { });
+            Notify("Stock count completed and variances posted.");
+            await Task.WhenAll(
+                LoadCounts(_counts?.Page ?? 1),
+                LoadItems(_items?.Page ?? 1),
+                LoadStores(_stores?.Page ?? 1),
+                LoadMovements(1),
+                LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CancelCountAsync()
+    {
+        if (_countDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _countDetail = await Api.PostAsync<CountDto>(
+                $"/api/v1/inventory/counts/{_countDetail.Id}/cancel", new { });
+            Notify("Stock count cancelled.", "toast-info");
+            await Task.WhenAll(LoadCounts(_counts?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- helpers -------------------------------------------------------
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "OnHold" => "On hold",
+        "PartiallyReceived" => "Partially received",
+        "TransferIn" => "Transfer in",
+        "TransferOut" => "Transfer out",
+        _ => status
+    };
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string Money(decimal value) => value.ToString("N2");
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class ItemForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Category { get; set; } = "Materials";
+        public string Unit { get; set; } = "Each";
+        public decimal ReorderLevel { get; set; }
+        public decimal UnitCost { get; set; }
+        public string Status { get; set; } = "Active";
+        public string? Notes { get; set; }
+    }
+
+    private sealed class StoreForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Kind { get; set; } = "Site";
+        public string Status { get; set; } = "Active";
+        public string? Location { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class MovementForm
+    {
+        public string? ItemId { get; set; }
+        public string? StoreId { get; set; }
+        public string Type { get; set; } = "Receipt";
+        public decimal Quantity { get; set; } = 1;
+        public DateTime Date { get; set; } = DateTime.Today;
+        public string? Reference { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class TransferForm
+    {
+        public string? FromStoreId { get; set; }
+        public string? ToStoreId { get; set; }
+        public DateTime Date { get; set; } = DateTime.Today;
+        public string? Notes { get; set; }
+        public List<TransferLineForm> Lines { get; set; } = [new()];
+    }
+
+    private sealed class TransferLineForm
+    {
+        public string? ItemId { get; set; }
+        public decimal Quantity { get; set; } = 1;
+    }
+
+    private sealed class CountForm
+    {
+        public string? StoreId { get; set; }
+        public DateTime Date { get; set; } = DateTime.Today;
+        public string? Notes { get; set; }
+        public List<CountLineForm> Lines { get; set; } = [new()];
+    }
+
+    private sealed class CountLineForm
+    {
+        public string? ItemId { get; set; }
+        public decimal CountedQuantity { get; set; }
+    }
+}

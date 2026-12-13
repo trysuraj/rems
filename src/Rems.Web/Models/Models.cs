@@ -907,3 +907,194 @@ public sealed record GoodsReceiptDto(
     decimal TotalQuantity,
     IReadOnlyList<GoodsReceiptLineDto> Lines,
     DateTimeOffset? CreatedAt);
+
+// ----- inventory ----------------------------------------------------------
+
+public sealed record InventoryChartPointDto(string Label, decimal Value);
+
+public sealed record LowStockItemDto(
+    Guid Id,
+    string Code,
+    string Name,
+    string Unit,
+    decimal OnHand,
+    decimal ReorderLevel);
+
+public sealed record RecentMovementDto(
+    Guid Id,
+    string Number,
+    string ItemName,
+    string StoreName,
+    string Type,
+    string Direction,
+    decimal Quantity,
+    DateOnly Date);
+
+public sealed record InventoryDashboardDto(
+    decimal TotalStockValue,
+    int TotalItems,
+    int LowStockCount,
+    int MovementsThisMonth,
+    int ActiveStores,
+    IReadOnlyList<InventoryChartPointDto> StockValueByCategory,
+    IReadOnlyList<InventoryChartPointDto> MovementsByMonth,
+    IReadOnlyList<LowStockItemDto> LowStockItems,
+    IReadOnlyList<RecentMovementDto> RecentMovements);
+
+public sealed record StoreDto(
+    Guid Id,
+    string Number,
+    string Name,
+    string Kind,
+    string Status,
+    string? Location,
+    string? Notes,
+    int ItemCount,
+    decimal OnHand,
+    decimal StockValue,
+    DateTimeOffset? CreatedAt);
+
+public sealed record StoreListItemDto(
+    Guid Id,
+    string Number,
+    string Name,
+    string Kind,
+    string Status,
+    string? Location,
+    int ItemCount,
+    decimal OnHand,
+    decimal StockValue);
+
+public sealed record StoreOptionDto(Guid Id, string Number, string Name, string Status);
+
+public sealed record ItemStoreBalanceDto(Guid StoreId, string StoreName, decimal OnHand);
+
+public sealed record ItemDto(
+    Guid Id,
+    string Code,
+    string Name,
+    string Category,
+    string Unit,
+    decimal ReorderLevel,
+    decimal UnitCost,
+    string Status,
+    string? Notes,
+    decimal OnHand,
+    decimal StockValue,
+    bool IsLow,
+    IReadOnlyList<ItemStoreBalanceDto> StoreBalances,
+    DateTimeOffset? CreatedAt);
+
+public sealed record ItemListItemDto(
+    Guid Id,
+    string Code,
+    string Name,
+    string Category,
+    string Unit,
+    decimal UnitCost,
+    decimal ReorderLevel,
+    string Status,
+    decimal OnHand,
+    decimal StockValue,
+    bool IsLow);
+
+public sealed record ItemOptionDto(Guid Id, string Code, string Name, string Unit, decimal UnitCost, string Status);
+
+public sealed record MovementListItemDto(
+    Guid Id,
+    string Number,
+    Guid ItemId,
+    string ItemCode,
+    string ItemName,
+    Guid StoreId,
+    string StoreName,
+    string Type,
+    string Direction,
+    decimal Quantity,
+    string Unit,
+    DateOnly Date,
+    string? Reference);
+
+public sealed record MovementDto(
+    Guid Id,
+    string Number,
+    Guid ItemId,
+    string ItemCode,
+    string ItemName,
+    Guid StoreId,
+    string StoreName,
+    string Type,
+    string Direction,
+    decimal Quantity,
+    string Unit,
+    DateOnly Date,
+    string? Reference,
+    string? Notes,
+    DateTimeOffset? CreatedAt);
+
+public sealed record TransferLineDto(
+    Guid Id,
+    Guid ItemId,
+    string ItemCode,
+    string ItemName,
+    string Unit,
+    decimal Quantity);
+
+public sealed record TransferListItemDto(
+    Guid Id,
+    string Number,
+    Guid FromStoreId,
+    string FromStoreName,
+    Guid ToStoreId,
+    string ToStoreName,
+    DateOnly Date,
+    string Status,
+    decimal TotalQuantity);
+
+public sealed record TransferDto(
+    Guid Id,
+    string Number,
+    Guid FromStoreId,
+    string FromStoreName,
+    Guid ToStoreId,
+    string ToStoreName,
+    DateOnly Date,
+    string Status,
+    string? Notes,
+    decimal TotalQuantity,
+    IReadOnlyList<TransferLineDto> Lines,
+    DateTimeOffset? CompletedAt,
+    DateTimeOffset? CreatedAt);
+
+public sealed record CountLineDto(
+    Guid Id,
+    Guid ItemId,
+    string ItemCode,
+    string ItemName,
+    string Unit,
+    decimal SystemQuantity,
+    decimal CountedQuantity,
+    decimal Variance);
+
+public sealed record CountListItemDto(
+    Guid Id,
+    string Number,
+    Guid StoreId,
+    string StoreName,
+    DateOnly Date,
+    string Status,
+    int LineCount,
+    decimal Variance);
+
+public sealed record CountDto(
+    Guid Id,
+    string Number,
+    Guid StoreId,
+    string StoreName,
+    DateOnly Date,
+    string Status,
+    string? Notes,
+    decimal Variance,
+    IReadOnlyList<CountLineDto> Lines,
+    DateTimeOffset? CompletedAt,
+    DateTimeOffset? CreatedAt);

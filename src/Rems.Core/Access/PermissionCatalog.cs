@@ -96,6 +96,15 @@ public static class PermissionCatalog
         Add("procurement", "reports", "read");
         Add("procurement", "dashboard", "read");
 
+        // Inventory / Stores (INV)
+        Add("inventory", "stores", "read", "create", "update");
+        Add("inventory", "items", "read", "create", "update");
+        Add("inventory", "movements", "read", "create");
+        Add("inventory", "transfers", "read", "create", "complete");
+        Add("inventory", "counts", "read", "create", "complete");
+        Add("inventory", "reports", "read");
+        Add("inventory", "dashboard", "read");
+
         // Every other shipped module gets a read + manage baseline so role composition works
         // before the module is implemented.
         foreach (var module in ModuleCatalog.All.Where(m => !m.IsCore))
@@ -108,6 +117,7 @@ public static class PermissionCatalog
                 "sales" => null,
                 "accounting" => null,
                 "procurement" => null,
+                "inventory" => null,
                 "hr" => "employees",
                 "documents" => "documents",
                 "settings" => "lookups",
