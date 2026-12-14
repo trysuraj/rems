@@ -8,6 +8,7 @@ using Rems.Modules.Accounting.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Customers.Domain;
 using Rems.Modules.Inventory.Domain;
+using Rems.Modules.Investment.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -109,7 +110,7 @@ public sealed class DatabaseSeeder(
                 "Full platform configuration and all business modules.", ["*"], ["*"]),
             new RoleDefinition("COMPANY_ADMIN", "Company Administrator",
                 "Structure, users and branding with broad business access.",
-                ["core.*", "properties.*", "crm.*", "customers.*", "sales.*", "accounting.*", "procurement.*", "inventory.*", "reports.*", "settings.*"], ["*"]),
+                ["core.*", "properties.*", "crm.*", "customers.*", "sales.*", "accounting.*", "procurement.*", "inventory.*", "investment.*", "reports.*", "settings.*"], ["*"]),
             new RoleDefinition("SALES_DIRECTOR", "Sales Director",
                 "Revenue ownership, pricing approvals and sales performance.",
                 ["sales.*", "customers.*", "properties.*", "reports.*"],
@@ -134,6 +135,9 @@ public sealed class DatabaseSeeder(
             new RoleDefinition("ESTATE_MANAGER", "Estate Manager",
                 "Developments, plots, allocations, transfers and handover.",
                 ["properties.*", "workspace.*"], ["properties", "workspace"]),
+            new RoleDefinition("FUND_MANAGER", "Fund Manager",
+                "Investor relationships, capital calls, distributions and fund performance.",
+                ["investment.*"], ["investment"]),
             new RoleDefinition("AUDITOR", "Auditor",
                 "Read-only across every module plus audit evidence.",
                 [.. readPermissions, "core.audit.*"], ["*"]),
@@ -213,6 +217,9 @@ public sealed class DatabaseSeeder(
 
         await EnsureUserAsync("estate@rems.local", "Daniel Otieno", "Estate Manager",
             "ESTATE_MANAGER", isSystemAdmin: false, modules: ["properties", "workspace"], denies: [], roles, ct);
+
+        await EnsureUserAsync("fund@rems.local", "Grace Kimaro", "Fund Manager",
+            "FUND_MANAGER", isSystemAdmin: false, modules: ["investment"], denies: [], roles, ct);
 
         await EnsureUserAsync("auditor@rems.local", "Amina Hassan", "Internal Auditor",
             "AUDITOR", isSystemAdmin: false, modules: ["*"], denies: [], roles, ct);
@@ -373,6 +380,11 @@ public sealed class DatabaseSeeder(
         if (!await db.Stores.AnyAsync(ct))
         {
             await SeedInventoryAsync(ct);
+        }
+
+        if (!await db.Investors.AnyAsync(ct))
+        {
+            await SeedInvestmentAsync(ct);
         }
     }
 
@@ -1479,6 +1491,168 @@ public sealed class DatabaseSeeder(
             "Mid-month count of high-value materials.",
             (I("ITM-0001"), BalanceOf(I("ITM-0001").Id, central.Id) - 5m),
             (I("ITM-0004"), BalanceOf(I("ITM-0004").Id, central.Id)));
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedInvestmentAsync(CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+
+        // ----- investor master ----------------------------------------------------
+        var investors = new[]
+        {
+            Investor.Create("IVR-0001", "Mkoba Family Office", InvestorType.Individual,
+                "office@mkoba.co.tz", "+255 754 100 100", "Tanzania",
+                "Founding investor in the Palm Grove and Kigamboni vehicles."),
+            Investor.Create("IVR-0002", "Tanzania Pension Fund", InvestorType.Institutional,
+                "investments@tpf.go.tz", "+255 22 200 2000", "Tanzania",
+                "Long-term institutional investor focused on income assets."),
+            Investor.Create("IVR-0003", "Coastline Capital Ltd", InvestorType.Corporate,
+                "deals@coastlinecapital.co.tz", "+255 762 300 300", "Tanzania",
+                "Private company investing retained earnings in real assets."),
+            Investor.Create("IVR-0004", "Serengeti Trust", InvestorType.Trust,
+                "trustees@serengetitrust.org", "+255 715 400 400", "Tanzania",
+                "Family trust with a diversified property mandate."),
+            Investor.Create("IVR-0005", "Amani Endowment", InvestorType.Institutional,
+                "endowment@amani.ac.tz", "+255 22 500 5000", "Tanzania",
+                "University endowment seeking stable capital growth."),
+            Investor.Create("IVR-0006", "Rift Valley Holdings", InvestorType.Corporate,
+                "finance@riftvalley.co.ke", "+254 20 600 600", "Kenya",
+                "Regional holding company with cross-border exposure.")
+        };
+
+        db.Investors.AddRange(investors);
+        var byNumber = investors.ToDictionary(i => i.Number);
+        Investor Inv(string number) => byNumber[number];
+
+        // ----- investment vehicles ------------------------------------------------
+        var palm = InvestmentVehicle.Create("IVS-2026-0001", "Palm Grove Income Fund",
+            "Residential", 5_000_000m, "USD", today.AddDays(-180),
+            "Rental income from completed units at Palm Grove Estate.");
+        palm.Update(palm.Name, palm.AssetClass, palm.TargetAmount, palm.Currency,
+            palm.OpenDate, null, InvestmentStatus.Open, palm.Notes);
+
+        var riverside = InvestmentVehicle.Create("IVS-2026-0002", "Riverside Logistics Fund",
+            "Industrial", 8_000_000m, "USD", today.AddDays(-120),
+            "Warehousing and light-industrial units at Riverside Business Park.");
+        riverside.Update(riverside.Name, riverside.AssetClass, riverside.TargetAmount,
+            riverside.Currency, riverside.OpenDate, null, InvestmentStatus.Open, riverside.Notes);
+
+        var kigamboni = InvestmentVehicle.Create("IVS-2025-0001", "Kigamboni Retail Fund",
+            "Retail", 3_500_000m, "USD", today.AddDays(-430),
+            "Neighbourhood retail centre, fully subscribed and closed to new capital.");
+        kigamboni.Update(kigamboni.Name, kigamboni.AssetClass, kigamboni.TargetAmount,
+            kigamboni.Currency, kigamboni.OpenDate, today.AddDays(-60),
+            InvestmentStatus.Closed, kigamboni.Notes);
+
+        var coastal = InvestmentVehicle.Create("IVS-2026-0003", "Coastal Hospitality Fund",
+            "Hospitality", 6_000_000m, "USD", today.AddDays(15),
+            "Resort and serviced-apartment portfolio on the north coast.");
+
+        db.InvestmentVehicles.AddRange(palm, riverside, kigamboni, coastal);
+
+        // ----- commitments --------------------------------------------------------
+        Commitment Commit(string number, Investor investor, InvestmentVehicle investment,
+            decimal amount, DateOnly date)
+        {
+            var commitment = Commitment.Create(number, investor.Id, investment.Id, amount, date, null);
+            db.Commitments.Add(commitment);
+            return commitment;
+        }
+
+        var c1 = Commit("CMT-2026-0001", Inv("IVR-0001"), palm, 1_500_000m, today.AddDays(-175));
+        var c2 = Commit("CMT-2026-0002", Inv("IVR-0002"), palm, 1_200_000m, today.AddDays(-170));
+        var c3 = Commit("CMT-2026-0003", Inv("IVR-0003"), palm, 800_000m, today.AddDays(-165));
+
+        var c4 = Commit("CMT-2026-0004", Inv("IVR-0002"), riverside, 2_000_000m, today.AddDays(-115));
+        var c5 = Commit("CMT-2026-0005", Inv("IVR-0004"), riverside, 1_500_000m, today.AddDays(-110));
+        var c6 = Commit("CMT-2026-0006", Inv("IVR-0005"), riverside, 1_000_000m, today.AddDays(-105));
+        var c7 = Commit("CMT-2026-0007", Inv("IVR-0006"), riverside, 500_000m, today.AddDays(-100));
+
+        var withdrawn = Commit("CMT-2026-0008", Inv("IVR-0004"), palm, 500_000m, today.AddDays(-160));
+        withdrawn.Withdraw();
+
+        var c9 = Commit("CMT-2026-0009", Inv("IVR-0001"), kigamboni, 1_000_000m, today.AddDays(-420));
+        var c10 = Commit("CMT-2026-0010", Inv("IVR-0003"), kigamboni, 750_000m, today.AddDays(-415));
+        var c11 = Commit("CMT-2026-0011", Inv("IVR-0005"), kigamboni, 500_000m, today.AddDays(-410));
+
+        // ----- capital calls ------------------------------------------------------
+        CapitalCall NewCall(string number, InvestmentVehicle investment, DateOnly date,
+            decimal amount, string purpose, params (Commitment Commitment, decimal Amount)[] lines)
+        {
+            var call = CapitalCall.Create(number, investment.Id, date, date.AddDays(30),
+                amount, purpose, null);
+            call.ReplaceLines(lines.Select(l => CapitalCallLine.Create(l.Commitment.Id, l.Amount)));
+            db.CapitalCalls.Add(call);
+            return call;
+        }
+
+        var call1 = NewCall("CAL-2026-0001", palm, today.AddDays(-160), 1_050_000m,
+            "Phase 2 construction draw",
+            (c1, 450_000m), (c2, 360_000m), (c3, 240_000m));
+        call1.Issue(now);
+        call1.Settle(now);
+
+        var call2 = NewCall("CAL-2026-0002", palm, today.AddDays(-95), 700_000m,
+            "Fit-out and landscaping",
+            (c1, 300_000m), (c2, 240_000m), (c3, 160_000m));
+        call2.Issue(now);
+
+        NewCall("CAL-2026-0003", palm, today.AddDays(-10), 350_000m,
+            "Marketing suite refurbishment",
+            (c1, 150_000m), (c2, 120_000m), (c3, 80_000m));
+
+        var call4 = NewCall("CAL-2026-0004", riverside, today.AddDays(-45), 1_500_000m,
+            "Warehouse shell and slab",
+            (c4, 600_000m), (c5, 450_000m), (c6, 300_000m), (c7, 150_000m));
+        call4.Issue(now);
+        call4.Settle(now);
+
+        var call5 = NewCall("CAL-2026-0005", riverside, today.AddDays(-15), 1_000_000m,
+            "Roofing and yard works",
+            (c4, 400_000m), (c5, 300_000m), (c6, 200_000m), (c7, 100_000m));
+        call5.Issue(now);
+
+        // ----- distributions ------------------------------------------------------
+        Distribution NewDistribution(string number, InvestmentVehicle investment, DateOnly date,
+            decimal amount, DistributionType type, string? notes,
+            params (Commitment Commitment, decimal Amount)[] lines)
+        {
+            var distribution = Distribution.Create(number, investment.Id, date, amount, type, notes);
+            distribution.ReplaceLines(lines.Select(l =>
+                DistributionLine.Create(l.Commitment.Id, l.Amount)));
+            db.Distributions.Add(distribution);
+            return distribution;
+        }
+
+        var dist1 = NewDistribution("DST-2026-0001", palm, today.AddDays(-140), 175_000m,
+            DistributionType.Income, "Quarterly rental distribution.",
+            (c1, 75_000m), (c2, 60_000m), (c3, 40_000m));
+        dist1.Approve(now);
+        dist1.Pay(now);
+
+        var dist2 = NewDistribution("DST-2026-0002", palm, today.AddDays(-70), 105_000m,
+            DistributionType.Income, "Rental distribution pending payment run.",
+            (c1, 45_000m), (c2, 36_000m), (c3, 24_000m));
+        dist2.Approve(now);
+
+        var dist3 = NewDistribution("DST-2026-0003", riverside, today.AddDays(-30), 250_000m,
+            DistributionType.Income, "Interim distribution from pre-let units.",
+            (c4, 100_000m), (c5, 75_000m), (c6, 50_000m), (c7, 25_000m));
+        dist3.Approve(now);
+        dist3.Pay(now);
+
+        NewDistribution("DST-2026-0004", riverside, today.AddDays(-3), 150_000m,
+            DistributionType.Capital, "Capital return following refinancing.",
+            (c4, 60_000m), (c5, 45_000m), (c6, 30_000m), (c7, 15_000m));
+
+        var dist5 = NewDistribution("DST-2026-0005", kigamboni, today.AddDays(-120), 90_000m,
+            DistributionType.Income, "Final income distribution before closing.",
+            (c9, 40_000m), (c10, 30_000m), (c11, 20_000m));
+        dist5.Approve(now);
+        dist5.Pay(now);
 
         await db.SaveChangesAsync(ct);
     }

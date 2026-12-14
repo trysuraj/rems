@@ -818,6 +818,12 @@ button {
 
 .table .actions-cell { text-align: right; white-space: nowrap; }
 
+.investment-table thead th,
+.investment-table tbody td {
+    padding-left: .95rem;
+    padding-right: .95rem;
+}
+
 .card-head + .table-wrap thead th { border-top: 0; }
 
 .table-empty {
@@ -847,6 +853,10 @@ button {
     flex: 0 0 auto;
     min-width: 96px;
     max-width: 180px;
+}
+
+.investment-toolbar > select {
+    max-width: 160px;
 }
 
 .table-toolbar > .btn,

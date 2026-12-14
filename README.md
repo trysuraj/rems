@@ -4,11 +4,11 @@ A working, modular real-estate platform built with **ASP.NET Core Web API (.NET 
 standalone **Blazor WebAssembly** client. The product name, theme, roles, permissions and
 per-user module access are configuration, not code.
 
-The repository currently implements seven full business modules — **Properties**, **CRM**,
-**Customers**, **Sales / Revenue Operations**, **Accounting**, **Procurement** and **Inventory**
-— plus the **Administration** core (users, roles, permissions, branding, audit). The remaining
-eleven modules exist in the module catalogue, permission catalogue and navigation, and are routed
-to a roadmap screen until they are built.
+The repository currently implements eight full business modules — **Properties**, **CRM**,
+**Customers**, **Sales / Revenue Operations**, **Accounting**, **Procurement**, **Inventory** and
+**Investment** — plus the **Administration** core (users, roles, permissions, branding, audit).
+The remaining ten modules exist in the module catalogue, permission catalogue and navigation, and
+are routed to a roadmap screen until they are built.
 
 The full business requirements document is in [`docs/BRD.md`](docs/BRD.md).
 
@@ -34,8 +34,8 @@ dotnet run --launch-profile http
 - Health: <http://localhost:5221/health>
 
 On first start the API applies EF Core migrations and seeds the module catalogue, permissions,
-roles, branding, demo users and demo estate, CRM, customer, sales, accounting, procurement and
-inventory data. The seeder is idempotent.
+roles, branding, demo users and demo estate, CRM, customer, sales, accounting, procurement,
+inventory and investment data. The seeder is idempotent.
 
 ### Run the client
 
@@ -62,6 +62,7 @@ Demo accounts use the password **`Admin#12345`** unless the table states otherwi
 | `sales@rems.local` | Sales Representative | `properties`, `crm`, `sales` (Customers explicitly denied) |
 | `estate@rems.local` | Estate Manager | `properties` |
 | `auditor@rems.local` | Auditor | `core` (read-only) |
+| `fund@rems.local` | Fund Manager | `investment` |
 | `care@rems.local` | Sales Representative (module-scoped) | `customers` only — password **`Care#12345`** |
 
 Sign in as `sales@rems.local` to see the revenue desk: Properties, CRM and Sales appear, while
@@ -73,6 +74,9 @@ bundle, the user has one direct module grant (`customers`), so Properties and CR
 navigation and their APIs return **403**. It can read and update customers and log interactions,
 but the API returns masked identification/BVN values and rejects KYC verification unless
 `customers.sensitive.read` or `customers.kyc.verify` is granted directly.
+
+`fund@rems.local` is the fund desk: only Investment appears in navigation, and CRM, Inventory and
+the other module APIs return **403**.
 
 The seeder also creates six demo customers (individuals and a company), KYC documents,
 interactions, a linked reservation and a converted CRM lead so the 360° view has real data.
@@ -102,6 +106,7 @@ rems/
 │  ├─ Rems.Modules.Accounting/    # chart of accounts, journals, invoices, receipts, trial balance
 │  ├─ Rems.Modules.Procurement/   # vendors, purchase orders, goods receipts, spend reports
 │  ├─ Rems.Modules.Inventory/     # stores, stock items, movements, transfers, counts
+│  ├─ Rems.Modules.Investment/    # investors, vehicles, commitments, capital calls, distributions
 │  ├─ Rems.Api/                   # minimal API host, JWT, CORS, OpenAPI/Scalar, exception mapping
 │  └─ Rems.Web/                   # Blazor WASM UI, design system, pages, API client
 └─ tests/
@@ -112,7 +117,7 @@ rems/
 ### Dependency direction
 
 ```
-SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory)
+SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment)
                      ↑
                 Infrastructure
                      ↑
@@ -144,7 +149,7 @@ manual and explicit.
 
 - EF Core for writes and transactional reads
 - One `RemsDbContext` in phase 1, with entities isolated by schema:
-  `core`, `audit`, `prop`, `crm`, `crx`, `sor`, `acc`, `prc`, `inv`
+  `core`, `audit`, `prop`, `crm`, `crx`, `sor`, `acc`, `prc`, `inv`, `ivs`
 - Soft delete, `RowVersion` concurrency tokens, `CreatedAt/By`, `ModifiedAt/By`
 - `AuditSaveChangesInterceptor` writes an immutable audit row for every change, including a
   SHA-256 hash chain (`PrevHash` → `RowHash`)
@@ -318,12 +323,39 @@ module-assignment policy. The client applies the colours at runtime through CSS 
   create/edit/detail modals, movement posting, transfer completion/cancellation and count
   completion/cancellation
 
+### Investment (`/investment`, schema `ivs`)
+
+- Investor master (`IVR-0001`) with type (`Individual`, `Corporate`, `Institutional`, `Trust`),
+  status (`Active`, `Inactive`), contact details, country and notes; committed capital and the
+  commitment count are derived per investor
+- Investment vehicles (`IVS-YYYY-0001`) with asset class, target amount, currency, open/close
+  dates and a `Draft → Open → Closed → Completed` lifecycle plus cancellation; committed capital,
+  remaining target, capital called and distributed are derived
+- Commitments (`CMT-YYYY-0001`) that can only be recorded against an `Open` vehicle, can never
+  exceed the remaining target, and move through `Active → Withdrawn/Completed`; withdrawal is
+  blocked once a commitment has been called
+- Capital calls (`CAL-YYYY-0001`) with a due date, purpose, pro-rata allocations against every
+  active commitment (the final line absorbs rounding), and a `Draft → Issued → Settled`
+  lifecycle with cancellation allowed before settlement
+- Distributions (`DST-YYYY-0001`) of type income, capital or exit, allocated pro-rata by
+  commitment, for `Open` or `Closed` vehicles, with a `Draft → Approved → Paid` lifecycle and
+  cancellation allowed before payment
+- Dashboard with committed capital, capital called, distributions paid and active investors, plus
+  committed capital by vehicle and capital calls by month (each chart toggling between bar and
+  line), recent calls and recent distributions
+- Tabbed UI: Overview, Investors, Investments, Commitments, Capital calls and Distributions, with
+  search and filters, create/edit/detail modals, commitment withdrawal and call/distribution
+  lifecycle actions
+- Permissions are split per sub-area: `investment.investors.*`, `investment.investments.*`,
+  `investment.commitments.*`, `investment.calls.*`, `investment.distributions.*`,
+  `investment.reports.read` and `investment.dashboard.read`
+
 ### Module catalogue
 
 `core`, `properties`, `crm`, `customers`, `sales`, `accounting`, `procurement`, `inventory`,
 `investment`, `budgeting`, `assets`, `hr`, `documents`, `messaging`, `marketing`, `workspace`,
-`helpdesk`, `reports`, `settings` — 19 modules in total. Seven business modules plus the core are
-implemented; the other eleven are visible only when granted and lead to a roadmap screen.
+`helpdesk`, `reports`, `settings` — 19 modules in total. Eight business modules plus the core are
+implemented; the other ten are visible only when granted and lead to a roadmap screen.
 
 ---
 
@@ -345,6 +377,7 @@ implemented; the other eleven are visible only when granted and lead to a roadma
 | Accounting | `/api/v1/accounting/dashboard`, `/accounts`, `/accounts/options`, `/journals`, `/journals/{id}`, `/journals/{id}/post`, `/invoices`, `/invoices/{id}`, `/invoices/{id}/issue`, `/invoices/{id}/void`, `/invoices/{id}/receipts`, `/receipts`, `/reports/trial-balance`, `/lookups/customers` |
 | Procurement | `/api/v1/procurement/dashboard`, `/vendors`, `/vendors/options`, `/vendors/{id}`, `/purchase-orders`, `/purchase-orders/{id}`, `/purchase-orders/{id}/issue`, `/purchase-orders/{id}/cancel`, `/purchase-orders/{id}/receipts`, `/receipts`, `/receipts/{id}` |
 | Inventory | `/api/v1/inventory/dashboard`, `/items`, `/items/options`, `/items/{id}`, `/stores`, `/stores/options`, `/stores/{id}`, `/movements`, `/transfers`, `/transfers/{id}`, `/transfers/{id}/complete`, `/transfers/{id}/cancel`, `/counts`, `/counts/{id}`, `/counts/{id}/complete`, `/counts/{id}/cancel` |
+| Investment | `/api/v1/investment/dashboard`, `/investors`, `/investors/options`, `/investors/{id}`, `/investments`, `/investments/options`, `/investments/{id}`, `/commitments`, `/commitments/{id}`, `/commitments/{id}/withdraw`, `/calls`, `/calls/{id}`, `/calls/{id}/issue`, `/calls/{id}/settle`, `/calls/{id}/cancel`, `/distributions`, `/distributions/{id}`, `/distributions/{id}/approve`, `/distributions/{id}/pay`, `/distributions/{id}/cancel` |
 
 All list endpoints are paginated (`page`, `pageSize`, `search`, module-specific filters).
 
@@ -365,7 +398,9 @@ AES-256-GCM secret protection, sales quote/contract/payment-plan/target/discount
 accounting journal balance/posting rules, invoice totals/payment/void/terms invariants,
 procurement vendor/order/receipt invariants (issue, over-receipt and cancellation guards),
 inventory store/item/movement/transfer/count invariants (signed movements, paired transfer legs,
-count variance and lifecycle guards), and
+count variance and lifecycle guards), investment investor/vehicle/commitment/call/distribution
+invariants (open-vehicle and remaining-target guards, pro-rata allocation with rounding, lifecycle
+guards), and
 EF Core aggregate-child tracking (new status-history, reservation-extension, KYC, instalment,
 purchase-order-line and receipt-line rows are inserted, never updated). The architecture tests enforce:
 
@@ -419,7 +454,7 @@ current key is committed only so the demo runs out of the box.
 - **Multitenancy is out of scope** for this phase; the data model is single-organisation.
 - One shared `RemsDbContext` is used; module schemas keep boundaries enforceable and a split
   into per-module contexts remains possible without changing handlers.
-- Eleven catalogue modules are planned, not built. They are navigable to a roadmap page and
+- Ten catalogue modules are planned, not built. They are navigable to a roadmap page and
   their permissions can already be granted.
 - Automated instalment invoicing from sales contracts, revenue-recognition schedules, the
   configurable approval engine, contract amendments, cancellations/refunds, document
@@ -434,6 +469,10 @@ current key is committed only so the demo runs out of the box.
 - Barcode/QR scanning, automatic reorder suggestions, purchase-requisition raising from reorder
   levels, bin/lot tracking and serial-number tracking are deliberately deferred; the store and
   item masters, movement ledger, transfers, counts and stock reporting are complete.
+- Fund performance/IRR, NAV and valuation schedules, investor statements and portal access,
+  commitment transfers, secondary sales, waterfall/distribution policies and currency
+  multi-fund consolidation are deliberately deferred; the investor and vehicle masters,
+  commitments, pro-rata capital calls, distributions and fund dashboard are complete.
 - No git history is included; the repository is a plain working tree.
 
 ---

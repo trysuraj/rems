@@ -6,9 +6,9 @@
 |---|---|
 | **Document ID** | REMS-BRD-001 |
 | **Title** | Business Requirements Document — Real Estate Management System |
-| **Version** | 1.0 |
+| **Version** | 1.3 |
 | **Status** | Baseline |
-| **Date** | 1 December 2026 |
+| **Date** | 13 December 2026 |
 | **Product owner** | Product & Platform Office |
 | **Audience** | Executive sponsor, product owner, engineering, QA, operations, audit, implementation partners |
 | **Classification** | Internal |
@@ -24,6 +24,7 @@
 | 1.0 | 1 Dec 2026 | Product Office | Baseline for the implemented platform and forward roadmap |
 | 1.1 | 5 Dec 2026 | Product Office | Accounting and Procurement delivered; module counts and API surface updated |
 | 1.2 | 8 Dec 2026 | Product Office | Inventory delivered; scope, module map, requirements, data model and API surface updated |
+| 1.3 | 13 Dec 2026 | Product Office | Investment delivered; scope, module map, requirements, data model, seed and API surface updated |
 
 ### Approval
 
@@ -68,15 +69,17 @@ manager and an auditor see different applications built from the same product.
    and a supply-chain dashboard.
 8. **Inventory** — store master, stock items, signed movement ledger, inter-store transfers,
    stock counts, low-stock reporting and an inventory dashboard.
+9. **Investment** — investor and vehicle masters, commitments, pro-rata capital calls,
+   distributions and a fund dashboard.
 
-The remaining eleven catalogue modules — Investment, Budgeting, Assets, HR, Documents, Messaging,
-Marketing, Workspace, Help Desk, Reports and Settings — are registered in the module and
-permission catalogues and are deliberately routed to a roadmap screen until they are built. Their
+The remaining ten catalogue modules — Budgeting, Assets, HR, Documents, Messaging, Marketing,
+Workspace, Help Desk, Reports and Settings — are registered in the module and permission
+catalogues and are deliberately routed to a roadmap screen until they are built. Their
 permissions can already be composed into roles.
 
 The business outcome is a single source of truth in which **every plot, quotation, contract,
-instalment, stock movement, customer interaction and access change is attributable, permissioned
-and audited**.
+instalment, stock movement, capital movement, customer interaction and access change is
+attributable, permissioned and audited**.
 
 ---
 
@@ -155,6 +158,7 @@ slow approvals, failed audits and no executive visibility.
 | Accounting | Chart of accounts, journals, sales invoices, receipts, automatic ledger posting, trial balance, receivables and revenue reporting |
 | Procurement | Vendors, purchase orders, goods receipts, issue/cancel lifecycle, committed-spend reporting, procurement dashboard |
 | Inventory | Stores, stock items, movement ledger, inter-store transfers, stock counts, low-stock reporting, inventory dashboard |
+| Investment | Investors, investment vehicles, commitments, pro-rata capital calls, distributions, fund dashboard |
 | Security | Server-side module and permission enforcement, deny precedence, sensitive-field masking |
 | Audit | Hash-chained audit rows for every material change, with filters and verification |
 | UX | Responsive Blazor client, custom design system, white sidebar and card surfaces, teal/amber brand |
@@ -180,10 +184,11 @@ They are documented as roadmap items, not delivered behaviour.
 - Email/SMS/WhatsApp notifications.
 - Payment gateway and bank reconciliation.
 - Multi-currency exchange-rate capture at activation.
-- The remaining eleven modules (Investment, Budgeting, Assets, HR, Documents, Messaging,
-  Marketing, Workspace, Help Desk, Reports, Settings).
 - Barcode/QR scanning, automatic reorder suggestions, requisition raising from reorder levels,
   bin/lot tracking and serial-number tracking for inventory.
+- Fund performance/IRR, NAV and valuation schedules, investor statements and portal access,
+  commitment transfers, secondary sales, waterfall distribution policies and multi-fund
+  consolidation for investment.
 
 ### 3.3 Out of scope — all phases
 
@@ -249,6 +254,7 @@ They are documented as roadmap items, not delivered behaviour.
 | `sales@rems.local` | Sales Representative | CRM, Properties, Sales; Customers explicitly denied |
 | `estate@rems.local` | Estate Manager | Properties |
 | `auditor@rems.local` | Auditor | Read-only catalogue plus audit |
+| `fund@rems.local` | Fund Manager | Investment only |
 | `care@rems.local` | Sales Representative with explicit allow-list | Customers only; sensitive fields masked by default |
 
 ---
@@ -279,7 +285,7 @@ financial agreement that binds the two.
 | 6 | Accounting | `accounting` | `acc` | `/accounting` | Implemented |
 | 7 | Procurement | `procurement` | `prc` | `/procurement` | Implemented |
 | 8 | Inventory | `inventory` | `inv` | `/inventory` | Implemented |
-| 9 | Investment | `investment` | future | `/investment` | Planned |
+| 9 | Investment | `investment` | `ivs` | `/investment` | Implemented |
 | 10 | Budgeting | `budgeting` | future | `/budgeting` | Planned |
 | 11 | Assets | `assets` | future | `/assets` | Planned |
 | 12 | People / HR | `hr` | future | `/people` | Planned |
@@ -653,7 +659,40 @@ reads no other module's assembly.
 | FR-INV-028 | Dashboard shows stock value, low-stock count, movements this month, active stores, value by category, movements by month, low-stock items and recent movements, with bar/line charts. | Should | Implemented |
 | FR-INV-029 | Barcode/QR scanning, automatic reorder suggestions, requisitions, bin/lot and serial tracking. | Should | Planned |
 
-### 6.10 Audit and compliance
+### 6.10 Investment (`investment`)
+
+Investment owns the fund desk: investor and vehicle masters, commitments, capital calls,
+distributions and the fund dashboard. It is self-contained and reads no other module's assembly.
+
+#### 6.10.1 Investors and vehicles
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-IVS-001 | Maintain an investor master with a generated `IVR-####` number, name, type, status, email, phone, country and notes. | Must | Implemented |
+| FR-IVS-002 | Investor types: Individual, Corporate, Institutional, Trust; status: Active, Inactive. | Must | Implemented |
+| FR-IVS-003 | Derive each investor's commitment count and committed capital across vehicles. | Should | Implemented |
+| FR-IVS-004 | Maintain an investment vehicle with a generated `IVS-YYYY-####` number, name, asset class, target amount, currency, dates and status. | Must | Implemented |
+| FR-IVS-005 | Vehicle lifecycle: Draft → Open → Closed → Completed, with cancellation from a non-terminal state. | Must | Implemented |
+| FR-IVS-006 | Derive committed capital, remaining target, capital called and distributions paid per vehicle. | Must | Implemented |
+| FR-IVS-007 | Reject a target amount at or below zero; list investors and vehicles with search and type/status filters. | Must | Implemented |
+
+#### 6.10.2 Commitments, calls and distributions
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-IVS-020 | Record a commitment (`CMT-YYYY-####`) from an active investor to an Open vehicle, with amount, committed date and notes. | Must | Implemented |
+| FR-IVS-021 | A commitment can never exceed the vehicle's remaining target; the handler validates it at creation. | Must | Implemented |
+| FR-IVS-022 | Commitment lifecycle: Active → Withdrawn/Completed; withdrawal is blocked once capital has been called. | Must | Implemented |
+| FR-IVS-023 | Create a capital call (`CAL-YYYY-####`) against an Open vehicle with amount, due date and purpose. | Must | Implemented |
+| FR-IVS-024 | Allocate a call pro-rata across active commitments, with the final line absorbing rounding; the sum of lines must equal the call amount. | Must | Implemented |
+| FR-IVS-025 | Call lifecycle: Draft → Issued → Settled, with cancellation allowed before settlement. | Must | Implemented |
+| FR-IVS-026 | Create a distribution (`DST-YYYY-####`) of type Income, Capital or Exit for an Open or Closed vehicle. | Must | Implemented |
+| FR-IVS-027 | Allocate a distribution pro-rata across active commitments, rounding on the final line. | Must | Implemented |
+| FR-IVS-028 | Distribution lifecycle: Draft → Approved → Paid, with cancellation allowed before payment. | Must | Implemented |
+| FR-IVS-029 | Dashboard shows committed capital, capital called, distributions paid, active investors, committed capital by vehicle, calls by month, recent calls and recent distributions, with bar/line charts. | Should | Implemented |
+| FR-IVS-030 | Fund performance/IRR, NAV and valuation schedules, investor statements, portal access, commitment transfers and waterfall policies. | Should | Planned |
+
+### 6.11 Audit and compliance
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -667,7 +706,7 @@ reads no other module's assembly.
 | FR-AUD-008 | Domain events are written to an outbox in the same transaction as the change. | Should | Implemented |
 | FR-AUD-009 | Audit retention and legal hold policies are configurable. | Could | Planned |
 
-### 6.11 Reporting and analytics
+### 6.12 Reporting and analytics
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -679,15 +718,14 @@ reads no other module's assembly.
 | FR-RPT-006 | Saved report views, scheduling and a KPI library. | Could | Planned |
 | FR-RPT-007 | Collections ageing, cancellation analysis, discount analysis, price realisation and backlog reports. | Should | Planned |
 
-### 6.12 Future modules
+### 6.13 Future modules
 
-The remaining eleven modules are represented in the catalogue with names, short codes, routes,
+The remaining ten modules are represented in the catalogue with names, short codes, routes,
 descriptions and baseline permissions. Selecting one when granted routes to a roadmap screen.
 Each will be delivered as a vertical-slice module with its own schema, contract and audit trail.
 
 | Module | First-release intent (roadmap) |
 |---|---|
-| Investment | Investors, commitments, capital calls, distributions, IRR |
 | Budgeting | Budgets, forecasts, commitments, variance |
 | Assets | Asset register, maintenance, depreciation |
 | HR | Employees, leave, timesheets, payroll preparation |
@@ -699,7 +737,7 @@ Each will be delivered as a vertical-slice module with its own schema, contract 
 | Reports | KPI library, saved views, scheduled exports, board packs |
 | Settings | Lookups, sequences, custom fields, localisation |
 
-### 6.13 User experience requirements
+### 6.14 User experience requirements
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -864,6 +902,25 @@ changes. Every approval step must capture actor, decision, time, comment and evi
    document or movement.
 7. Item and store masters can be deactivated but remain readable for history.
 
+### 7.8 Investment rules
+
+1. An investor number (`IVR-####`) and vehicle number (`IVS-YYYY-####`) are generated on
+   creation and never reused.
+2. A commitment can only be created against a vehicle in **Open** status, and its amount can
+   never exceed the vehicle's remaining target.
+3. A commitment with any called capital cannot be withdrawn; completed or withdrawn commitments
+   stay readable for history.
+4. A capital call is allocated pro-rata across active commitments of the vehicle; the final line
+   absorbs rounding so the allocation lines sum exactly to the call amount.
+5. A capital call follows Draft → Issued → Settled; cancellation is allowed before settlement and
+   settled calls are immutable.
+6. A distribution is allowed for Open or Closed vehicles and is allocated pro-rata across active
+   commitments, again rounding on the final line.
+7. A distribution follows Draft → Approved → Paid; cancellation is allowed before payment and
+   paid distributions are immutable.
+8. Financial totals (committed, called, distributed, remaining) are always derived from
+   allocations and commitments, never stored as editable balances.
+
 ---
 
 ## 8. Data requirements
@@ -881,6 +938,7 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 | `acc` | Accounting | Accounts, journal entries, journal lines, sales invoices, invoice lines, receipts |
 | `prc` | Procurement | Vendors, purchase orders, purchase order lines, goods receipts, goods receipt lines |
 | `inv` | Inventory | Stores, items, stock movements, stock transfers and lines, stock counts and lines |
+| `ivs` | Investment | Investors, investment vehicles, commitments, capital calls and lines, distributions and lines |
 
 No module writes another module's tables directly. Cross-module reads use Dapper projections or
 core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
@@ -973,7 +1031,19 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | `StockCount` | Number, store, date, status, notes, completed time, lines |
 | `StockCountLine` | Item, description, system quantity, counted quantity |
 
-### 8.10 Numbering
+### 8.10 Investment entities
+
+| Entity | Key attributes |
+|---|---|
+| `Investor` | Number, name, type, status, email, phone, country, notes |
+| `InvestmentVehicle` | Number, name, asset class, target amount, currency, open/close dates, status, notes |
+| `Commitment` | Number, investor, vehicle, amount, committed date, status, notes, withdrawn time |
+| `CapitalCall` | Number, vehicle, date, due date, amount, purpose, status, issued/settled times, lines |
+| `CapitalCallLine` | Commitment, investor, amount |
+| `Distribution` | Number, vehicle, date, amount, type, status, approved/paid times, lines |
+| `DistributionLine` | Commitment, investor, amount |
+
+### 8.11 Numbering
 
 | Record | Format | Generation |
 |---|---|---|
@@ -990,11 +1060,16 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | Stock movement | `MOV-YYYY-####` | Per year, atomic sequence |
 | Stock transfer | `TRF-YYYY-####` | Per year, atomic sequence |
 | Stock count | `CNT-YYYY-####` | Per year, atomic sequence |
+| Investor | `IVR-####` | Per organisation, atomic sequence |
+| Investment vehicle | `IVS-YYYY-####` | Per year, atomic sequence |
+| Commitment | `CMT-YYYY-####` | Per year, atomic sequence |
+| Capital call | `CAL-YYYY-####` | Per year, atomic sequence |
+| Distribution | `DST-YYYY-####` | Per year, atomic sequence |
 | Reservation | Module-defined reference | Per organisation |
 
 Numbers are immutable, unique and never reused, including after cancellation.
 
-### 8.11 Audit and history
+### 8.12 Audit and history
 
 - Every change writes an audit row through a `SaveChangesInterceptor`.
 - Rows include `PrevHash` and `RowHash`; the next row's previous hash must equal the prior row's
@@ -1005,7 +1080,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Plot status history, KYC decisions, payment receipts and contract lifecycle timestamps provide
   business-level history in addition to the audit chain.
 
-### 8.12 Concurrency and integrity
+### 8.13 Concurrency and integrity
 
 - Aggregate roots carry a row version for optimistic concurrency.
 - Unique filtered indexes prevent a second live contract for the same plot.
@@ -1015,7 +1090,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Transactions cover multi-table writes (contract + lines, plan + instalments, payment +
   receipt).
 
-### 8.13 Sensitive data
+### 8.14 Sensitive data
 
 | Data | At rest | In API | In audit |
 |---|---|---|---|
@@ -1025,7 +1100,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 | Password | ASP.NET Core password hash | Never returned | Never logged |
 | JWT signing key | Configuration/secret store | Never returned | Never logged |
 
-### 8.14 Retention
+### 8.15 Retention
 
 - Business records (contracts, payments, KYC decisions, audit) are retained for the statutory
   period defined by the organisation, with legal hold support planned.
@@ -1176,6 +1251,7 @@ auditable.
 | Customer summary | Total, active, KYC pending, high risk |
 | Procurement dashboard | Committed spend, received value, spend this month, open orders, pending receipts, active vendors, spend by month/category, top vendors |
 | Inventory dashboard | Stock value, low-stock count, movements this month, active stores, value by category, movements by month, low-stock items, recent movements |
+| Investment dashboard | Committed capital, capital called, distributions paid, active investors, committed capital by vehicle, calls by month, recent calls, recent distributions |
 
 ### 11.2 KPI definitions (Phase 1)
 
@@ -1190,6 +1266,10 @@ auditable.
 | Pipeline value | Sum of open opportunity amounts |
 | Available plots | Plots in Available status |
 | KYC pending | Customers whose KYC status is Pending or Not Started |
+| Committed capital | Sum of active commitments across all vehicles |
+| Capital called | Sum of issued and settled capital call amounts |
+| Distributions paid | Sum of distributions in Paid status |
+| Active investors | Investors in Active status, eligible for new commitments |
 
 ### 11.3 Planned reports
 
@@ -1270,7 +1350,7 @@ auditable.
 | R-07 | Manual invoice capture creates a reconciliation gap with sales contracts | High | Medium | Ledger, AR and trial balance are live; automated contract-to-invoice posting is a Phase 2 item |
 | R-08 | Sensitive KYC data leakage | Low | High | Encryption, masking, permission gate, audit of access |
 | R-09 | Performance degrades with instalment volume | Medium | Medium | Indexes, pagination, projections, query review, load tests |
-| R-10 | Scope creep across eleven modules | High | Medium | Phase gates, catalogue placeholders, change control |
+| R-10 | Scope creep across nineteen modules | High | Medium | Phase gates, catalogue placeholders, change control |
 | R-11 | Key-person dependency | Medium | Medium | Documentation, architecture tests, code review, runbooks |
 | R-12 | Browser/service-worker staleness after deploy | Medium | Low | Cache-busting, service-worker update policy, smoke tests |
 
@@ -1334,7 +1414,19 @@ auditable.
 - [x] The sales dashboard shows contracted, collected, outstanding, target and leaderboard data.
 - [x] Sales lookups return customers, developments, plots and users.
 
-### 16.6 Non-functional exit criteria
+### 16.6 Investment
+
+- [x] An investor can be created, edited, listed and filtered by type and status.
+- [x] An investment vehicle can be created, edited and moved through Draft, Open, Closed and Completed.
+- [x] A commitment can be created only against an Open vehicle and cannot exceed the remaining target.
+- [x] A commitment can be withdrawn while no capital has been called.
+- [x] A capital call allocates pro-rata across active commitments and its lines sum to the call amount.
+- [x] A call can be issued, settled and cancelled before settlement.
+- [x] A distribution can be created, approved, paid and cancelled before payment with pro-rata lines.
+- [x] The investment dashboard shows committed, called, distributed and active-investor figures with bar/line charts.
+- [x] An unassigned module API (CRM, Inventory) returns 403 for the fund-only account.
+
+### 16.7 Non-functional exit criteria
 
 - [ ] Load test confirms p95 latency targets at the agreed working set.
 - [ ] Penetration test confirms no module or permission bypass.
@@ -1350,10 +1442,10 @@ auditable.
 
 | Phase | Scope | Exit |
 |---|---|---|
-| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, audit | Implemented and smoke-verified |
+| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, audit | Implemented and smoke-verified |
 | **Phase 2 - Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, notifications, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
 | **Phase 3 - Operate** | RFQs and supplier invoices, Budgeting, Workspace, Assets, HR | Project cost and operations integrated |
-| **Phase 4 — Grow** | Investment, Marketing, Help Desk, Messaging, Reports, Settings | Full nineteen-module suite |
+| **Phase 4 — Grow** | Marketing, Help Desk, Messaging, Reports, Settings | Full nineteen-module suite |
 
 Each phase must preserve the access model, audit chain and module boundaries. No phase may
 introduce a repository layer or a monetised runtime dependency.
@@ -1367,14 +1459,19 @@ introduce a repository layer or a monetised runtime dependency.
 | **Aggregate root** | Entity that owns a consistency boundary and is loaded/saved as a unit |
 | **Allow-list** | Explicit module rows that replace role bundles for a user |
 | **Audit chain** | Sequence of audit rows linked by SHA-256 hashes |
+| **Capital call** | Pro-rata request for committed capital from a vehicle's investors |
+| **Commitment** | An investor's pledged amount to an investment vehicle |
 | **Contract** | Legally binding sale or lease agreement |
 | **CQRS** | Command/query separation used by the vertical slices |
 | **Deny wins** | An explicit deny overrides any grant |
 | **Development** | A property project containing phases, blocks and plots |
 | **Dispatcher** | In-house request pipeline replacing MediatR |
+| **Distribution** | Income, capital or exit payment from a vehicle to its investors |
 | **Dunning** | Structured reminder and escalation process for overdue amounts |
 | **Effective modules** | The modules a user can actually access after role and direct assignment |
 | **Instalment** | One scheduled amount due under a payment plan |
+| **Investment vehicle** | Fund or project through which investors commit capital |
+| **Investor** | Individual or institution that commits capital to a vehicle |
 | **KYC** | Know-your-customer identity verification |
 | **Module** | Independently assignable business capability with its own schema and API |
 | **Outbox** | Table holding domain events written in the same transaction as the change |
@@ -1412,6 +1509,7 @@ introduce a repository layer or a monetised runtime dependency.
 | Accounting | `GET /api/v1/accounting/dashboard`, `GET/POST /accounts`, `GET /accounts/options`, `GET/POST /journals`, `GET /journals/{id}`, `POST /journals/{id}/post`, `GET/POST /invoices`, `GET /invoices/{id}`, `POST /invoices/{id}/issue`, `/void`, `/receipts`, `GET /receipts`, `GET /reports/trial-balance`, `GET /lookups/customers` |
 | Procurement | `GET /api/v1/procurement/dashboard`, `GET/POST /vendors`, `GET /vendors/options`, `GET /vendors/{id}`, `GET/POST /purchase-orders`, `GET /purchase-orders/{id}`, `POST /purchase-orders/{id}/issue`, `/cancel`, `GET/POST /purchase-orders/{id}/receipts`, `GET /receipts`, `GET /receipts/{id}` |
 | Inventory | `GET /api/v1/inventory/dashboard`, `GET/POST /items`, `GET /items/options`, `GET/PUT /items/{id}`, `GET/POST /stores`, `GET /stores/options`, `GET/PUT /stores/{id}`, `GET/POST /movements`, `GET/POST /transfers`, `GET /transfers/{id}`, `POST /transfers/{id}/complete`, `/cancel`, `GET/POST /counts`, `GET /counts/{id}`, `POST /counts/{id}/complete`, `/cancel` |
+| Investment | `GET /api/v1/investment/dashboard`, `GET/POST /investors`, `GET /investors/options`, `GET/PUT /investors/{id}`, `GET/POST /investments`, `GET /investments/options`, `GET/PUT /investments/{id}`, `GET/POST /commitments`, `GET /commitments/{id}`, `POST /commitments/{id}/withdraw`, `GET/POST /calls`, `GET /calls/{id}`, `POST /calls/{id}/issue`, `/settle`, `/cancel`, `GET/POST /distributions`, `GET /distributions/{id}`, `POST /distributions/{id}/approve`, `/pay`, `/cancel` |
 | Health | `GET /health` |
 | Documentation | `GET /openapi/v1.json`, `GET /scalar/v1` |
 
@@ -1460,6 +1558,19 @@ StockTransfer: Draft → Completed
 StockCount:  Draft → Completed
                     ↘ Cancelled
 
+Investor:    Active ⇄ Inactive
+
+Investment:  Draft → Open → Closed → Completed
+                    ↘ Cancelled
+
+Commitment:  Active → Withdrawn / Completed
+
+CapitalCall: Draft → Issued → Settled
+                    ↘ Cancelled (before settlement)
+
+Distribution: Draft → Approved → Paid
+                     ↘ Cancelled (before payment)
+
 Plot:        Available → Reserved → Sold → HandedOver
                     ↘ Blocked     ↘ Allocated
               Any non-terminal → Withdrawn
@@ -1479,6 +1590,7 @@ Plot:        Available → Reserved → Sold → HandedOver
 | `accounting` | accounts (read/create/update); journals (read/create/post); invoices (read/create/issue/void); receipts (read/create); reports (read); dashboard (read); lookups (read) |
 | `procurement` | vendors (read/create/update); orders (read/create/issue/cancel); receipts (read/create); reports (read); dashboard (read) |
 | `inventory` | stores (read/create/update); items (read/create/update); movements (read/create); transfers (read/create/complete); counts (read/create/complete); reports (read); dashboard (read) |
+| `investment` | investors (read/create/update); investments (read/create/update); commitments (read/create/withdraw); calls (read/create/issue/settle); distributions (read/create/approve/pay); reports (read); dashboard (read) |
 | Other modules | Baseline read/create/update/delete/export/configure permissions so roles can be composed before implementation |
 
 Sensitivity flag: `customers.sensitive.read` is marked sensitive, as are other resources whose
@@ -1496,6 +1608,7 @@ All demo accounts use the password `Admin#12345` unless stated otherwise.
 | `sales@rems.local` | Sales Representative | CRM, Properties, Sales (Customers denied) |
 | `estate@rems.local` | Estate Manager | Properties |
 | `auditor@rems.local` | Auditor | Read-only catalogue and audit |
+| `fund@rems.local` | Fund Manager | Investment only |
 | `care@rems.local` | Sales Representative, explicit allow-list | Customers only (`Care#12345`) |
 
 Seed data includes:
@@ -1514,6 +1627,9 @@ Seed data includes:
   ledger, six transfers (four completed, one draft and one cancelled) and two stock counts (one
   completed with a counted variance, one draft) for the inventory module. Four items sit at or
   below reorder level.
+- Six investors, four vehicles (two open, one closed, one draft), eleven commitments, five capital
+  calls and five distributions for the investment module. Committed capital is 10,750,000; calls
+  issued or settled total 4,250,000 and paid distributions total 515,000.
 
 The seeder is idempotent: it upserts catalogue, roles, profile and demo users, adds missing access
 rows for existing users, and never deletes audit history.
@@ -1533,6 +1649,7 @@ rows for existing users, and never deletes audit history.
 | Accounting | `Rems.Modules.Accounting` (`AccountingModule`, domain, account/journal/invoice/receipt/report features), `acc` schema |
 | Procurement | `Rems.Modules.Procurement` (`ProcurementModule`, domain, vendor/order/receipt/report features), `prc` schema |
 | Inventory | `Rems.Modules.Inventory` (`InventoryModule`, domain, store/item/movement/transfer/count/report features), `inv` schema |
+| Investment | `Rems.Modules.Investment` (`InvestmentModule`, domain, investor/vehicle/commitment/call/distribution/dashboard features), `ivs` schema |
 | Cross-module safety | `ICustomerProvisioner`, `ISalesInventoryCoordinator`, `SalesDirectory`, Dapper |
 | Client | `Rems.Web` (pages, `ApiClient`, `Models`, design system in `wwwroot/css/app.css`) |
 | Quality | `Rems.UnitTests` (domain invariants), `Rems.ArchitectureTests` (layering and boundaries) |

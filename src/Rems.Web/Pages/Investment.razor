@@ -1,0 +1,2205 @@
+@page "/investment"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Investment</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Investment &amp; funds"
+                Subtitle="Investor relationships, investment vehicles, commitments, capital calls and distributions.">
+        <Actions>
+            @if (State.Can("investment.commitments.create"))
+            {
+                <button class="btn btn-ghost" @onclick="OpenCommitmentForm">
+                    <AppIcon Name="people-fill" Size="16" /> New commitment
+                </button>
+            }
+            @if (State.Can("investment.investments.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenInvestmentForm">
+                    <AppIcon Name="graph-up-arrow" Size="16" /> New investment
+                </button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Investment is not enabled for you</h1>
+            <p>Your account has not been assigned the Investment module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            <button class="tab @(_tab == "investors" ? "active" : "")" @onclick='() => _tab = "investors"'>Investors</button>
+            <button class="tab @(_tab == "investments" ? "active" : "")" @onclick='() => _tab = "investments"'>Investments</button>
+            <button class="tab @(_tab == "commitments" ? "active" : "")" @onclick='() => _tab = "commitments"'>Commitments</button>
+            <button class="tab @(_tab == "calls" ? "active" : "")" @onclick='() => _tab = "calls"'>Capital calls</button>
+            <button class="tab @(_tab == "distributions" ? "active" : "")" @onclick='() => _tab = "distributions"'>Distributions</button>
+        </div>
+
+        @if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading investment dashboard…</div>
+            }
+            else
+            {
+                <div class="stat-grid">
+                    <StatCard Label="Committed capital" Value="@MoneyCompact(_dashboard.TotalCommitted)" Icon="people-fill"
+                              Hint="@($"{_dashboard.OpenInvestments} open vehicles")" />
+                    <StatCard Label="Capital called" Value="@MoneyCompact(_dashboard.CapitalCalled)" Icon="graph-up-arrow"
+                              Hint="Issued + settled" Tone="info" />
+                    <StatCard Label="Distributions paid" Value="@MoneyCompact(_dashboard.DistributionsPaid)" Icon="calculator"
+                              Hint="Paid to investors" Tone="accent" />
+                    <StatCard Label="Active investors" Value="@_dashboard.ActiveInvestors.ToString("N0")" Icon="people"
+                              Hint="Ready to commit" Tone="success" />
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Committed capital by investment</h2>
+                                <p>Active commitments across every vehicle.</p>
+                            </div>
+                            <span class="pill">@_dashboard.CommitmentsByInvestment.Count vehicles</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="CommitmentPoints" />
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Capital calls by month</h2>
+                                <p>Issued and settled calls over the last six months.</p>
+                            </div>
+                            <span class="pill">Last 6 months</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="CallPoints" InitialMode="line" />
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Recent capital calls</h2>
+                                <p>The latest pro-rata requests to investors.</p>
+                            </div>
+                            <span class="pill">@_dashboard.RecentCalls.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.RecentCalls.Count == 0)
+                            {
+                                <p class="muted small">No capital calls have been raised yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table">
+                                    <thead><tr><th>Call</th><th>Date</th><th>Amount</th><th>Status</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var call in _dashboard.RecentCalls)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@call.Number</div>
+                                                    <div class="muted small">@call.InvestmentName</div>
+                                                </td>
+                                                <td class="nowrap">@call.Date.ToString("dd MMM")</td>
+                                                <td class="nowrap">@Money(call.Amount)</td>
+                                                <td><StatusBadge Status="@call.Status" /></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Recent distributions</h2>
+                                <p>Income, capital and exit payments to investors.</p>
+                            </div>
+                            <span class="pill">@_dashboard.RecentDistributions.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.RecentDistributions.Count == 0)
+                            {
+                                <p class="muted small">No distributions have been recorded yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table">
+                                    <thead><tr><th>Distribution</th><th>Date</th><th>Amount</th><th>Status</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var distribution in _dashboard.RecentDistributions)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@distribution.Number</div>
+                                                    <div class="muted small">@distribution.InvestmentName · @distribution.Type</div>
+                                                </td>
+                                                <td class="nowrap">@distribution.Date.ToString("dd MMM")</td>
+                                                <td class="nowrap">@Money(distribution.Amount)</td>
+                                                <td><StatusBadge Status="@distribution.Status" /></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        }
+        else if (_tab == "investors")
+        {
+            <section class="card">
+                <div class="table-toolbar investment-toolbar">
+                    <input class="search" type="search" placeholder="Search investor number, name, email or country…"
+                           @bind="_investorSearch" @bind:event="oninput" @onkeyup="OnInvestorSearchKey" />
+                    <select @bind="_investorType" @bind:after="ApplyInvestorFiltersAsync" aria-label="Filter investors by type">
+                        <option value="">Any type</option>
+                        @foreach (var type in InvestorTypes)
+                        {
+                            <option value="@type">@type</option>
+                        }
+                    </select>
+                    <select @bind="_investorStatus" @bind:after="ApplyInvestorFiltersAsync" aria-label="Filter investors by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in InvestorStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                    @if (State.Can("investment.investors.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" style="margin-left:auto;" aria-label="New investor"
+                                title="New investor" @onclick="OpenInvestorForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingInvestors)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading investors…</div>
+                }
+                else if (_investors is null || _investors.Items.Count == 0)
+                {
+                    <div class="table-empty">No investors match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table investment-table">
+                            <thead>
+                                <tr>
+                                    <th>Investor</th>
+                                    <th>Type</th>
+                                    <th>Committed</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var investor in _investors.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@investor.Name</div>
+                                            <div class="muted small">@investor.Number@(string.IsNullOrWhiteSpace(investor.Country) ? "" : $" · {investor.Country}")</div>
+                                        </td>
+                                        <td class="small">@investor.Type</td>
+                                        <td class="nowrap">@Money(investor.CommittedCapital)</td>
+                                        <td><StatusBadge Status="@investor.Status" Label="@StatusLabel(investor.Status)" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenInvestorDetailAsync(investor.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_investors.Page" TotalPages="_investors.TotalPages" TotalCount="_investors.TotalCount"
+                           OnChange="LoadInvestors" />
+                }
+            </section>
+        }
+        else if (_tab == "investments")
+        {
+            <section class="card">
+                <div class="table-toolbar investment-toolbar">
+                    <input class="search" type="search" placeholder="Search investment number, name or asset class…"
+                           @bind="_investmentSearch" @bind:event="oninput" @onkeyup="OnInvestmentSearchKey" />
+                    <select @bind="_investmentStatus" @bind:after="ApplyInvestmentFiltersAsync" aria-label="Filter investments by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in InvestmentStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                </div>
+
+                @if (_loadingInvestments)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading investments…</div>
+                }
+                else if (_investments is null || _investments.Items.Count == 0)
+                {
+                    <div class="table-empty">No investments match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table investment-table">
+                            <thead>
+                                <tr>
+                                    <th>Investment</th>
+                                    <th>Asset class</th>
+                                    <th>Target</th>
+                                    <th>Committed</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var investment in _investments.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@investment.Name</div>
+                                            <div class="muted small">@investment.Number · @investment.CommitmentCount commitments</div>
+                                        </td>
+                                        <td class="small">@investment.AssetClass</td>
+                                        <td class="nowrap">@Money(investment.TargetAmount)</td>
+                                        <td class="nowrap">@Money(investment.CommittedCapital)</td>
+                                        <td><StatusBadge Status="@investment.Status" Label="@StatusLabel(investment.Status)" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenInvestmentDetailAsync(investment.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_investments.Page" TotalPages="_investments.TotalPages" TotalCount="_investments.TotalCount"
+                           OnChange="LoadInvestments" />
+                }
+            </section>
+        }
+        else if (_tab == "commitments")
+        {
+            <section class="card">
+                <div class="table-toolbar investment-toolbar">
+                    <input class="search" type="search" placeholder="Search commitment, investor or investment…"
+                           @bind="_commitmentSearch" @bind:event="oninput" @onkeyup="OnCommitmentSearchKey" />
+                    <select @bind="_commitmentInvestment" @bind:after="ApplyCommitmentFiltersAsync" aria-label="Filter commitments by investment">
+                        <option value="">Any investment</option>
+                        @foreach (var investment in _investmentOptions)
+                        {
+                            <option value="@investment.Id">@investment.Name</option>
+                        }
+                    </select>
+                    <select @bind="_commitmentInvestor" @bind:after="ApplyCommitmentFiltersAsync" aria-label="Filter commitments by investor">
+                        <option value="">Any investor</option>
+                        @foreach (var investor in _investorOptions)
+                        {
+                            <option value="@investor.Id">@investor.Name</option>
+                        }
+                    </select>
+                    <select @bind="_commitmentStatus" @bind:after="ApplyCommitmentFiltersAsync" aria-label="Filter commitments by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in CommitmentStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                </div>
+
+                @if (_loadingCommitments)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading commitments…</div>
+                }
+                else if (_commitments is null || _commitments.Items.Count == 0)
+                {
+                    <div class="table-empty">No commitments match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table investment-table">
+                            <thead>
+                                <tr>
+                                    <th>Commitment</th>
+                                    <th>Investor</th>
+                                    <th>Investment</th>
+                                    <th>Amount</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var commitment in _commitments.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@commitment.Number</div>
+                                            <div class="muted small">@commitment.CommittedOn.ToString("dd MMM yyyy")</div>
+                                        </td>
+                                        <td class="small">@commitment.InvestorName</td>
+                                        <td class="small">@commitment.InvestmentName</td>
+                                        <td class="nowrap">@Money(commitment.Amount)</td>
+                                        <td><StatusBadge Status="@commitment.Status" Label="@StatusLabel(commitment.Status)" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenCommitmentDetailAsync(commitment.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_commitments.Page" TotalPages="_commitments.TotalPages" TotalCount="_commitments.TotalCount"
+                           OnChange="LoadCommitments" />
+                }
+            </section>
+        }
+        else if (_tab == "calls")
+        {
+            <section class="card">
+                <div class="table-toolbar investment-toolbar">
+                    <input class="search" type="search" placeholder="Search call number, purpose or investment…"
+                           @bind="_callSearch" @bind:event="oninput" @onkeyup="OnCallSearchKey" />
+                    <select @bind="_callInvestment" @bind:after="ApplyCallFiltersAsync" aria-label="Filter calls by investment">
+                        <option value="">Any investment</option>
+                        @foreach (var investment in _investmentOptions)
+                        {
+                            <option value="@investment.Id">@investment.Name</option>
+                        }
+                    </select>
+                    <select @bind="_callStatus" @bind:after="ApplyCallFiltersAsync" aria-label="Filter calls by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in CallStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                    @if (State.Can("investment.calls.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" style="margin-left:auto;" aria-label="New capital call"
+                                title="New capital call" @onclick="OpenCallForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingCalls)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading capital calls…</div>
+                }
+                else if (_calls is null || _calls.Items.Count == 0)
+                {
+                    <div class="table-empty">No capital calls match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table investment-table">
+                            <thead>
+                                <tr>
+                                    <th>Call</th>
+                                    <th>Investment</th>
+                                    <th>Date</th>
+                                    <th>Amount</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var call in _calls.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@call.Number</div>
+                                            <div class="muted small">Due @call.DueDate.ToString("dd MMM") · @call.LineCount lines</div>
+                                        </td>
+                                        <td class="small">@call.InvestmentName</td>
+                                        <td class="nowrap small">@call.Date.ToString("dd MMM yyyy")</td>
+                                        <td class="nowrap">@Money(call.Amount)</td>
+                                        <td><StatusBadge Status="@call.Status" Label="@StatusLabel(call.Status)" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenCallDetailAsync(call.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_calls.Page" TotalPages="_calls.TotalPages" TotalCount="_calls.TotalCount"
+                           OnChange="LoadCalls" />
+                }
+            </section>
+        }
+        else if (_tab == "distributions")
+        {
+            <section class="card">
+                <div class="table-toolbar investment-toolbar">
+                    <input class="search" type="search" placeholder="Search distribution, notes or investment…"
+                           @bind="_distributionSearch" @bind:event="oninput" @onkeyup="OnDistributionSearchKey" />
+                    <select @bind="_distributionInvestment" @bind:after="ApplyDistributionFiltersAsync" aria-label="Filter distributions by investment">
+                        <option value="">Any investment</option>
+                        @foreach (var investment in _investmentOptions)
+                        {
+                            <option value="@investment.Id">@investment.Name</option>
+                        }
+                    </select>
+                    <select @bind="_distributionType" @bind:after="ApplyDistributionFiltersAsync" aria-label="Filter distributions by type">
+                        <option value="">Any type</option>
+                        @foreach (var type in DistributionTypes)
+                        {
+                            <option value="@type">@type</option>
+                        }
+                    </select>
+                    <select @bind="_distributionStatus" @bind:after="ApplyDistributionFiltersAsync" aria-label="Filter distributions by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in DistributionStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                    @if (State.Can("investment.distributions.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" style="margin-left:auto;" aria-label="New distribution"
+                                title="New distribution" @onclick="OpenDistributionForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingDistributions)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading distributions…</div>
+                }
+                else if (_distributions is null || _distributions.Items.Count == 0)
+                {
+                    <div class="table-empty">No distributions match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table investment-table">
+                            <thead>
+                                <tr>
+                                    <th>Distribution</th>
+                                    <th>Investment</th>
+                                    <th>Date</th>
+                                    <th>Amount</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var distribution in _distributions.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@distribution.Number</div>
+                                            <div class="muted small">@distribution.Type · @distribution.LineCount lines</div>
+                                        </td>
+                                        <td class="small">@distribution.InvestmentName</td>
+                                        <td class="nowrap small">@distribution.Date.ToString("dd MMM yyyy")</td>
+                                        <td class="nowrap">@Money(distribution.Amount)</td>
+                                        <td><StatusBadge Status="@distribution.Status" Label="@StatusLabel(distribution.Status)" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenDistributionDetailAsync(distribution.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_distributions.Page" TotalPages="_distributions.TotalPages" TotalCount="_distributions.TotalCount"
+                           OnChange="LoadDistributions" />
+                }
+            </section>
+        }
+    }
+
+    @* ---------- investor form ---------- *@
+    @if (_showInvestorForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseInvestorForm">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingInvestorId is null ? "New investor" : "Edit investor")</h2>
+                        <p>Register an investor that can commit capital to a vehicle.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseInvestorForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Investor name</span>
+                            <input type="text" @bind="_investorForm.Name" maxlength="160" />
+                        </label>
+                        <label class="field">
+                            <span>Type</span>
+                            <select @bind="_investorForm.Type">
+                                @foreach (var type in InvestorTypes)
+                                {
+                                    <option value="@type">@type</option>
+                                }
+                            </select>
+                        </label>
+                        @if (_editingInvestorId is not null)
+                        {
+                            <label class="field">
+                                <span>Status</span>
+                                <select @bind="_investorForm.Status">
+                                    @foreach (var status in InvestorStatuses)
+                                    {
+                                        <option value="@status">@StatusLabel(status)</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+                        <label class="field">
+                            <span>Email</span>
+                            <input type="email" @bind="_investorForm.Email" maxlength="200" />
+                        </label>
+                        <label class="field">
+                            <span>Phone</span>
+                            <input type="text" @bind="_investorForm.Phone" maxlength="40" />
+                        </label>
+                        <label class="field">
+                            <span>Country</span>
+                            <input type="text" @bind="_investorForm.Country" maxlength="80" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_investorForm.Notes" maxlength="1000"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseInvestorForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveInvestorAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save investor")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- investor detail ---------- *@
+    @if (_investorDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseInvestorDetail">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_investorDetail.Name</h2>
+                        <p>@_investorDetail.Number · @_investorDetail.Type</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseInvestorDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+                    <div class="detail-grid">
+                        <DetailItem Label="Status" Value="@StatusLabel(_investorDetail.Status)" />
+                        <DetailItem Label="Type" Value="@_investorDetail.Type" />
+                        <DetailItem Label="Email" Value="@(_investorDetail.Email ?? "-")" />
+                        <DetailItem Label="Phone" Value="@(_investorDetail.Phone ?? "-")" />
+                        <DetailItem Label="Country" Value="@(_investorDetail.Country ?? "-")" />
+                        <DetailItem Label="Commitments" Value="@_investorDetail.CommitmentCount.ToString("N0")" />
+                        <DetailItem Label="Committed capital" Value="@Money(_investorDetail.CommittedCapital)" />
+                        <DetailItem Label="Created" Value="@(_investorDetail.CreatedAt?.ToLocalTime().ToString("dd MMM yyyy") ?? "-")" />
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_investorDetail.Notes))
+                    {
+                        <p class="muted small" style="margin-top:.75rem;">@_investorDetail.Notes</p>
+                    }
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseInvestorDetail">Close</button>
+                    @if (State.Can("investment.investors.update"))
+                    {
+                        <button class="btn btn-primary" @onclick="OpenInvestorEditFromDetail">Edit investor</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- investment form ---------- *@
+    @if (_showInvestmentForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseInvestmentForm">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingInvestmentId is null ? "New investment" : "Edit investment")</h2>
+                        <p>Define the vehicle, target size and subscription window.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseInvestmentForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Investment name</span>
+                            <input type="text" @bind="_investmentForm.Name" maxlength="160" />
+                        </label>
+                        <label class="field">
+                            <span>Asset class</span>
+                            <input type="text" @bind="_investmentForm.AssetClass" maxlength="80" />
+                        </label>
+                        <label class="field">
+                            <span>Target amount</span>
+                            <input type="number" step="0.01" min="0.01" @bind="_investmentForm.TargetAmount" />
+                        </label>
+                        <label class="field">
+                            <span>Currency</span>
+                            <input type="text" @bind="_investmentForm.Currency" maxlength="3" />
+                        </label>
+                        <label class="field">
+                            <span>Open date</span>
+                            <input type="date" @bind="_investmentForm.OpenDate" />
+                        </label>
+                        @if (_editingInvestmentId is not null)
+                        {
+                            <label class="field">
+                                <span>Close date</span>
+                                <input type="date" @bind="_investmentForm.CloseDate" />
+                            </label>
+                            <label class="field">
+                                <span>Status</span>
+                                <select @bind="_investmentForm.Status">
+                                    @foreach (var status in InvestmentStatuses)
+                                    {
+                                        <option value="@status">@StatusLabel(status)</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_investmentForm.Notes" maxlength="1000"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseInvestmentForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveInvestmentAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save investment")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- investment detail ---------- *@
+    @if (_investmentDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseInvestmentDetail">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_investmentDetail.Name</h2>
+                        <p>@_investmentDetail.Number · @_investmentDetail.AssetClass</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseInvestmentDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+                    <div class="detail-grid">
+                        <DetailItem Label="Status" Value="@StatusLabel(_investmentDetail.Status)" />
+                        <DetailItem Label="Target" Value="@Money(_investmentDetail.TargetAmount)" />
+                        <DetailItem Label="Committed" Value="@Money(_investmentDetail.CommittedCapital)" />
+                        <DetailItem Label="Remaining target" Value="@Money(_investmentDetail.RemainingTarget)" />
+                        <DetailItem Label="Capital called" Value="@Money(_investmentDetail.CalledCapital)" />
+                        <DetailItem Label="Distributed" Value="@Money(_investmentDetail.DistributedCapital)" />
+                        <DetailItem Label="Commitments" Value="@_investmentDetail.CommitmentCount.ToString("N0")" />
+                        <DetailItem Label="Open date" Value="@(_investmentDetail.OpenDate?.ToString("dd MMM yyyy") ?? "-")" />
+                        <DetailItem Label="Close date" Value="@(_investmentDetail.CloseDate?.ToString("dd MMM yyyy") ?? "-")" />
+                        <DetailItem Label="Currency" Value="@_investmentDetail.Currency" />
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_investmentDetail.Notes))
+                    {
+                        <p class="muted small" style="margin-top:.75rem;">@_investmentDetail.Notes</p>
+                    }
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseInvestmentDetail">Close</button>
+                    @if (State.Can("investment.investments.update"))
+                    {
+                        <button class="btn btn-primary" @onclick="OpenInvestmentEditFromDetail">Edit investment</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- commitment form ---------- *@
+    @if (_showCommitmentForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseCommitmentForm">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>New commitment</h2>
+                        <p>Pledge capital to an open vehicle. The total cannot exceed its remaining target.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseCommitmentForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Investment</span>
+                            <select @bind="_commitmentForm.InvestmentId" @bind:after="RecalculateCommitmentHint">
+                                <option value="">Select an open investment…</option>
+                                @foreach (var investment in OpenInvestments)
+                                {
+                                    <option value="@investment.Id">@investment.Name · @investment.Number</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field span-2">
+                            <span>Investor</span>
+                            <select @bind="_commitmentForm.InvestorId">
+                                <option value="">Select an investor…</option>
+                                @foreach (var investor in _investorOptions)
+                                {
+                                    <option value="@investor.Id">@investor.Name · @investor.Number</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Amount</span>
+                            <input type="number" step="0.01" min="0.01" @bind="_commitmentForm.Amount" />
+                        </label>
+                        <label class="field">
+                            <span>Committed on</span>
+                            <input type="date" @bind="_commitmentForm.CommittedOn" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_commitmentForm.Notes" maxlength="1000"></textarea>
+                        </label>
+                    </div>
+
+                    @if (_commitmentHint is not null)
+                    {
+                        <p class="muted small" style="margin-top:.75rem;">@_commitmentHint</p>
+                    }
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseCommitmentForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveCommitmentAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Create commitment")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- commitment detail ---------- *@
+    @if (_commitmentDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseCommitmentDetail">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_commitmentDetail.Number</h2>
+                        <p>@_commitmentDetail.InvestorName → @_commitmentDetail.InvestmentName</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseCommitmentDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+                    <div class="detail-grid">
+                        <DetailItem Label="Status" Value="@StatusLabel(_commitmentDetail.Status)" />
+                        <DetailItem Label="Amount" Value="@Money(_commitmentDetail.Amount)" />
+                        <DetailItem Label="Committed on" Value="@_commitmentDetail.CommittedOn.ToString("dd MMM yyyy")" />
+                        <DetailItem Label="Called" Value="@Money(_commitmentDetail.CalledAmount)" />
+                        <DetailItem Label="Distributed" Value="@Money(_commitmentDetail.DistributedAmount)" />
+                        <DetailItem Label="Investor" Value="@($"{_commitmentDetail.InvestorName} ({_commitmentDetail.InvestorNumber})")" />
+                        <DetailItem Label="Investment" Value="@($"{_commitmentDetail.InvestmentName} ({_commitmentDetail.InvestmentNumber})")" />
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_commitmentDetail.Notes))
+                    {
+                        <p class="muted small" style="margin-top:.75rem;">@_commitmentDetail.Notes</p>
+                    }
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseCommitmentDetail">Close</button>
+                    @if (_commitmentDetail.Status == "Active" && State.Can("investment.commitments.withdraw"))
+                    {
+                        <button class="btn btn-danger" @onclick="WithdrawCommitmentAsync" disabled="@_saving">
+                            Withdraw commitment
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- call form ---------- *@
+    @if (_showCallForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseCallForm">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>New capital call</h2>
+                        <p>Amounts are allocated pro-rata across the vehicle's active commitments.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseCallForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Investment</span>
+                            <select @bind="_callForm.InvestmentId">
+                                <option value="">Select an open investment…</option>
+                                @foreach (var investment in OpenInvestments)
+                                {
+                                    <option value="@investment.Id">@investment.Name · @investment.Number</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Call date</span>
+                            <input type="date" @bind="_callForm.Date" />
+                        </label>
+                        <label class="field">
+                            <span>Due date</span>
+                            <input type="date" @bind="_callForm.DueDate" />
+                        </label>
+                        <label class="field">
+                            <span>Amount</span>
+                            <input type="number" step="0.01" min="0.01" @bind="_callForm.Amount" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Purpose</span>
+                            <input type="text" @bind="_callForm.Purpose" maxlength="300" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_callForm.Notes" maxlength="1000"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseCallForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveCallAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Create draft call")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- call detail ---------- *@
+    @if (_callDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseCallDetail">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_callDetail.Number</h2>
+                        <p>@_callDetail.InvestmentName · @_callDetail.Date.ToString("dd MMM yyyy")</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseCallDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+                    <div class="detail-grid">
+                        <DetailItem Label="Status" Value="@StatusLabel(_callDetail.Status)" />
+                        <DetailItem Label="Amount" Value="@Money(_callDetail.Amount)" />
+                        <DetailItem Label="Due date" Value="@_callDetail.DueDate.ToString("dd MMM yyyy")" />
+                        <DetailItem Label="Issued" Value="@(_callDetail.IssuedAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Not issued")" />
+                        <DetailItem Label="Settled" Value="@(_callDetail.SettledAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Not settled")" />
+                        <DetailItem Label="Purpose" Value="@(_callDetail.Purpose ?? "-")" />
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_callDetail.Notes))
+                    {
+                        <p class="muted small" style="margin-top:.75rem;">@_callDetail.Notes</p>
+                    }
+
+                    <div class="table-wrap" style="margin-top:1rem;">
+                        <table class="table investment-table">
+                            <thead><tr><th>Investor</th><th>Commitment</th><th>Amount</th></tr></thead>
+                            <tbody>
+                                @foreach (var line in _callDetail.Lines)
+                                {
+                                    <tr>
+                                        <td class="small">@line.InvestorName</td>
+                                        <td class="small">@line.CommitmentNumber</td>
+                                        <td class="small nowrap">@Money(line.Amount)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseCallDetail">Close</button>
+                    @if (_callDetail.Status == "Draft" && State.Can("investment.calls.issue"))
+                    {
+                        <button class="btn btn-primary" @onclick="IssueCallAsync" disabled="@_saving">Issue call</button>
+                    }
+                    @if (_callDetail.Status == "Issued" && State.Can("investment.calls.settle"))
+                    {
+                        <button class="btn btn-primary" @onclick="SettleCallAsync" disabled="@_saving">Mark settled</button>
+                    }
+                    @if ((_callDetail.Status == "Draft" || _callDetail.Status == "Issued") && State.Can("investment.calls.create"))
+                    {
+                        <button class="btn btn-danger" @onclick="CancelCallAsync" disabled="@_saving">Cancel call</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- distribution form ---------- *@
+    @if (_showDistributionForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseDistributionForm">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>New distribution</h2>
+                        <p>Amounts are allocated pro-rata across the vehicle's active commitments.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseDistributionForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Investment</span>
+                            <select @bind="_distributionForm.InvestmentId">
+                                <option value="">Select an open or closed investment…</option>
+                                @foreach (var investment in DistributableInvestments)
+                                {
+                                    <option value="@investment.Id">@investment.Name · @investment.Number</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Distribution date</span>
+                            <input type="date" @bind="_distributionForm.Date" />
+                        </label>
+                        <label class="field">
+                            <span>Type</span>
+                            <select @bind="_distributionForm.Type">
+                                @foreach (var type in DistributionTypes)
+                                {
+                                    <option value="@type">@type</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Amount</span>
+                            <input type="number" step="0.01" min="0.01" @bind="_distributionForm.Amount" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_distributionForm.Notes" maxlength="1000"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseDistributionForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveDistributionAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Create draft distribution")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- distribution detail ---------- *@
+    @if (_distributionDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseDistributionDetail">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_distributionDetail.Number</h2>
+                        <p>@_distributionDetail.InvestmentName · @_distributionDetail.Type</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseDistributionDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+                    <div class="detail-grid">
+                        <DetailItem Label="Status" Value="@StatusLabel(_distributionDetail.Status)" />
+                        <DetailItem Label="Type" Value="@_distributionDetail.Type" />
+                        <DetailItem Label="Amount" Value="@Money(_distributionDetail.Amount)" />
+                        <DetailItem Label="Date" Value="@_distributionDetail.Date.ToString("dd MMM yyyy")" />
+                        <DetailItem Label="Approved" Value="@(_distributionDetail.ApprovedAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Not approved")" />
+                        <DetailItem Label="Paid" Value="@(_distributionDetail.PaidAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "Not paid")" />
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_distributionDetail.Notes))
+                    {
+                        <p class="muted small" style="margin-top:.75rem;">@_distributionDetail.Notes</p>
+                    }
+
+                    <div class="table-wrap" style="margin-top:1rem;">
+                        <table class="table investment-table">
+                            <thead><tr><th>Investor</th><th>Commitment</th><th>Amount</th></tr></thead>
+                            <tbody>
+                                @foreach (var line in _distributionDetail.Lines)
+                                {
+                                    <tr>
+                                        <td class="small">@line.InvestorName</td>
+                                        <td class="small">@line.CommitmentNumber</td>
+                                        <td class="small nowrap">@Money(line.Amount)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseDistributionDetail">Close</button>
+                    @if (_distributionDetail.Status == "Draft" && State.Can("investment.distributions.approve"))
+                    {
+                        <button class="btn btn-primary" @onclick="ApproveDistributionAsync" disabled="@_saving">Approve</button>
+                    }
+                    @if (_distributionDetail.Status == "Approved" && State.Can("investment.distributions.pay"))
+                    {
+                        <button class="btn btn-primary" @onclick="PayDistributionAsync" disabled="@_saving">Mark paid</button>
+                    }
+                    @if ((_distributionDetail.Status == "Draft" || _distributionDetail.Status == "Approved")
+                        && State.Can("investment.distributions.create"))
+                    {
+                        <button class="btn btn-danger" @onclick="CancelDistributionAsync" disabled="@_saving">Cancel</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+</div>
+
+@code {
+    private static readonly string[] InvestorTypes = ["Individual", "Corporate", "Institutional", "Trust"];
+    private static readonly string[] InvestorStatuses = ["Active", "Inactive"];
+    private static readonly string[] InvestmentStatuses = ["Draft", "Open", "Closed", "Completed", "Cancelled"];
+    private static readonly string[] CommitmentStatuses = ["Active", "Withdrawn", "Completed"];
+    private static readonly string[] CallStatuses = ["Draft", "Issued", "Settled", "Cancelled"];
+    private static readonly string[] DistributionStatuses = ["Draft", "Approved", "Paid", "Cancelled"];
+    private static readonly string[] DistributionTypes = ["Income", "Capital", "Exit"];
+
+    private string _tab = "overview";
+    private bool _forbidden;
+    private string? _error;
+
+    private InvestmentDashboardDto? _dashboard;
+
+    private PagedResult<InvestorListItemDto>? _investors;
+    private bool _loadingInvestors;
+    private string _investorSearch = string.Empty;
+    private string _investorType = string.Empty;
+    private string _investorStatus = string.Empty;
+
+    private PagedResult<InvestmentListItemDto>? _investments;
+    private bool _loadingInvestments;
+    private string _investmentSearch = string.Empty;
+    private string _investmentStatus = string.Empty;
+
+    private PagedResult<CommitmentListItemDto>? _commitments;
+    private bool _loadingCommitments;
+    private string _commitmentSearch = string.Empty;
+    private string _commitmentInvestment = string.Empty;
+    private string _commitmentInvestor = string.Empty;
+    private string _commitmentStatus = string.Empty;
+
+    private PagedResult<CallListItemDto>? _calls;
+    private bool _loadingCalls;
+    private string _callSearch = string.Empty;
+    private string _callInvestment = string.Empty;
+    private string _callStatus = string.Empty;
+
+    private PagedResult<DistributionListItemDto>? _distributions;
+    private bool _loadingDistributions;
+    private string _distributionSearch = string.Empty;
+    private string _distributionInvestment = string.Empty;
+    private string _distributionType = string.Empty;
+    private string _distributionStatus = string.Empty;
+
+    private List<InvestorOptionDto> _investorOptions = [];
+    private List<InvestmentOptionDto> _investmentOptions = [];
+
+    private bool _saving;
+    private string? _formError;
+
+    private bool _showInvestorForm;
+    private Guid? _editingInvestorId;
+    private InvestorForm _investorForm = new();
+    private InvestorDto? _investorDetail;
+
+    private bool _showInvestmentForm;
+    private Guid? _editingInvestmentId;
+    private InvestmentForm _investmentForm = new();
+    private InvestmentDto? _investmentDetail;
+
+    private bool _showCommitmentForm;
+    private CommitmentForm _commitmentForm = new();
+    private CommitmentDto? _commitmentDetail;
+    private string? _commitmentHint;
+
+    private bool _showCallForm;
+    private CallForm _callForm = new();
+    private CallDto? _callDetail;
+
+    private bool _showDistributionForm;
+    private DistributionForm _distributionForm = new();
+    private DistributionDto? _distributionDetail;
+
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private IEnumerable<InvestmentOptionDto> OpenInvestments =>
+        _investmentOptions.Where(i => i.Status == "Open");
+
+    private IEnumerable<InvestmentOptionDto> DistributableInvestments =>
+        _investmentOptions.Where(i => i.Status is "Open" or "Closed");
+
+    private IReadOnlyList<ChartPoint> CommitmentPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.CommitmentsByInvestment.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    private IReadOnlyList<ChartPoint> CallPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.CallsByMonth.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        try
+        {
+            await Task.WhenAll(
+                LoadDashboardAsync(),
+                LoadInvestors(1),
+                LoadInvestments(1),
+                LoadCommitments(1),
+                LoadCalls(1),
+                LoadDistributions(1),
+                LoadOptionsAsync());
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<InvestmentDashboardDto>("/api/v1/investment/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadInvestors(int page)
+    {
+        _loadingInvestors = true;
+        try
+        {
+            var url = $"/api/v1/investment/investors?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_investorSearch)) url += $"&search={Uri.EscapeDataString(_investorSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_investorType)) url += $"&type={Uri.EscapeDataString(_investorType)}";
+            if (!string.IsNullOrWhiteSpace(_investorStatus)) url += $"&status={Uri.EscapeDataString(_investorStatus)}";
+
+            _investors = await Api.GetAsync<PagedResult<InvestorListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingInvestors = false;
+        }
+    }
+
+    private async Task LoadInvestments(int page)
+    {
+        _loadingInvestments = true;
+        try
+        {
+            var url = $"/api/v1/investment/investments?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_investmentSearch)) url += $"&search={Uri.EscapeDataString(_investmentSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_investmentStatus)) url += $"&status={Uri.EscapeDataString(_investmentStatus)}";
+
+            _investments = await Api.GetAsync<PagedResult<InvestmentListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingInvestments = false;
+        }
+    }
+
+    private async Task LoadCommitments(int page)
+    {
+        _loadingCommitments = true;
+        try
+        {
+            var url = $"/api/v1/investment/commitments?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_commitmentSearch)) url += $"&search={Uri.EscapeDataString(_commitmentSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_commitmentInvestment)) url += $"&investmentId={_commitmentInvestment}";
+            if (!string.IsNullOrWhiteSpace(_commitmentInvestor)) url += $"&investorId={_commitmentInvestor}";
+            if (!string.IsNullOrWhiteSpace(_commitmentStatus)) url += $"&status={Uri.EscapeDataString(_commitmentStatus)}";
+
+            _commitments = await Api.GetAsync<PagedResult<CommitmentListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingCommitments = false;
+        }
+    }
+
+    private async Task LoadCalls(int page)
+    {
+        _loadingCalls = true;
+        try
+        {
+            var url = $"/api/v1/investment/calls?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_callSearch)) url += $"&search={Uri.EscapeDataString(_callSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_callInvestment)) url += $"&investmentId={_callInvestment}";
+            if (!string.IsNullOrWhiteSpace(_callStatus)) url += $"&status={Uri.EscapeDataString(_callStatus)}";
+
+            _calls = await Api.GetAsync<PagedResult<CallListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingCalls = false;
+        }
+    }
+
+    private async Task LoadDistributions(int page)
+    {
+        _loadingDistributions = true;
+        try
+        {
+            var url = $"/api/v1/investment/distributions?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_distributionSearch)) url += $"&search={Uri.EscapeDataString(_distributionSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_distributionInvestment)) url += $"&investmentId={_distributionInvestment}";
+            if (!string.IsNullOrWhiteSpace(_distributionType)) url += $"&type={Uri.EscapeDataString(_distributionType)}";
+            if (!string.IsNullOrWhiteSpace(_distributionStatus)) url += $"&status={Uri.EscapeDataString(_distributionStatus)}";
+
+            _distributions = await Api.GetAsync<PagedResult<DistributionListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingDistributions = false;
+        }
+    }
+
+    private async Task LoadOptionsAsync()
+    {
+        try
+        {
+            _investorOptions = await Api.GetAsync<List<InvestorOptionDto>>("/api/v1/investment/investors/options?limit=300");
+            _investmentOptions = await Api.GetAsync<List<InvestmentOptionDto>>("/api/v1/investment/investments/options?limit=300");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private Task ApplyInvestorFiltersAsync() => LoadInvestors(1);
+
+    private async Task OnInvestorSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadInvestors(1);
+    }
+
+    private Task ApplyInvestmentFiltersAsync() => LoadInvestments(1);
+
+    private async Task OnInvestmentSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadInvestments(1);
+    }
+
+    private Task ApplyCommitmentFiltersAsync() => LoadCommitments(1);
+
+    private async Task OnCommitmentSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadCommitments(1);
+    }
+
+    private Task ApplyCallFiltersAsync() => LoadCalls(1);
+
+    private async Task OnCallSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadCalls(1);
+    }
+
+    private Task ApplyDistributionFiltersAsync() => LoadDistributions(1);
+
+    private async Task OnDistributionSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadDistributions(1);
+    }
+
+    // ----- investors ------------------------------------------------------
+
+    private void OpenInvestorForm()
+    {
+        _editingInvestorId = null;
+        _investorForm = new InvestorForm();
+        _formError = null;
+        _showInvestorForm = true;
+    }
+
+    private async Task OpenInvestorDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _investorDetail = await Api.GetAsync<InvestorDto>($"/api/v1/investment/investors/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void OpenInvestorEditFromDetail()
+    {
+        if (_investorDetail is null) return;
+        _editingInvestorId = _investorDetail.Id;
+        _investorForm = new InvestorForm
+        {
+            Name = _investorDetail.Name,
+            Type = _investorDetail.Type,
+            Status = _investorDetail.Status,
+            Email = _investorDetail.Email,
+            Phone = _investorDetail.Phone,
+            Country = _investorDetail.Country,
+            Notes = _investorDetail.Notes
+        };
+        _formError = null;
+        _showInvestorForm = true;
+    }
+
+    private void CloseInvestorForm()
+    {
+        _showInvestorForm = false;
+        _formError = null;
+    }
+
+    private void CloseInvestorDetail()
+    {
+        _investorDetail = null;
+        _formError = null;
+    }
+
+    private async Task SaveInvestorAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_investorForm.Name))
+        {
+            _formError = "Enter an investor name.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var detailId = _investorDetail?.Id;
+
+            if (_editingInvestorId is null)
+            {
+                var created = await Api.PostAsync<InvestorDto>("/api/v1/investment/investors", new
+                {
+                    name = _investorForm.Name.Trim(),
+                    type = _investorForm.Type,
+                    email = Clean(_investorForm.Email),
+                    phone = Clean(_investorForm.Phone),
+                    country = Clean(_investorForm.Country),
+                    notes = Clean(_investorForm.Notes)
+                });
+                Notify($"Investor {created.Number} created.");
+            }
+            else
+            {
+                await Api.PutAsync<InvestorDto>($"/api/v1/investment/investors/{_editingInvestorId}", new
+                {
+                    id = _editingInvestorId,
+                    name = _investorForm.Name.Trim(),
+                    type = _investorForm.Type,
+                    status = _investorForm.Status,
+                    email = Clean(_investorForm.Email),
+                    phone = Clean(_investorForm.Phone),
+                    country = Clean(_investorForm.Country),
+                    notes = Clean(_investorForm.Notes)
+                });
+                Notify("Investor updated.");
+            }
+
+            _showInvestorForm = false;
+            await Task.WhenAll(LoadInvestors(_investors?.Page ?? 1), LoadOptionsAsync(), LoadDashboardAsync());
+
+            if (detailId is not null)
+            {
+                _investorDetail = await Api.GetAsync<InvestorDto>($"/api/v1/investment/investors/{detailId}");
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- investments ----------------------------------------------------
+
+    private void OpenInvestmentForm()
+    {
+        _editingInvestmentId = null;
+        _investmentForm = new InvestmentForm();
+        _formError = null;
+        _showInvestmentForm = true;
+    }
+
+    private async Task OpenInvestmentDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _investmentDetail = await Api.GetAsync<InvestmentDto>($"/api/v1/investment/investments/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void OpenInvestmentEditFromDetail()
+    {
+        if (_investmentDetail is null) return;
+        _editingInvestmentId = _investmentDetail.Id;
+        _investmentForm = new InvestmentForm
+        {
+            Name = _investmentDetail.Name,
+            AssetClass = _investmentDetail.AssetClass,
+            TargetAmount = _investmentDetail.TargetAmount,
+            Currency = _investmentDetail.Currency,
+            OpenDate = _investmentDetail.OpenDate?.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today,
+            CloseDate = _investmentDetail.CloseDate?.ToDateTime(TimeOnly.MinValue),
+            Status = _investmentDetail.Status,
+            Notes = _investmentDetail.Notes
+        };
+        _formError = null;
+        _showInvestmentForm = true;
+    }
+
+    private void CloseInvestmentForm()
+    {
+        _showInvestmentForm = false;
+        _formError = null;
+    }
+
+    private void CloseInvestmentDetail()
+    {
+        _investmentDetail = null;
+        _formError = null;
+    }
+
+    private async Task SaveInvestmentAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_investmentForm.Name))
+        {
+            _formError = "Enter an investment name.";
+            return;
+        }
+        if (_investmentForm.TargetAmount <= 0)
+        {
+            _formError = "The target amount must be greater than zero.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var detailId = _investmentDetail?.Id;
+
+            if (_editingInvestmentId is null)
+            {
+                var created = await Api.PostAsync<InvestmentDto>("/api/v1/investment/investments", new
+                {
+                    name = _investmentForm.Name.Trim(),
+                    assetClass = Clean(_investmentForm.AssetClass) ?? "Other",
+                    targetAmount = _investmentForm.TargetAmount,
+                    currency = Clean(_investmentForm.Currency) ?? "USD",
+                    openDate = _investmentForm.OpenDate.ToString("yyyy-MM-dd"),
+                    notes = Clean(_investmentForm.Notes)
+                });
+                Notify($"Investment {created.Number} created.");
+            }
+            else
+            {
+                await Api.PutAsync<InvestmentDto>($"/api/v1/investment/investments/{_editingInvestmentId}", new
+                {
+                    id = _editingInvestmentId,
+                    name = _investmentForm.Name.Trim(),
+                    assetClass = Clean(_investmentForm.AssetClass) ?? "Other",
+                    targetAmount = _investmentForm.TargetAmount,
+                    currency = Clean(_investmentForm.Currency) ?? "USD",
+                    openDate = _investmentForm.OpenDate.ToString("yyyy-MM-dd"),
+                    closeDate = _investmentForm.CloseDate?.ToString("yyyy-MM-dd"),
+                    status = _investmentForm.Status,
+                    notes = Clean(_investmentForm.Notes)
+                });
+                Notify("Investment updated.");
+            }
+
+            _showInvestmentForm = false;
+            await Task.WhenAll(LoadInvestments(_investments?.Page ?? 1), LoadOptionsAsync(), LoadDashboardAsync());
+
+            if (detailId is not null)
+            {
+                _investmentDetail = await Api.GetAsync<InvestmentDto>($"/api/v1/investment/investments/{detailId}");
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- commitments ----------------------------------------------------
+
+    private void OpenCommitmentForm()
+    {
+        _commitmentForm = new CommitmentForm();
+        _formError = null;
+        _commitmentHint = null;
+        _showCommitmentForm = true;
+    }
+
+    private void RecalculateCommitmentHint()
+    {
+        var investment = _investmentOptions.FirstOrDefault(i => i.Id.ToString() == _commitmentForm.InvestmentId);
+        _commitmentHint = investment is null
+            ? null
+            : $"{investment.Name}: {Money(investment.CommittedCapital)} committed of {Money(investment.TargetAmount)} target · "
+              + $"{Money(investment.TargetAmount - investment.CommittedCapital)} remaining.";
+    }
+
+    private void CloseCommitmentForm()
+    {
+        _showCommitmentForm = false;
+        _formError = null;
+        _commitmentHint = null;
+    }
+
+    private async Task SaveCommitmentAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_commitmentForm.InvestmentId))
+        {
+            _formError = "Select an investment.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_commitmentForm.InvestorId))
+        {
+            _formError = "Select an investor.";
+            return;
+        }
+        if (_commitmentForm.Amount <= 0)
+        {
+            _formError = "Enter an amount greater than zero.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var created = await Api.PostAsync<CommitmentDto>("/api/v1/investment/commitments", new
+            {
+                investorId = _commitmentForm.InvestorId,
+                investmentId = _commitmentForm.InvestmentId,
+                amount = _commitmentForm.Amount,
+                committedOn = _commitmentForm.CommittedOn.ToString("yyyy-MM-dd"),
+                notes = Clean(_commitmentForm.Notes)
+            });
+
+            _showCommitmentForm = false;
+            _commitmentDetail = created;
+            Notify($"Commitment {created.Number} created.");
+            await Task.WhenAll(
+                LoadCommitments(1),
+                LoadInvestments(_investments?.Page ?? 1),
+                LoadOptionsAsync(),
+                LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task OpenCommitmentDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _commitmentDetail = await Api.GetAsync<CommitmentDto>($"/api/v1/investment/commitments/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseCommitmentDetail()
+    {
+        _commitmentDetail = null;
+        _formError = null;
+    }
+
+    private async Task WithdrawCommitmentAsync()
+    {
+        if (_commitmentDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _commitmentDetail = await Api.PostAsync<CommitmentDto>(
+                $"/api/v1/investment/commitments/{_commitmentDetail.Id}/withdraw", new { });
+            Notify("Commitment withdrawn.", "toast-info");
+            await Task.WhenAll(
+                LoadCommitments(_commitments?.Page ?? 1),
+                LoadInvestments(_investments?.Page ?? 1),
+                LoadOptionsAsync(),
+                LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- capital calls --------------------------------------------------
+
+    private void OpenCallForm()
+    {
+        _callForm = new CallForm();
+        _formError = null;
+        _showCallForm = true;
+    }
+
+    private void CloseCallForm()
+    {
+        _showCallForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveCallAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_callForm.InvestmentId))
+        {
+            _formError = "Select an investment.";
+            return;
+        }
+        if (_callForm.Amount <= 0)
+        {
+            _formError = "Enter an amount greater than zero.";
+            return;
+        }
+        if (_callForm.DueDate.Date < _callForm.Date.Date)
+        {
+            _formError = "The due date cannot precede the call date.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var created = await Api.PostAsync<CallDto>("/api/v1/investment/calls", new
+            {
+                investmentId = _callForm.InvestmentId,
+                date = _callForm.Date.ToString("yyyy-MM-dd"),
+                dueDate = _callForm.DueDate.ToString("yyyy-MM-dd"),
+                amount = _callForm.Amount,
+                purpose = Clean(_callForm.Purpose),
+                notes = Clean(_callForm.Notes)
+            });
+
+            _showCallForm = false;
+            _callDetail = created;
+            Notify($"Capital call {created.Number} created with {created.Lines.Count} allocations.");
+            await Task.WhenAll(LoadCalls(1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task OpenCallDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _callDetail = await Api.GetAsync<CallDto>($"/api/v1/investment/calls/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseCallDetail()
+    {
+        _callDetail = null;
+        _formError = null;
+    }
+
+    private async Task IssueCallAsync()
+    {
+        if (_callDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _callDetail = await Api.PostAsync<CallDto>(
+                $"/api/v1/investment/calls/{_callDetail.Id}/issue", new { });
+            Notify("Capital call issued to investors.");
+            await Task.WhenAll(LoadCalls(_calls?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task SettleCallAsync()
+    {
+        if (_callDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _callDetail = await Api.PostAsync<CallDto>(
+                $"/api/v1/investment/calls/{_callDetail.Id}/settle", new { });
+            Notify("Capital call marked settled.");
+            await Task.WhenAll(LoadCalls(_calls?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CancelCallAsync()
+    {
+        if (_callDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _callDetail = await Api.PostAsync<CallDto>(
+                $"/api/v1/investment/calls/{_callDetail.Id}/cancel", new { });
+            Notify("Capital call cancelled.", "toast-info");
+            await Task.WhenAll(LoadCalls(_calls?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- distributions --------------------------------------------------
+
+    private void OpenDistributionForm()
+    {
+        _distributionForm = new DistributionForm();
+        _formError = null;
+        _showDistributionForm = true;
+    }
+
+    private void CloseDistributionForm()
+    {
+        _showDistributionForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveDistributionAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_distributionForm.InvestmentId))
+        {
+            _formError = "Select an investment.";
+            return;
+        }
+        if (_distributionForm.Amount <= 0)
+        {
+            _formError = "Enter an amount greater than zero.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var created = await Api.PostAsync<DistributionDto>("/api/v1/investment/distributions", new
+            {
+                investmentId = _distributionForm.InvestmentId,
+                date = _distributionForm.Date.ToString("yyyy-MM-dd"),
+                amount = _distributionForm.Amount,
+                type = _distributionForm.Type,
+                notes = Clean(_distributionForm.Notes)
+            });
+
+            _showDistributionForm = false;
+            _distributionDetail = created;
+            Notify($"Distribution {created.Number} created with {created.Lines.Count} allocations.");
+            await Task.WhenAll(LoadDistributions(1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task OpenDistributionDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _distributionDetail = await Api.GetAsync<DistributionDto>($"/api/v1/investment/distributions/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseDistributionDetail()
+    {
+        _distributionDetail = null;
+        _formError = null;
+    }
+
+    private async Task ApproveDistributionAsync()
+    {
+        if (_distributionDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _distributionDetail = await Api.PostAsync<DistributionDto>(
+                $"/api/v1/investment/distributions/{_distributionDetail.Id}/approve", new { });
+            Notify("Distribution approved.");
+            await Task.WhenAll(LoadDistributions(_distributions?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task PayDistributionAsync()
+    {
+        if (_distributionDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _distributionDetail = await Api.PostAsync<DistributionDto>(
+                $"/api/v1/investment/distributions/{_distributionDetail.Id}/pay", new { });
+            Notify("Distribution marked paid.");
+            await Task.WhenAll(LoadDistributions(_distributions?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CancelDistributionAsync()
+    {
+        if (_distributionDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _distributionDetail = await Api.PostAsync<DistributionDto>(
+                $"/api/v1/investment/distributions/{_distributionDetail.Id}/cancel", new { });
+            Notify("Distribution cancelled.", "toast-info");
+            await Task.WhenAll(LoadDistributions(_distributions?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- helpers --------------------------------------------------------
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "OnHold" => "On hold",
+        _ => status
+    };
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string Money(decimal value) => value.ToString("N2");
+
+    private static string MoneyCompact(decimal value)
+    {
+        var abs = Math.Abs(value);
+        if (abs >= 1_000_000_000)
+            return (value / 1_000_000_000m).ToString("0.##") + "B";
+        if (abs >= 1_000_000)
+            return (value / 1_000_000m).ToString("0.##") + "M";
+        if (abs >= 10_000)
+            return (value / 1_000m).ToString("0.#") + "K";
+        return value.ToString("N2");
+    }
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class InvestorForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Type { get; set; } = "Individual";
+        public string Status { get; set; } = "Active";
+        public string? Email { get; set; }
+        public string? Phone { get; set; }
+        public string? Country { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class InvestmentForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public string AssetClass { get; set; } = "Residential";
+        public decimal TargetAmount { get; set; }
+        public string Currency { get; set; } = "USD";
+        public DateTime OpenDate { get; set; } = DateTime.Today;
+        public DateTime? CloseDate { get; set; }
+        public string Status { get; set; } = "Draft";
+        public string? Notes { get; set; }
+    }
+
+    private sealed class CommitmentForm
+    {
+        public string? InvestmentId { get; set; }
+        public string? InvestorId { get; set; }
+        public decimal Amount { get; set; }
+        public DateTime CommittedOn { get; set; } = DateTime.Today;
+        public string? Notes { get; set; }
+    }
+
+    private sealed class CallForm
+    {
+        public string? InvestmentId { get; set; }
+        public DateTime Date { get; set; } = DateTime.Today;
+        public DateTime DueDate { get; set; } = DateTime.Today.AddDays(30);
+        public decimal Amount { get; set; }
+        public string? Purpose { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class DistributionForm
+    {
+        public string? InvestmentId { get; set; }
+        public DateTime Date { get; set; } = DateTime.Today;
+        public decimal Amount { get; set; }
+        public string Type { get; set; } = "Income";
+        public string? Notes { get; set; }
+    }
+}

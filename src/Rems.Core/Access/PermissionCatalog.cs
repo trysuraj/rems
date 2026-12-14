@@ -105,6 +105,15 @@ public static class PermissionCatalog
         Add("inventory", "reports", "read");
         Add("inventory", "dashboard", "read");
 
+        // Investment / Fund management (IVS)
+        Add("investment", "investors", "read", "create", "update");
+        Add("investment", "investments", "read", "create", "update");
+        Add("investment", "commitments", "read", "create", "withdraw");
+        Add("investment", "calls", "read", "create", "issue", "settle");
+        Add("investment", "distributions", "read", "create", "approve", "pay");
+        Add("investment", "reports", "read");
+        Add("investment", "dashboard", "read");
+
         // Every other shipped module gets a read + manage baseline so role composition works
         // before the module is implemented.
         foreach (var module in ModuleCatalog.All.Where(m => !m.IsCore))
@@ -118,6 +127,7 @@ public static class PermissionCatalog
                 "accounting" => null,
                 "procurement" => null,
                 "inventory" => null,
+                "investment" => null,
                 "hr" => "employees",
                 "documents" => "documents",
                 "settings" => "lookups",

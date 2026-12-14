@@ -6,6 +6,7 @@ using Rems.Modules.Accounting.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Customers.Domain;
 using Rems.Modules.Inventory.Domain;
+using Rems.Modules.Investment.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -80,6 +81,14 @@ public sealed class RemsDbContext(
     public DbSet<StockCount> StockCounts => Set<StockCount>();
     public DbSet<StockCountLine> StockCountLines => Set<StockCountLine>();
 
+    public DbSet<Investor> Investors => Set<Investor>();
+    public DbSet<InvestmentVehicle> InvestmentVehicles => Set<InvestmentVehicle>();
+    public DbSet<Commitment> Commitments => Set<Commitment>();
+    public DbSet<CapitalCall> CapitalCalls => Set<CapitalCall>();
+    public DbSet<CapitalCallLine> CapitalCallLines => Set<CapitalCallLine>();
+    public DbSet<Distribution> Distributions => Set<Distribution>();
+    public DbSet<DistributionLine> DistributionLines => Set<DistributionLine>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -94,6 +103,7 @@ public sealed class RemsDbContext(
         ConfigureAccounting(modelBuilder);
         ConfigureProcurement(modelBuilder);
         ConfigureInventory(modelBuilder);
+        ConfigureInvestment(modelBuilder);
 
         ApplySoftDeleteAndConcurrency(modelBuilder);
     }
@@ -1005,6 +1015,119 @@ public sealed class RemsDbContext(
             e.Ignore(x => x.Variance);
             e.HasIndex(x => x.StockCountId);
             e.HasIndex(x => x.ItemId);
+        });
+    }
+
+    private static void ConfigureInvestment(ModelBuilder b)
+    {
+        b.Entity<Investor>(e =>
+        {
+            e.ToTable("Investors", "ivs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Email).HasMaxLength(200);
+            e.Property(x => x.Phone).HasMaxLength(40);
+            e.Property(x => x.Country).HasMaxLength(80);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Name);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Type);
+        });
+
+        b.Entity<InvestmentVehicle>(e =>
+        {
+            e.ToTable("Investments", "ivs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(160).IsRequired();
+            e.Property(x => x.AssetClass).HasMaxLength(80).IsRequired();
+            e.Property(x => x.TargetAmount).HasPrecision(18, 2);
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Name);
+            e.HasIndex(x => x.Status);
+        });
+
+        b.Entity<Commitment>(e =>
+        {
+            e.ToTable("Commitments", "ivs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.InvestorId);
+            e.HasIndex(x => x.InvestmentId);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.CommittedOn);
+            e.HasOne(x => x.Investor).WithMany()
+                .HasForeignKey(x => x.InvestorId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Investment).WithMany()
+                .HasForeignKey(x => x.InvestmentId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<CapitalCall>(e =>
+        {
+            e.ToTable("CapitalCalls", "ivs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.Property(x => x.Purpose).HasMaxLength(300);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.InvestmentId);
+            e.HasIndex(x => x.Date);
+            e.HasIndex(x => x.Status);
+            e.HasOne(x => x.Investment).WithMany()
+                .HasForeignKey(x => x.InvestmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Lines).WithOne(l => l.CapitalCall!)
+                .HasForeignKey(l => l.CapitalCallId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<CapitalCallLine>(e =>
+        {
+            e.ToTable("CapitalCallLines", "ivs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.HasIndex(x => x.CapitalCallId);
+            e.HasIndex(x => x.CommitmentId);
+        });
+
+        b.Entity<Distribution>(e =>
+        {
+            e.ToTable("Distributions", "ivs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.InvestmentId);
+            e.HasIndex(x => x.Date);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Type);
+            e.HasOne(x => x.Investment).WithMany()
+                .HasForeignKey(x => x.InvestmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Lines).WithOne(l => l.Distribution!)
+                .HasForeignKey(l => l.DistributionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<DistributionLine>(e =>
+        {
+            e.ToTable("DistributionLines", "ivs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.HasIndex(x => x.DistributionId);
+            e.HasIndex(x => x.CommitmentId);
         });
     }
 

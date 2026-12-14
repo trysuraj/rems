@@ -1098,3 +1098,195 @@ public sealed record CountDto(
     IReadOnlyList<CountLineDto> Lines,
     DateTimeOffset? CompletedAt,
     DateTimeOffset? CreatedAt);
+
+// ----- investment ---------------------------------------------------------
+
+public sealed record InvestmentChartPointDto(string Label, decimal Value);
+
+public sealed record RecentCallDto(
+    Guid Id,
+    string Number,
+    string InvestmentName,
+    DateOnly Date,
+    decimal Amount,
+    string Status);
+
+public sealed record RecentDistributionDto(
+    Guid Id,
+    string Number,
+    string InvestmentName,
+    DateOnly Date,
+    decimal Amount,
+    string Type,
+    string Status);
+
+public sealed record InvestmentDashboardDto(
+    decimal TotalCommitted,
+    decimal CapitalCalled,
+    decimal DistributionsPaid,
+    int ActiveInvestors,
+    int OpenInvestments,
+    IReadOnlyList<InvestmentChartPointDto> CommitmentsByInvestment,
+    IReadOnlyList<InvestmentChartPointDto> CallsByMonth,
+    IReadOnlyList<RecentCallDto> RecentCalls,
+    IReadOnlyList<RecentDistributionDto> RecentDistributions);
+
+public sealed record InvestorDto(
+    Guid Id,
+    string Number,
+    string Name,
+    string Type,
+    string Status,
+    string? Email,
+    string? Phone,
+    string? Country,
+    string? Notes,
+    int CommitmentCount,
+    decimal CommittedCapital,
+    DateTimeOffset? CreatedAt);
+
+public sealed record InvestorListItemDto(
+    Guid Id,
+    string Number,
+    string Name,
+    string Type,
+    string Status,
+    string? Email,
+    string? Country,
+    int CommitmentCount,
+    decimal CommittedCapital);
+
+public sealed record InvestorOptionDto(Guid Id, string Number, string Name, string Status);
+
+public sealed record InvestmentDto(
+    Guid Id,
+    string Number,
+    string Name,
+    string AssetClass,
+    decimal TargetAmount,
+    string Currency,
+    string Status,
+    DateOnly? OpenDate,
+    DateOnly? CloseDate,
+    string? Notes,
+    decimal CommittedCapital,
+    decimal RemainingTarget,
+    int CommitmentCount,
+    decimal CalledCapital,
+    decimal DistributedCapital,
+    DateTimeOffset? CreatedAt);
+
+public sealed record InvestmentListItemDto(
+    Guid Id,
+    string Number,
+    string Name,
+    string AssetClass,
+    decimal TargetAmount,
+    decimal CommittedCapital,
+    decimal RemainingTarget,
+    string Currency,
+    string Status,
+    int CommitmentCount);
+
+public sealed record InvestmentOptionDto(
+    Guid Id,
+    string Number,
+    string Name,
+    string Status,
+    decimal TargetAmount,
+    decimal CommittedCapital);
+
+public sealed record CommitmentDto(
+    Guid Id,
+    string Number,
+    Guid InvestorId,
+    string InvestorNumber,
+    string InvestorName,
+    Guid InvestmentId,
+    string InvestmentNumber,
+    string InvestmentName,
+    decimal Amount,
+    DateOnly CommittedOn,
+    string Status,
+    string? Notes,
+    decimal CalledAmount,
+    decimal DistributedAmount,
+    DateTimeOffset? CreatedAt);
+
+public sealed record CommitmentListItemDto(
+    Guid Id,
+    string Number,
+    string InvestorName,
+    string InvestmentName,
+    decimal Amount,
+    DateOnly CommittedOn,
+    string Status);
+
+public sealed record CallLineDto(
+    Guid Id,
+    Guid CommitmentId,
+    string CommitmentNumber,
+    string InvestorName,
+    decimal Amount);
+
+public sealed record CallListItemDto(
+    Guid Id,
+    string Number,
+    string InvestmentName,
+    DateOnly Date,
+    DateOnly DueDate,
+    decimal Amount,
+    string Status,
+    int LineCount);
+
+public sealed record CallDto(
+    Guid Id,
+    string Number,
+    Guid InvestmentId,
+    string InvestmentNumber,
+    string InvestmentName,
+    string Currency,
+    DateOnly Date,
+    DateOnly DueDate,
+    decimal Amount,
+    string? Purpose,
+    string Status,
+    string? Notes,
+    IReadOnlyList<CallLineDto> Lines,
+    DateTimeOffset? IssuedAt,
+    DateTimeOffset? SettledAt,
+    DateTimeOffset? CreatedAt);
+
+public sealed record DistributionLineDto(
+    Guid Id,
+    Guid CommitmentId,
+    string CommitmentNumber,
+    string InvestorName,
+    decimal Amount);
+
+public sealed record DistributionListItemDto(
+    Guid Id,
+    string Number,
+    string InvestmentName,
+    DateOnly Date,
+    decimal Amount,
+    string Type,
+    string Status,
+    int LineCount);
+
+public sealed record DistributionDto(
+    Guid Id,
+    string Number,
+    Guid InvestmentId,
+    string InvestmentNumber,
+    string InvestmentName,
+    string Currency,
+    DateOnly Date,
+    decimal Amount,
+    string Type,
+    string Status,
+    string? Notes,
+    IReadOnlyList<DistributionLineDto> Lines,
+    DateTimeOffset? ApprovedAt,
+    DateTimeOffset? PaidAt,
+    DateTimeOffset? CreatedAt);
