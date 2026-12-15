@@ -6,7 +6,7 @@
 |---|---|
 | **Document ID** | REMS-BRD-001 |
 | **Title** | Business Requirements Document — Real Estate Management System |
-| **Version** | 1.4 |
+| **Version** | 1.5 |
 | **Status** | Baseline |
 | **Date** | 15 December 2026 |
 | **Product owner** | Product & Platform Office |
@@ -26,6 +26,7 @@
 | 1.2 | 8 Dec 2026 | Product Office | Inventory delivered; scope, module map, requirements, data model and API surface updated |
 | 1.3 | 13 Dec 2026 | Product Office | Investment delivered; scope, module map, requirements, data model, seed and API surface updated |
 | 1.4 | 15 Dec 2026 | Product Office | Budgeting delivered; scope, module map, requirements, data model, seed and API surface updated |
+| 1.5 | 15 Dec 2026 | Product Office | Assets delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 
 ### Approval
 
@@ -74,15 +75,17 @@ manager and an auditor see different applications built from the same product.
    distributions and a fund dashboard.
 10. **Budgeting** — fiscal-year budgets by general-ledger account, approval and activation
     lifecycle, posted-actual variance and a planning dashboard.
+11. **Assets** — fixed-asset register, straight-line depreciation, maintenance scheduling and
+    disposal, with a facilities dashboard.
 
-The remaining nine catalogue modules — Assets, HR, Documents, Messaging, Marketing, Workspace,
+The remaining eight catalogue modules — HR, Documents, Messaging, Marketing, Workspace,
 Help Desk, Reports and Settings — are registered in the module and permission catalogues and are
 deliberately routed to a roadmap screen until they are built. Their permissions can already be
 composed into roles.
 
 The business outcome is a single source of truth in which **every plot, quotation, contract,
-instalment, stock movement, capital movement, customer interaction and access change is
-attributable, permissioned and audited**.
+instalment, stock movement, capital movement, asset and maintenance change, customer interaction
+and access change is attributable, permissioned and audited**.
 
 ---
 
@@ -163,6 +166,7 @@ slow approvals, failed audits and no executive visibility.
 | Inventory | Stores, stock items, movement ledger, inter-store transfers, stock counts, low-stock reporting, inventory dashboard |
 | Investment | Investors, investment vehicles, commitments, pro-rata capital calls, distributions, fund dashboard |
 | Budgeting | Fiscal-year budgets, planning lines by GL account, approval and activation, posted-actual variance, planning dashboard |
+| Assets | Fixed-asset register, straight-line depreciation, maintenance scheduling and lifecycle, disposal, facilities dashboard |
 | Security | Server-side module and permission enforcement, deny precedence, sensitive-field masking |
 | Audit | Hash-chained audit rows for every material change, with filters and verification |
 | UX | Responsive Blazor client, custom design system, white sidebar and card surfaces, teal/amber brand |
@@ -196,6 +200,9 @@ They are documented as roadmap items, not delivered behaviour.
 - Rolling forecasts, driver-based and zero-based budgeting, multi-year plans, budget-versus-
   commitment control, spreadsheet import/export, budget amendments with approval history and
   departmental approval routing for budgeting.
+- Component and revaluation accounting, impairment review, depreciation posting to the general
+  ledger, maintenance work orders with parts and labour, downtime tracking, asset transfers
+  between custodians and locations, and barcode/QR tagging for assets.
 
 ### 3.3 Out of scope — all phases
 
@@ -251,6 +258,7 @@ They are documented as roadmap items, not delivered behaviour.
 | **Estate Manager** | Properties | Maintain developments and plots; reserve, release and track status |
 | **Customer Care Officer** | Customers | Onboard, verify KYC, log interactions, resolve care issues |
 | **Budget Manager** | Budgeting | Prepare fiscal-year budgets, submit for approval and monitor variance |
+| **Asset Manager** | Assets | Maintain the fixed-asset register, track depreciation, schedule and close maintenance, and record disposals |
 | **Auditor** | Core (read) | Trace every change; verify hash chain; review access |
 | **System Administrator** | Core | Create users, compose roles, assign modules, configure branding |
 
@@ -264,6 +272,7 @@ They are documented as roadmap items, not delivered behaviour.
 | `auditor@rems.local` | Auditor | Read-only catalogue plus audit |
 | `fund@rems.local` | Fund Manager | Investment only |
 | `budget@rems.local` | Budget Manager | Budgeting only |
+| `assets@rems.local` | Asset Manager | Assets only |
 | `care@rems.local` | Sales Representative with explicit allow-list | Customers only; sensitive fields masked by default |
 
 ---
@@ -296,7 +305,7 @@ financial agreement that binds the two.
 | 8 | Inventory | `inventory` | `inv` | `/inventory` | Implemented |
 | 9 | Investment | `investment` | `ivs` | `/investment` | Implemented |
 | 10 | Budgeting | `budgeting` | `bud` | `/budgeting` | Implemented |
-| 11 | Assets | `assets` | future | `/assets` | Planned |
+| 11 | Assets | `assets` | `ast` | `/assets` | Implemented |
 | 12 | People / HR | `hr` | future | `/people` | Planned |
 | 13 | Documents | `documents` | future | `/documents` | Planned |
 | 14 | Messaging | `messaging` | future | `/messaging` | Planned |
@@ -315,9 +324,9 @@ Blazor WebAssembly client
 ASP.NET Core Web API (minimal APIs, JWT)
         │
         ├── Core (identity, access, audit, dispatcher, dashboard)
-        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory)
+        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets)
         ├── Infrastructure (EF Core, Dapper, migrations, seeding, interceptors)
-        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv)
+        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast)
 ```
 
 - **Vertical slices**: each feature contains its command/query, validator, handler and DTOs.
@@ -732,7 +741,40 @@ directory, so the module never references the Accounting assembly.
 | FR-BUD-024 | Show recent budgets and the largest unfavourable active-budget lines. | Should | Implemented |
 | FR-BUD-025 | Rolling forecasts, driver-based and zero-based budgeting, multi-year plans, commitment control, spreadsheet import/export and amendment history. | Should | Planned |
 
-### 6.12 Audit and compliance
+### 6.12 Assets (`assets`)
+
+Assets owns the fixed-asset register: what the organisation owns, what it is worth after
+straight-line depreciation, what maintenance is due and when an asset was retired. Depreciation
+is derived from the register, never posted or stored as an editable balance.
+
+#### 6.12.1 Register and depreciation
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-AST-001 | Maintain an asset with a generated `AST-YYYY-####` number (sequenced by purchase year), name, category, location, custodian, serial number, purchase date, cost, currency, useful life, salvage value, status and notes. | Must | Implemented |
+| FR-AST-002 | Categories: Land, Buildings, Plant, Vehicles, Equipment, Furniture, ItEquipment, Other. | Must | Implemented |
+| FR-AST-003 | Asset state: In service ⇄ Under maintenance → Disposed; a disposed asset can no longer be edited or receive maintenance. | Must | Implemented |
+| FR-AST-004 | Reject non-positive cost, useful life outside 1–80 years, negative salvage and salvage at or above cost. | Must | Implemented |
+| FR-AST-005 | Derive straight-line depreciation: monthly charge = (cost − salvage) ÷ (useful life × 12), with accumulated depreciation capped at the depreciable base. | Must | Implemented |
+| FR-AST-006 | Derive accumulated depreciation and net book value at the current date; never store them as editable fields. | Must | Implemented |
+| FR-AST-007 | List assets with search and category and status filters, showing cost, net book value, open maintenance and the next maintenance date. | Must | Implemented |
+| FR-AST-008 | Show a detail view with depreciation figures, maintenance history and disposal evidence. | Should | Implemented |
+| FR-AST-009 | Disposal records optional proceeds and a mandatory reason, writes off the remaining book value and is blocked while maintenance is open. | Must | Implemented |
+| FR-AST-010 | Component accounting, revaluation, impairment review and depreciation posting to the general ledger. | Should | Planned |
+
+#### 6.12.2 Maintenance
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-AST-020 | Schedule a maintenance job per asset with description, type (Preventive, Corrective, Inspection), scheduled date, vendor, estimated cost and notes. | Must | Implemented |
+| FR-AST-021 | Job lifecycle: Scheduled → In progress → Completed, with cancellation allowed from Scheduled or In progress. | Must | Implemented |
+| FR-AST-022 | Only a scheduled job can be edited or started; completion records the completion date, final cost, vendor and notes. | Must | Implemented |
+| FR-AST-023 | Starting a job moves the asset to Under maintenance; completing or cancelling the last open job returns it to In service. | Must | Implemented |
+| FR-AST-024 | List maintenance across assets with search and status filters, showing due date, cost, asset and status. | Must | Implemented |
+| FR-AST-025 | Dashboard shows total cost, net book value, accumulated depreciation and open maintenance, cost by category, maintenance spend by month, recent additions and upcoming jobs. | Should | Implemented |
+| FR-AST-026 | Work orders with parts and labour, downtime tracking, recurring schedules and meter-based servicing. | Could | Planned |
+
+### 6.13 Audit and compliance
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -746,7 +788,7 @@ directory, so the module never references the Accounting assembly.
 | FR-AUD-008 | Domain events are written to an outbox in the same transaction as the change. | Should | Implemented |
 | FR-AUD-009 | Audit retention and legal hold policies are configurable. | Could | Planned |
 
-### 6.13 Reporting and analytics
+### 6.14 Reporting and analytics
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -758,15 +800,14 @@ directory, so the module never references the Accounting assembly.
 | FR-RPT-006 | Saved report views, scheduling and a KPI library. | Could | Planned |
 | FR-RPT-007 | Collections ageing, cancellation analysis, discount analysis, price realisation and backlog reports. | Should | Planned |
 
-### 6.14 Future modules
+### 6.15 Future modules
 
-The remaining nine modules are represented in the catalogue with names, short codes, routes,
+The remaining eight modules are represented in the catalogue with names, short codes, routes,
 descriptions and baseline permissions. Selecting one when granted routes to a roadmap screen.
 Each will be delivered as a vertical-slice module with its own schema, contract and audit trail.
 
 | Module | First-release intent (roadmap) |
 |---|---|
-| Assets | Asset register, maintenance, depreciation |
 | HR | Employees, leave, timesheets, payroll preparation |
 | Documents | Library, versions, templates, retention, e-signature |
 | Messaging | Email/SMS/WhatsApp templates, queues, delivery status |
@@ -776,7 +817,7 @@ Each will be delivered as a vertical-slice module with its own schema, contract 
 | Reports | KPI library, saved views, scheduled exports, board packs |
 | Settings | Lookups, sequences, custom fields, localisation |
 
-### 6.15 User experience requirements
+### 6.16 User experience requirements
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -976,6 +1017,27 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 7. Planned and actual totals, surplus and variance are always derived from lines and posted
    journals, never stored as editable balances.
 
+### 7.10 Assets rules
+
+1. An asset number (`AST-YYYY-####`) is generated from the purchase year on creation, stored in
+   upper case and never reused.
+2. An asset is In service until a maintenance job starts. It is Under maintenance while any job is
+   In progress and returns to In service when the last open job is completed or cancelled.
+3. Only a Scheduled job can be edited or started; a completion date, a non-negative final cost and
+   the In-progress state are required to complete. A Scheduled or In-progress job can be cancelled
+   and is then terminal.
+4. Depreciation is straight line: monthly charge = (cost − salvage) ÷ (useful life × 12).
+   Accumulated depreciation is the charge per elapsed month, capped at the depreciable base, and
+   net book value is cost less accumulated depreciation.
+5. No partial month is charged before the purchase date; depreciation starts in the purchase
+   month and stops when the asset is fully depreciated.
+6. Disposal requires a reason, accepts optional non-negative proceeds, writes off the remaining
+   net book value to zero and is blocked while any maintenance job is Scheduled or In progress.
+7. A disposed asset keeps its historic cost and disposal evidence but can no longer be edited,
+   maintained or disposed again.
+8. Totals on the dashboard (cost, accumulated depreciation, net book value, maintenance spend) are
+   derived from the register and maintenance records, never stored.
+
 ---
 
 ## 8. Data requirements
@@ -995,6 +1057,7 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 | `inv` | Inventory | Stores, items, stock movements, stock transfers and lines, stock counts and lines |
 | `ivs` | Investment | Investors, investment vehicles, commitments, capital calls and lines, distributions and lines |
 | `bud` | Budgeting | Budgets and budget lines |
+| `ast` | Assets | Assets and maintenance records |
 
 No module writes another module's tables directly. Cross-module reads use Dapper projections or
 core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
@@ -1106,7 +1169,14 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | `Budget` | Number, name, fiscal year, scope, scope name, currency, status, notes, approved/activated/closed times, lines |
 | `BudgetLine` | Budget, account code, account name, line type, description, planned amount, notes |
 
-### 8.12 Numbering
+### 8.12 Assets entities
+
+| Entity | Key attributes |
+|---|---|
+| `Asset` | Number, name, category, location, custodian, serial number, purchase date/cost, currency, useful life, salvage value, status, notes, disposal time/proceeds/reason, maintenance records |
+| `MaintenanceRecord` | Asset, description, type, status, scheduled date, started/completed times, vendor, cost, notes |
+
+### 8.13 Numbering
 
 | Record | Format | Generation |
 |---|---|---|
@@ -1129,11 +1199,12 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | Capital call | `CAL-YYYY-####` | Per year, atomic sequence |
 | Distribution | `DST-YYYY-####` | Per year, atomic sequence |
 | Budget | `BUD-YYYY-####` | Per year, atomic sequence |
+| Asset | `AST-YYYY-####` | Per purchase year, atomic sequence |
 | Reservation | Module-defined reference | Per organisation |
 
 Numbers are immutable, unique and never reused, including after cancellation.
 
-### 8.13 Audit and history
+### 8.14 Audit and history
 
 - Every change writes an audit row through a `SaveChangesInterceptor`.
 - Rows include `PrevHash` and `RowHash`; the next row's previous hash must equal the prior row's
@@ -1144,7 +1215,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Plot status history, KYC decisions, payment receipts and contract lifecycle timestamps provide
   business-level history in addition to the audit chain.
 
-### 8.13 Concurrency and integrity
+### 8.15 Concurrency and integrity
 
 - Aggregate roots carry a row version for optimistic concurrency.
 - Unique filtered indexes prevent a second live contract for the same plot.
@@ -1154,7 +1225,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Transactions cover multi-table writes (contract + lines, plan + instalments, payment +
   receipt).
 
-### 8.14 Sensitive data
+### 8.16 Sensitive data
 
 | Data | At rest | In API | In audit |
 |---|---|---|---|
@@ -1164,7 +1235,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 | Password | ASP.NET Core password hash | Never returned | Never logged |
 | JWT signing key | Configuration/secret store | Never returned | Never logged |
 
-### 8.15 Retention
+### 8.17 Retention
 
 - Business records (contracts, payments, KYC decisions, audit) are retained for the statutory
   period defined by the organisation, with legal hold support planned.
@@ -1318,6 +1389,7 @@ auditable.
 | Inventory dashboard | Stock value, low-stock count, movements this month, active stores, value by category, movements by month, low-stock items, recent movements |
 | Investment dashboard | Committed capital, capital called, distributions paid, active investors, committed capital by vehicle, calls by month, recent calls, recent distributions |
 | Budgeting dashboard | Planned revenue, planned expense and capital, actual spend, planned/actual surplus, net variance, planned amount by type, actual spend by month, recent budgets, unfavourable lines |
+| Assets dashboard | Total cost, net book value, accumulated depreciation, open maintenance and due-soon jobs, cost by category, maintenance spend by month, recent additions, upcoming maintenance |
 
 ### 11.2 KPI definitions (Phase 1)
 
@@ -1339,6 +1411,12 @@ auditable.
 | Planned budget | Sum of active-budget line amounts by type for the fiscal year |
 | Budget actual | Posted journal balance for active-budget accounts: revenue credit less debit, spend debit less credit |
 | Budget variance | Actual surplus less planned surplus; a line is favourable by revenue or spend direction |
+| Asset cost | Sum of purchase cost for every asset on the register, including disposed assets |
+| Accumulated depreciation | Sum of each asset's straight-line charge to date, capped at its depreciable base; a disposed asset counts its full depreciable base |
+| Net book value | Asset cost less accumulated depreciation; zero for a disposed asset |
+| Open maintenance | Jobs in Scheduled or In progress status across the register |
+| Due-soon maintenance | Open jobs scheduled within the next 30 days |
+| Maintenance spend | Sum of completed maintenance cost for the current calendar year |
 
 ### 11.3 Planned reports
 
@@ -1352,6 +1430,8 @@ auditable.
 - Revenue recognised versus deferred.
 - Title transfer and handover status.
 - Rolling forecast, multi-year budget and budget-versus-commitment reports.
+- Fixed-asset register and depreciation schedule by category and period.
+- Maintenance cost analysis by asset, vendor and type, and asset replacement planning.
 
 ---
 
@@ -1507,7 +1587,18 @@ auditable.
 - [x] The budgeting dashboard shows planned, actual and variance figures with bar/line charts.
 - [x] A budget manager can view budgeting but the ledger APIs are unavailable without their module.
 
-### 16.8 Non-functional exit criteria
+### 16.8 Assets
+
+- [x] An asset can be created with a generated number and appears on the register with derived depreciation.
+- [x] Purchase cost, useful life and salvage validation rejects impossible economics.
+- [x] Straight-line depreciation starts at purchase, caps at the depreciable base and leaves the salvage value as net book value.
+- [x] A maintenance job can be scheduled, edited, started, completed and cancelled with the asset status following the lifecycle.
+- [x] Disposal requires a reason, records proceeds, writes the asset down to zero and is blocked by open maintenance.
+- [x] A disposed asset cannot be edited, maintained or disposed again.
+- [x] The assets dashboard shows cost, depreciation and maintenance figures with bar/line charts.
+- [x] An asset manager can use Assets while ledger and sales APIs return 403.
+
+### 16.9 Non-functional exit criteria
 
 - [ ] Load test confirms p95 latency targets at the agreed working set.
 - [ ] Penetration test confirms no module or permission bypass.
@@ -1523,9 +1614,9 @@ auditable.
 
 | Phase | Scope | Exit |
 |---|---|---|
-| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, audit | Implemented and smoke-verified |
+| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, audit | Implemented and smoke-verified |
 | **Phase 2 - Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, notifications, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
-| **Phase 3 - Operate** | RFQs and supplier invoices, Workspace, Assets, HR | Project cost and operations integrated |
+| **Phase 3 - Operate** | RFQs and supplier invoices, Workspace, HR | Project cost and operations integrated |
 | **Phase 4 — Grow** | Marketing, Help Desk, Messaging, Reports, Settings | Full nineteen-module suite |
 
 Each phase must preserve the access model, audit chain and module boundaries. No phase may
@@ -1540,6 +1631,8 @@ introduce a repository layer or a monetised runtime dependency.
 | **Aggregate root** | Entity that owns a consistency boundary and is loaded/saved as a unit |
 | **Allow-list** | Explicit module rows that replace role bundles for a user |
 | **Audit chain** | Sequence of audit rows linked by SHA-256 hashes |
+| **Accumulated depreciation** | Depreciation charged to date, capped at an asset's cost less salvage |
+| **Asset** | A registered fixed asset with a purchase cost, useful life and salvage value |
 | **Budget** | Fiscal-year plan of revenue, expense and capital by general-ledger account |
 | **Budget line** | One account's planned amount within a budget |
 | **Capital call** | Pro-rata request for committed capital from a vehicle's investors |
@@ -1556,7 +1649,9 @@ introduce a repository layer or a monetised runtime dependency.
 | **Investment vehicle** | Fund or project through which investors commit capital |
 | **Investor** | Individual or institution that commits capital to a vehicle |
 | **KYC** | Know-your-customer identity verification |
+| **Maintenance record** | A preventive, corrective or inspection job scheduled against an asset |
 | **Module** | Independently assignable business capability with its own schema and API |
+| **Net book value** | Asset cost less accumulated depreciation; also called carrying value |
 | **Outbox** | Table holding domain events written in the same transaction as the change |
 | **Payment plan** | Deposit plus instalment schedule for a contract |
 | **Plot** | Sellable land parcel within a development |
@@ -1595,6 +1690,7 @@ introduce a repository layer or a monetised runtime dependency.
 | Inventory | `GET /api/v1/inventory/dashboard`, `GET/POST /items`, `GET /items/options`, `GET/PUT /items/{id}`, `GET/POST /stores`, `GET /stores/options`, `GET/PUT /stores/{id}`, `GET/POST /movements`, `GET/POST /transfers`, `GET /transfers/{id}`, `POST /transfers/{id}/complete`, `/cancel`, `GET/POST /counts`, `GET /counts/{id}`, `POST /counts/{id}/complete`, `/cancel` |
 | Investment | `GET /api/v1/investment/dashboard`, `GET/POST /investors`, `GET /investors/options`, `GET/PUT /investors/{id}`, `GET/POST /investments`, `GET /investments/options`, `GET/PUT /investments/{id}`, `GET/POST /commitments`, `GET /commitments/{id}`, `POST /commitments/{id}/withdraw`, `GET/POST /calls`, `GET /calls/{id}`, `POST /calls/{id}/issue`, `/settle`, `/cancel`, `GET/POST /distributions`, `GET /distributions/{id}`, `POST /distributions/{id}/approve`, `/pay`, `/cancel` |
 | Budgeting | `GET /api/v1/budgeting/dashboard`, `GET /accounts/options`, `GET/POST /budgets`, `GET/PUT /budgets/{id}`, `POST /budgets/{id}/lines`, `PUT/DELETE /budgets/{id}/lines/{lineId}`, `POST /budgets/{id}/approve`, `/activate`, `/close`, `/cancel` |
+| Assets | `GET /api/v1/assets/dashboard`, `GET/POST /assets`, `GET/PUT /assets/{id}`, `POST /assets/{id}/dispose`, `GET /maintenance`, `POST /assets/{id}/maintenance`, `PUT /assets/{id}/maintenance/{recordId}`, `POST /assets/{id}/maintenance/{recordId}/start`, `/complete`, `/cancel` |
 | Health | `GET /health` |
 | Documentation | `GET /openapi/v1.json`, `GET /scalar/v1` |
 
@@ -1659,6 +1755,12 @@ Distribution: Draft → Approved → Paid
 Budget:       Draft → Approved → Active → Closed
                      ↘ Cancelled (from Draft, Approved or Active)
 
+Asset:        InService ⇄ UnderMaintenance
+                      ↘ Disposed (terminal)
+
+MaintenanceRecord: Scheduled → InProgress → Completed
+                              ↘ Cancelled (from Scheduled or InProgress)
+
 Plot:        Available → Reserved → Sold → HandedOver
                     ↘ Blocked     ↘ Allocated
               Any non-terminal → Withdrawn
@@ -1679,6 +1781,7 @@ Plot:        Available → Reserved → Sold → HandedOver
 | `procurement` | vendors (read/create/update); orders (read/create/issue/cancel); receipts (read/create); reports (read); dashboard (read) |
 | `inventory` | stores (read/create/update); items (read/create/update); movements (read/create); transfers (read/create/complete); counts (read/create/complete); reports (read); dashboard (read) |
 | `budgeting` | budgets (read/create/update/approve/activate/close/cancel); reports (read); dashboard (read) |
+| `assets` | assets (read/create/update/dispose); maintenance (read/create/update/start/complete/cancel); dashboard (read) |
 | `investment` | investors (read/create/update); investments (read/create/update); commitments (read/create/withdraw); calls (read/create/issue/settle); distributions (read/create/approve/pay); reports (read); dashboard (read) |
 | Other modules | Baseline read/create/update/delete/export/configure permissions so roles can be composed before implementation |
 
@@ -1699,6 +1802,7 @@ All demo accounts use the password `Admin#12345` unless stated otherwise.
 | `auditor@rems.local` | Auditor | Read-only catalogue and audit |
 | `fund@rems.local` | Fund Manager | Investment only |
 | `budget@rems.local` | Budget Manager | Budgeting only |
+| `assets@rems.local` | Asset Manager | Assets only |
 | `care@rems.local` | Sales Representative, explicit allow-list | Customers only (`Care#12345`) |
 
 Seed data includes:
@@ -1723,6 +1827,10 @@ Seed data includes:
 - Three budgets for the budgeting module: an active corporate operating budget with six lines, a
   draft development budget with three lines and an approved marketing budget with two lines. The
   active plan covers 12,450,000 of revenue against 9,800,000 of operating and capital spend.
+- Nine assets for the assets module across buildings, plant, vehicles, furniture, IT and equipment,
+  with a historic cost of 2,504,000, accumulated depreciation of 520,406.95 and a net book value of
+  1,980,593.05. Ten maintenance jobs cover the register (one in progress, four scheduled and five
+  completed) and one concrete mixer is disposed with proceeds recorded.
 
 The seeder is idempotent: it upserts catalogue, roles, profile and demo users, adds missing access
 rows for existing users, and never deletes audit history.
@@ -1744,6 +1852,7 @@ rows for existing users, and never deletes audit history.
 | Inventory | `Rems.Modules.Inventory` (`InventoryModule`, domain, store/item/movement/transfer/count/report features), `inv` schema |
 | Investment | `Rems.Modules.Investment` (`InvestmentModule`, domain, investor/vehicle/commitment/call/distribution/dashboard features), `ivs` schema |
 | Budgeting | `Rems.Modules.Budgeting` (`BudgetingModule`, domain, budget/line/dashboard features, Dapper actuals directory), `bud` schema |
+| Assets | `Rems.Modules.Assets` (`AssetsModule`, domain, asset/maintenance/dashboard features, straight-line depreciation), `ast` schema |
 | Cross-module safety | `ICustomerProvisioner`, `ISalesInventoryCoordinator`, `SalesDirectory`, Dapper |
 | Client | `Rems.Web` (pages, `ApiClient`, `Models`, design system in `wwwroot/css/app.css`) |
 | Quality | `Rems.UnitTests` (domain invariants), `Rems.ArchitectureTests` (layering and boundaries) |

@@ -40,6 +40,10 @@
             {
                 <a class="btn btn-ghost" href="/budgeting"><AppIcon Name="wallet2" Size="16" /> Open budgeting</a>
             }
+            @if (State.HasModule("assets"))
+            {
+                <a class="btn btn-ghost" href="/assets"><AppIcon Name="tools" Size="16" /> Open assets</a>
+            }
         </Actions>
     </PageHeader>
 
@@ -256,7 +260,7 @@
     private const int ModulePreviewCount = 8;
 
     private static readonly HashSet<string> Implemented =
-        new(StringComparer.OrdinalIgnoreCase) { "properties", "crm", "customers", "sales", "accounting", "procurement", "inventory", "investment", "budgeting" };
+        new(StringComparer.OrdinalIgnoreCase) { "properties", "crm", "customers", "sales", "accounting", "procurement", "inventory", "investment", "budgeting", "assets" };
 
     private static string IconFor(NavigationItem item) =>
         string.IsNullOrWhiteSpace(item.Icon) ? item.Code : item.Icon;

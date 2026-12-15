@@ -6,6 +6,7 @@ using Rems.Core.Domain;
 using Rems.Infrastructure.Persistence;
 using Rems.Modules.Accounting.Domain;
 using Rems.Modules.Budgeting.Domain;
+using Rems.Modules.Assets.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Customers.Domain;
 using Rems.Modules.Inventory.Domain;
@@ -142,6 +143,9 @@ public sealed class DatabaseSeeder(
             new RoleDefinition("BUDGET_MANAGER", "Budget Manager",
                 "Prepare budgets, submit for approval and monitor variance.",
                 ["budgeting.*"], ["budgeting"]),
+            new RoleDefinition("ASSET_MANAGER", "Asset Manager",
+                "Maintain the fixed-asset register, depreciation and maintenance schedule.",
+                ["assets.*"], ["assets"]),
             new RoleDefinition("AUDITOR", "Auditor",
                 "Read-only across every module plus audit evidence.",
                 [.. readPermissions, "core.audit.*"], ["*"]),
@@ -227,6 +231,9 @@ public sealed class DatabaseSeeder(
 
         await EnsureUserAsync("budget@rems.local", "Neema Mushi", "Budget Manager",
             "BUDGET_MANAGER", isSystemAdmin: false, modules: ["budgeting"], denies: [], roles, ct);
+
+        await EnsureUserAsync("assets@rems.local", "Juma Mwakalinga", "Asset Manager",
+            "ASSET_MANAGER", isSystemAdmin: false, modules: ["assets"], denies: [], roles, ct);
 
         await EnsureUserAsync("auditor@rems.local", "Amina Hassan", "Internal Auditor",
             "AUDITOR", isSystemAdmin: false, modules: ["*"], denies: [], roles, ct);
@@ -397,6 +404,11 @@ public sealed class DatabaseSeeder(
         if (!await db.Budgets.AnyAsync(ct))
         {
             await SeedBudgetingAsync(ct);
+        }
+
+        if (!await db.Assets.AnyAsync(ct))
+        {
+            await SeedAssetsAsync(ct);
         }
     }
 
@@ -1718,8 +1730,95 @@ public sealed class DatabaseSeeder(
         await db.SaveChangesAsync(ct);
     }
 
-    private static IEnumerable<string> ExpandPermissions(IEnumerable<string> patterns)
+    private async Task SeedAssetsAsync(CancellationToken ct)
     {
+        var today = clock.Today;
+
+        DateTimeOffset At(DateOnly date) =>
+            new(date.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero);
+
+        Asset NewAsset(string number, string name, AssetCategory category, string? location,
+            string? custodian, string? serial, DateOnly purchased, decimal cost,
+            int life, decimal salvage)
+        {
+            var asset = Asset.Create(number, name, category, location, custodian, serial,
+                purchased, cost, "USD", life, salvage, null);
+            db.Assets.Add(asset);
+            return asset;
+        }
+
+        void Completed(Asset asset, string description, MaintenanceType type, DateOnly started,
+            DateOnly completed, string? vendor, decimal cost)
+        {
+            var record = asset.ScheduleMaintenance(description, type, started, vendor, cost, null);
+            record.Start(At(started));
+            record.Complete(completed, cost, vendor, null);
+        }
+
+        var building = NewAsset("AST-2021-0001", "Head office building", AssetCategory.Buildings,
+            "Plot 44, Bagamoyo Road, Dar es Salaam", "Facilities", "BLD-HQ-001",
+            new DateOnly(2021, 6, 30), 1_850_000m, 40, 250_000m);
+        var landCruiser = NewAsset("AST-2022-0001", "Toyota Land Cruiser V8", AssetCategory.Vehicles,
+            "Head office fleet", "Transport pool", "TZ-ABC-421",
+            new DateOnly(2022, 2, 15), 128_000m, 6, 18_000m);
+        var excavator = NewAsset("AST-2023-0001", "CAT 320 hydraulic excavator", AssetCategory.Plant,
+            "Palm Grove Estate site", "Plant yard", "CAT320-8841",
+            new DateOnly(2023, 4, 10), 245_000m, 10, 25_000m);
+        var furniture = NewAsset("AST-2023-0002", "Office furniture and workstations", AssetCategory.Furniture,
+            "Head office, second floor", "Administration", "FUR-2023",
+            new DateOnly(2023, 8, 1), 68_500m, 8, 5_000m);
+        var hilux = NewAsset("AST-2024-0001", "Toyota Hilux double cab", AssetCategory.Vehicles,
+            "Riverside Business Park", "Site supervision", "TZ-XYZ-118",
+            new DateOnly(2024, 3, 15), 62_000m, 5, 8_000m);
+        var generator = NewAsset("AST-2024-0002", "150 kVA site generator", AssetCategory.Plant,
+            "Palm Grove Estate site", "Plant yard", "GEN-150-2211",
+            new DateOnly(2024, 9, 20), 54_000m, 8, 4_000m);
+        var laptops = NewAsset("AST-2025-0001", "Laptop fleet (24 units)", AssetCategory.ItEquipment,
+            "Head office and site offices", "IT", "IT-LT-2025",
+            new DateOnly(2025, 1, 20), 48_000m, 3, 2_400m);
+        var drone = NewAsset("AST-2025-0002", "Survey drone and mapping kit", AssetCategory.Equipment,
+            "Survey department", "Survey team", "DRN-0092",
+            new DateOnly(2025, 7, 5), 12_500m, 4, 1_500m);
+        var mixer = NewAsset("AST-2025-0003", "Concrete mixer 400L", AssetCategory.Plant,
+            "Palm Grove Estate site", "Plant yard", "MIX-400-77",
+            new DateOnly(2025, 11, 10), 36_000m, 7, 3_000m);
+
+        Completed(building, "Fire extinguisher and alarm service", MaintenanceType.Preventive,
+            today.AddDays(-216), today.AddDays(-209), "Safety First Ltd", 450m);
+        building.ScheduleMaintenance("HVAC servicing", MaintenanceType.Preventive,
+            today.AddDays(52), "Cool Air Ltd", 1_200m, null);
+
+        Completed(landCruiser, "40,000 km major service", MaintenanceType.Preventive,
+            today.AddDays(-81), today.AddDays(-74), "Toyota Tanzania", 920m);
+
+        Completed(excavator, "500-hour hydraulic service", MaintenanceType.Preventive,
+            today.AddDays(-132), today.AddDays(-125), "Mantrac Tanzania", 1_850m);
+        excavator.ScheduleMaintenance("Hydraulic hose inspection", MaintenanceType.Inspection,
+            today.AddDays(31), "Mantrac Tanzania", 400m, null);
+
+        hilux.ScheduleMaintenance("Brake pad replacement", MaintenanceType.Corrective,
+            today.AddDays(13), "Toyota Tanzania", 650m, null);
+
+        Completed(generator, "Fuel filter and injector service", MaintenanceType.Corrective,
+            today.AddDays(-200), today.AddDays(-193), "Cummins Tanzania", 780m);
+        var generatorService = generator.ScheduleMaintenance("Annual generator service",
+            MaintenanceType.Preventive, today.AddDays(-5), "Cummins Tanzania", 2_400m,
+            "Site power is on mains while the generator is serviced.");
+        generator.StartMaintenance(generatorService.Id, At(today.AddDays(-5)));
+
+        Completed(laptops, "Annual IT asset audit", MaintenanceType.Inspection,
+            today.AddDays(-248), today.AddDays(-241), null, 0m);
+
+        drone.ScheduleMaintenance("Annual calibration and firmware update", MaintenanceType.Inspection,
+            today.AddDays(85), "DroneHub", 180m, null);
+
+        mixer.Dispose(22_000m, "Replaced by a higher-capacity mixer.",
+            At(today.AddDays(-76)));
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static IEnumerable<string> ExpandPermissions(IEnumerable<string> patterns)    {
         foreach (var pattern in patterns)
         {
             if (pattern is "*")

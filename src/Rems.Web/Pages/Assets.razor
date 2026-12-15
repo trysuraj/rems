@@ -1,0 +1,1298 @@
+@page "/assets"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Assets</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Assets"
+                Subtitle="Fixed-asset register with straight-line depreciation, maintenance scheduling and disposal.">
+        <Actions>
+            @if (State.Can("assets.assets.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenAssetForm">
+                    <AppIcon Name="tools" Size="16" /> New asset
+                </button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Assets is not enabled for you</h1>
+            <p>Your account has not been assigned the Assets module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            <button class="tab @(_tab == "assets" ? "active" : "")" @onclick='() => _tab = "assets"'>Register</button>
+            <button class="tab @(_tab == "maintenance" ? "active" : "")" @onclick='() => _tab = "maintenance"'>Maintenance</button>
+        </div>
+
+        @if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading asset dashboard…</div>
+            }
+            else
+            {
+                <div class="stat-grid">
+                    <StatCard Label="Total cost" Value="@MoneyCompact(_dashboard.TotalCost)" Icon="tools"
+                              Hint="@($"{_dashboard.TotalAssets} assets")" />
+                    <StatCard Label="Net book value" Value="@MoneyCompact(_dashboard.NetBookValue)" Icon="calculator"
+                              Hint="Depreciated cost" Tone="info" />
+                    <StatCard Label="Depreciation" Value="@MoneyCompact(_dashboard.AccumulatedDepreciation)"
+                              Icon="bar-chart" Hint="Straight-line" Tone="accent" />
+                    <StatCard Label="Open maintenance" Value="@_dashboard.OpenMaintenance.ToString("N0")"
+                              Icon="tools" Hint="@($"{_dashboard.DueSoon} due in 30 days")"
+                              Tone="@(_dashboard.DueSoon > 0 ? "warning" : "success")" />
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Cost by category</h2>
+                                <p>Historic purchase cost across the register.</p>
+                            </div>
+                            <span class="pill">@_dashboard.TotalAssets assets</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="CostPoints" />
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Maintenance spend by month</h2>
+                                <p>Completed maintenance cost in @_dashboard.AsOf.Year.</p>
+                            </div>
+                            <span class="pill">@Money(_dashboard.MaintenanceSpend)</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="MaintenancePoints" InitialMode="line" />
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Recent assets</h2>
+                                <p>The latest additions to the register.</p>
+                            </div>
+                            <span class="pill">@_dashboard.RecentAssets.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.RecentAssets.Count == 0)
+                            {
+                                <p class="muted small">No assets have been registered yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table asset-mini">
+                                    <thead><tr><th>Asset</th><th>Net book</th><th>Status</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var asset in _dashboard.RecentAssets)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@asset.Number</div>
+                                                    <div class="muted small">@asset.Name</div>
+                                                </td>
+                                                <td class="nowrap">@Money(asset.NetBookValue)</td>
+                                                <td><StatusBadge Status="@asset.Status" Label="@StatusLabel(asset.Status)" /></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Upcoming maintenance</h2>
+                                <p>Scheduled and in-progress jobs by due date.</p>
+                            </div>
+                            <span class="pill">@_dashboard.UpcomingMaintenance.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.UpcomingMaintenance.Count == 0)
+                            {
+                                <p class="muted small">No maintenance is outstanding.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table asset-mini">
+                                    <thead><tr><th>Task</th><th>Due</th><th>Status</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var job in _dashboard.UpcomingMaintenance)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@job.Description</div>
+                                                    <div class="muted small">@job.AssetNumber · @job.Type</div>
+                                                </td>
+                                                <td class="nowrap small">@Date(job.ScheduledDate)</td>
+                                                <td><StatusBadge Status="@job.Status" Label="@StatusLabel(job.Status)" /></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        }
+        else if (_tab == "assets")
+        {
+            <section class="card">
+                <div class="table-toolbar asset-toolbar">
+                    <input class="search" type="search" placeholder="Search number, name, location, serial…"
+                           @bind="_assetSearch" @bind:event="oninput" @onkeyup="OnAssetSearchKey" />
+                    <select @bind="_assetCategory" @bind:after="ApplyAssetFiltersAsync" aria-label="Filter assets by category">
+                        <option value="">Any category</option>
+                        @foreach (var category in Categories)
+                        {
+                            <option value="@category">@CategoryLabel(category)</option>
+                        }
+                    </select>
+                    <select @bind="_assetStatus" @bind:after="ApplyAssetFiltersAsync" aria-label="Filter assets by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in Statuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                    @if (State.Can("assets.assets.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" style="margin-left:auto;" aria-label="New asset"
+                                title="New asset" @onclick="OpenAssetForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingAssets)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading assets…</div>
+                }
+                else if (_assets is null || _assets.Items.Count == 0)
+                {
+                    <div class="table-empty">No assets match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table asset-table">
+                            <thead>
+                                <tr>
+                                    <th>Asset</th>
+                                    <th>Category</th>
+                                    <th>Cost</th>
+                                    <th>Net book</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var asset in _assets.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell nowrap">@asset.Number</div>
+                                            <div class="muted small">
+                                                @asset.Name@(!string.IsNullOrWhiteSpace(asset.Location) ? $" · {asset.Location}" : "")
+                                            </div>
+                                        </td>
+                                        <td class="small nowrap">@CategoryLabel(asset.Category)</td>
+                                        <td class="nowrap">@Money(asset.PurchaseCost)</td>
+                                        <td class="nowrap">@Money(asset.NetBookValue)</td>
+                                        <td><StatusBadge Status="@asset.Status" Label="@StatusLabel(asset.Status)" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenAssetDetailAsync(asset.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_assets.Page" TotalPages="_assets.TotalPages" TotalCount="_assets.TotalCount"
+                           OnChange="LoadAssets" />
+                }
+            </section>
+        }
+        else if (_tab == "maintenance")
+        {
+            <section class="card">
+                <div class="table-toolbar asset-toolbar">
+                    <input class="search" type="search" placeholder="Search task, vendor or asset…"
+                           @bind="_maintenanceSearch" @bind:event="oninput" @onkeyup="OnMaintenanceSearchKey" />
+                    <select @bind="_maintenanceStatus" @bind:after="ApplyMaintenanceFiltersAsync"
+                            aria-label="Filter maintenance by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in MaintenanceStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                </div>
+
+                @if (_loadingMaintenance)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading maintenance…</div>
+                }
+                else if (_maintenance is null || _maintenance.Items.Count == 0)
+                {
+                    <div class="table-empty">No maintenance jobs match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table asset-table">
+                            <thead>
+                                <tr>
+                                    <th>Task</th>
+                                    <th>Type</th>
+                                    <th>Due</th>
+                                    <th>Cost</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var job in _maintenance.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@job.Description</div>
+                                            <div class="muted small">@job.AssetNumber · @job.AssetName</div>
+                                        </td>
+                                        <td class="small nowrap">@job.Type</td>
+                                        <td class="nowrap small">@Date(job.ScheduledDate)</td>
+                                        <td class="nowrap">@Money(job.Cost)</td>
+                                        <td><StatusBadge Status="@job.Status" Label="@StatusLabel(job.Status)" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenAssetDetailAsync(job.AssetId)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_maintenance.Page" TotalPages="_maintenance.TotalPages"
+                           TotalCount="_maintenance.TotalCount" OnChange="LoadMaintenance" />
+                }
+            </section>
+        }
+    }
+
+    @* ---------- asset form ---------- *@
+    @if (_showAssetForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseAssetForm">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingAssetId is null ? "New asset" : "Edit asset")</h2>
+                        <p>Capture the register details used for depreciation and maintenance.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseAssetForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Asset name</span>
+                            <input type="text" @bind="_assetForm.Name" maxlength="160" />
+                        </label>
+                        <label class="field">
+                            <span>Category</span>
+                            <select @bind="_assetForm.Category">
+                                @foreach (var category in Categories)
+                                {
+                                    <option value="@category">@CategoryLabel(category)</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Location</span>
+                            <input type="text" @bind="_assetForm.Location" maxlength="160" />
+                        </label>
+                        <label class="field">
+                            <span>Custodian</span>
+                            <input type="text" @bind="_assetForm.Custodian" maxlength="160" />
+                        </label>
+                        <label class="field">
+                            <span>Serial number</span>
+                            <input type="text" @bind="_assetForm.SerialNumber" maxlength="80" />
+                        </label>
+                        <label class="field">
+                            <span>Purchase date</span>
+                            <input type="date" @bind="_assetForm.PurchaseDate" />
+                        </label>
+                        <label class="field">
+                            <span>Purchase cost</span>
+                            <input type="number" step="0.01" min="0.01" @bind="_assetForm.PurchaseCost" />
+                        </label>
+                        <label class="field">
+                            <span>Currency</span>
+                            <input type="text" @bind="_assetForm.Currency" maxlength="3" />
+                        </label>
+                        <label class="field">
+                            <span>Useful life (years)</span>
+                            <input type="number" min="1" max="80" @bind="_assetForm.UsefulLifeYears" />
+                        </label>
+                        <label class="field">
+                            <span>Salvage value</span>
+                            <input type="number" step="0.01" min="0" @bind="_assetForm.SalvageValue" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_assetForm.Notes" maxlength="1000"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseAssetForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveAssetAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save asset")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- asset detail ---------- *@
+    @if (_assetDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseAssetDetail">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_assetDetail.Name</h2>
+                        <p>@_assetDetail.Number · @CategoryLabel(_assetDetail.Category)@(!string.IsNullOrWhiteSpace(_assetDetail.Location) ? $" · {_assetDetail.Location}" : "")</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseAssetDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="detail-grid">
+                        <DetailItem Label="Status" Value="@StatusLabel(_assetDetail.Status)" />
+                        <DetailItem Label="Purchase date" Value="@Date(_assetDetail.PurchaseDate)" />
+                        <DetailItem Label="Purchase cost" Value="@Money(_assetDetail.PurchaseCost)" />
+                        <DetailItem Label="Salvage value" Value="@Money(_assetDetail.SalvageValue)" />
+                        <DetailItem Label="Useful life" Value="@($"{_assetDetail.UsefulLifeYears} years")" />
+                        <DetailItem Label="Monthly charge" Value="@Money(_assetDetail.MonthlyDepreciation)" />
+                        <DetailItem Label="Accumulated depreciation" Value="@Money(_assetDetail.AccumulatedDepreciation)" />
+                        <DetailItem Label="Net book value" Value="@Money(_assetDetail.NetBookValue)" />
+                        <DetailItem Label="Custodian" Value="@OrDash(_assetDetail.Custodian)" />
+                        <DetailItem Label="Serial number" Value="@OrDash(_assetDetail.SerialNumber)" />
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_assetDetail.Notes))
+                    {
+                        <p class="muted small" style="margin-top:.75rem;">@_assetDetail.Notes</p>
+                    }
+                    @if (_assetDetail.Status == "Disposed")
+                    {
+                        <div class="alert" style="margin-top:1rem; background:#fff7ed; border:1px solid #fed7aa; color:#9a3412;">
+                            Disposed @Date(DateOnly.FromDateTime(_assetDetail.DisposedAt?.LocalDateTime ?? DateTime.Today))
+                            · proceeds @Money(_assetDetail.DisposalProceeds ?? 0m)
+                            · @_assetDetail.DisposalReason
+                        </div>
+                    }
+
+                    <div class="card-head" style="margin-top:1.25rem; padding:0 0 .5rem;">
+                        <div>
+                            <h2 style="font-size:.95rem;">Maintenance</h2>
+                            <p>Scheduled, in-progress and completed jobs for this asset.</p>
+                        </div>
+                        @if (_assetDetail.Status != "Disposed" && State.Can("assets.maintenance.create"))
+                        {
+                            <button class="btn btn-primary btn-sm" @onclick="OpenMaintenanceForm">
+                                <AppIcon Name="plus" Size="14" /> Schedule
+                            </button>
+                        }
+                    </div>
+
+                    @if (_assetDetail.Maintenance.Count == 0)
+                    {
+                        <div class="table-empty">No maintenance has been scheduled for this asset.</div>
+                    }
+                    else
+                    {
+                        <table class="mini-table">
+                            <thead>
+                                <tr>
+                                    <th>Task</th>
+                                    <th>Type</th>
+                                    <th>Due</th>
+                                    <th>Cost</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var job in _assetDetail.Maintenance)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@job.Description</div>
+                                            @if (!string.IsNullOrWhiteSpace(job.Vendor))
+                                            {
+                                                <div class="muted small">@job.Vendor</div>
+                                            }
+                                        </td>
+                                        <td class="small nowrap">@job.Type</td>
+                                        <td class="nowrap small">@Date(job.ScheduledDate)</td>
+                                        <td class="nowrap">@Money(job.Cost)</td>
+                                        <td><StatusBadge Status="@job.Status" Label="@StatusLabel(job.Status)" /></td>
+                                        <td class="actions-cell">
+                                            @if (job.Status == "Scheduled" && State.Can("assets.maintenance.update"))
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => OpenMaintenanceEdit(job)">Edit</button>
+                                            }
+                                            @if (job.Status == "Scheduled" && State.Can("assets.maintenance.start"))
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => StartMaintenanceAsync(job)">Start</button>
+                                            }
+                                            @if (job.Status == "InProgress" && State.Can("assets.maintenance.complete"))
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => OpenCompleteForm(job)">Complete</button>
+                                            }
+                                            @if (job.Status is "Scheduled" or "InProgress" && State.Can("assets.maintenance.cancel"))
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => CancelMaintenanceAsync(job)">Cancel</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseAssetDetail">Close</button>
+                    @if (_assetDetail.Status != "Disposed" && State.Can("assets.assets.update"))
+                    {
+                        <button class="btn btn-ghost" @onclick="OpenAssetEditFromDetail">Edit asset</button>
+                    }
+                    @if (_assetDetail.Status != "Disposed" && State.Can("assets.assets.dispose"))
+                    {
+                        <button class="btn btn-danger" @onclick="OpenDisposeForm" disabled="@_saving">Dispose</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- maintenance form ---------- *@
+    @if (_showMaintenanceForm && _assetDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseMaintenanceForm">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingRecordId is null ? "Schedule maintenance" : "Edit maintenance")</h2>
+                        <p>Plan a preventive, corrective or inspection job.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseMaintenanceForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Task description</span>
+                            <input type="text" @bind="_maintenanceForm.Description" maxlength="200" />
+                        </label>
+                        <label class="field">
+                            <span>Type</span>
+                            <select @bind="_maintenanceForm.Type">
+                                @foreach (var type in MaintenanceTypes)
+                                {
+                                    <option value="@type">@type</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Scheduled date</span>
+                            <input type="date" @bind="_maintenanceForm.ScheduledDate" />
+                        </label>
+                        <label class="field">
+                            <span>Vendor</span>
+                            <input type="text" @bind="_maintenanceForm.Vendor" maxlength="160" />
+                        </label>
+                        <label class="field">
+                            <span>Estimated cost</span>
+                            <input type="number" step="0.01" min="0" @bind="_maintenanceForm.EstimatedCost" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_maintenanceForm.Notes" maxlength="1000"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseMaintenanceForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveMaintenanceAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save job")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- complete maintenance ---------- *@
+    @if (_showCompleteForm && _completingRecord is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseCompleteForm">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>Complete maintenance</h2>
+                        <p>@_completingRecord.Description</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseCompleteForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field">
+                            <span>Completed on</span>
+                            <input type="date" @bind="_completeForm.CompletedOn" />
+                        </label>
+                        <label class="field">
+                            <span>Final cost</span>
+                            <input type="number" step="0.01" min="0" @bind="_completeForm.Cost" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Vendor</span>
+                            <input type="text" @bind="_completeForm.Vendor" maxlength="160" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_completeForm.Notes" maxlength="1000"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseCompleteForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="CompleteMaintenanceAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Complete job")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- dispose ---------- *@
+    @if (_showDisposeForm && _assetDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseDisposeForm">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>Dispose asset</h2>
+                        <p>@_assetDetail.Number · @_assetDetail.Name</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseDisposeForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <p class="muted small" style="margin-bottom:1rem;">
+                        Disposal writes off the remaining book value of @Money(_assetDetail.NetBookValue)
+                        and closes the asset for further maintenance.
+                    </p>
+
+                    <div class="form-grid">
+                        <label class="field">
+                            <span>Disposal proceeds</span>
+                            <input type="number" step="0.01" min="0" @bind="_disposeForm.Proceeds" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Reason</span>
+                            <input type="text" @bind="_disposeForm.Reason" maxlength="300"
+                                   placeholder="Sold, replaced, scrapped…" />
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseDisposeForm">Cancel</button>
+                    <button class="btn btn-danger" @onclick="DisposeAssetAsync" disabled="@_saving">
+                        @(_saving ? "Disposing…" : "Dispose asset")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+</div>
+
+@code {
+    private static readonly string[] Categories =
+        ["Land", "Buildings", "Plant", "Vehicles", "Equipment", "Furniture", "ItEquipment", "Other"];
+    private static readonly string[] Statuses = ["InService", "UnderMaintenance", "Disposed"];
+    private static readonly string[] MaintenanceTypes = ["Preventive", "Corrective", "Inspection"];
+    private static readonly string[] MaintenanceStatuses = ["Scheduled", "InProgress", "Completed", "Cancelled"];
+
+    private bool _forbidden;
+    private string? _error;
+    private string _tab = "overview";
+    private bool _saving;
+
+    private AssetDashboardDto? _dashboard;
+    private PagedResult<AssetListItemDto>? _assets;
+    private PagedResult<MaintenanceItemDto>? _maintenance;
+    private AssetDto? _assetDetail;
+
+    private bool _loadingAssets;
+    private string _assetSearch = string.Empty;
+    private string _assetCategory = string.Empty;
+    private string _assetStatus = string.Empty;
+
+    private bool _loadingMaintenance;
+    private string _maintenanceSearch = string.Empty;
+    private string _maintenanceStatus = string.Empty;
+
+    private bool _showAssetForm;
+    private Guid? _editingAssetId;
+    private AssetForm _assetForm = new();
+
+    private bool _showMaintenanceForm;
+    private Guid? _editingRecordId;
+    private MaintenanceForm _maintenanceForm = new();
+
+    private bool _showCompleteForm;
+    private MaintenanceRecordDto? _completingRecord;
+    private CompleteForm _completeForm = new();
+
+    private bool _showDisposeForm;
+    private DisposeForm _disposeForm = new();
+
+    private string? _formError;
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private IReadOnlyList<ChartPoint> CostPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.CostByCategory.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    private IReadOnlyList<ChartPoint> MaintenancePoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.MaintenanceByMonth.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        try
+        {
+            await Task.WhenAll(
+                LoadDashboardAsync(),
+                LoadAssets(1),
+                LoadMaintenance(1));
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<AssetDashboardDto>("/api/v1/assets/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadAssets(int page)
+    {
+        _loadingAssets = true;
+        try
+        {
+            var url = $"/api/v1/assets/assets?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_assetSearch)) url += $"&search={Uri.EscapeDataString(_assetSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_assetCategory)) url += $"&category={_assetCategory}";
+            if (!string.IsNullOrWhiteSpace(_assetStatus)) url += $"&status={_assetStatus}";
+
+            _assets = await Api.GetAsync<PagedResult<AssetListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingAssets = false;
+        }
+    }
+
+    private async Task LoadMaintenance(int page)
+    {
+        _loadingMaintenance = true;
+        try
+        {
+            var url = $"/api/v1/assets/maintenance?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_maintenanceSearch))
+                url += $"&search={Uri.EscapeDataString(_maintenanceSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_maintenanceStatus)) url += $"&status={_maintenanceStatus}";
+
+            _maintenance = await Api.GetAsync<PagedResult<MaintenanceItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingMaintenance = false;
+        }
+    }
+
+    private async Task ApplyAssetFiltersAsync() => await LoadAssets(1);
+
+    private async Task ApplyMaintenanceFiltersAsync() => await LoadMaintenance(1);
+
+    private async Task OnAssetSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadAssets(1);
+    }
+
+    private async Task OnMaintenanceSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadMaintenance(1);
+    }
+
+    private async Task RefreshAsync()
+    {
+        await Task.WhenAll(
+            LoadDashboardAsync(),
+            LoadAssets(_assets?.Page ?? 1),
+            LoadMaintenance(_maintenance?.Page ?? 1));
+    }
+
+    // ----- asset form ----------------------------------------------------
+
+    private void OpenAssetForm()
+    {
+        _editingAssetId = null;
+        _assetForm = new AssetForm { PurchaseDate = DateOnly.FromDateTime(DateTime.Today) };
+        _formError = null;
+        _showAssetForm = true;
+    }
+
+    private void OpenAssetEditFromDetail()
+    {
+        if (_assetDetail is null) return;
+        _editingAssetId = _assetDetail.Id;
+        _assetForm = new AssetForm
+        {
+            Name = _assetDetail.Name,
+            Category = _assetDetail.Category,
+            Location = _assetDetail.Location,
+            Custodian = _assetDetail.Custodian,
+            SerialNumber = _assetDetail.SerialNumber,
+            PurchaseDate = _assetDetail.PurchaseDate,
+            PurchaseCost = _assetDetail.PurchaseCost,
+            Currency = _assetDetail.Currency,
+            UsefulLifeYears = _assetDetail.UsefulLifeYears,
+            SalvageValue = _assetDetail.SalvageValue,
+            Notes = _assetDetail.Notes
+        };
+        _formError = null;
+        _showAssetForm = true;
+    }
+
+    private void CloseAssetForm()
+    {
+        _showAssetForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveAssetAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_assetForm.Name))
+        {
+            _formError = "Enter an asset name.";
+            return;
+        }
+        if (_assetForm.PurchaseCost <= 0)
+        {
+            _formError = "The purchase cost must be greater than zero.";
+            return;
+        }
+        if (_assetForm.SalvageValue >= _assetForm.PurchaseCost)
+        {
+            _formError = "The salvage value must be lower than the purchase cost.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var detailId = _assetDetail?.Id;
+
+            if (_editingAssetId is null)
+            {
+                var created = await Api.PostAsync<AssetDto>("/api/v1/assets/assets", new
+                {
+                    name = _assetForm.Name.Trim(),
+                    category = _assetForm.Category,
+                    location = Clean(_assetForm.Location),
+                    custodian = Clean(_assetForm.Custodian),
+                    serialNumber = Clean(_assetForm.SerialNumber),
+                    purchaseDate = _assetForm.PurchaseDate.ToString("yyyy-MM-dd"),
+                    purchaseCost = _assetForm.PurchaseCost,
+                    currency = Clean(_assetForm.Currency) ?? "USD",
+                    usefulLifeYears = _assetForm.UsefulLifeYears,
+                    salvageValue = _assetForm.SalvageValue,
+                    notes = Clean(_assetForm.Notes)
+                });
+                Notify($"Asset {created.Number} registered.");
+            }
+            else
+            {
+                await Api.PutAsync<AssetDto>($"/api/v1/assets/assets/{_editingAssetId}", new
+                {
+                    id = _editingAssetId,
+                    name = _assetForm.Name.Trim(),
+                    category = _assetForm.Category,
+                    location = Clean(_assetForm.Location),
+                    custodian = Clean(_assetForm.Custodian),
+                    serialNumber = Clean(_assetForm.SerialNumber),
+                    purchaseDate = _assetForm.PurchaseDate.ToString("yyyy-MM-dd"),
+                    purchaseCost = _assetForm.PurchaseCost,
+                    currency = Clean(_assetForm.Currency) ?? "USD",
+                    usefulLifeYears = _assetForm.UsefulLifeYears,
+                    salvageValue = _assetForm.SalvageValue,
+                    notes = Clean(_assetForm.Notes)
+                });
+                Notify("Asset updated.");
+            }
+
+            _showAssetForm = false;
+            await RefreshAsync();
+
+            if (detailId is not null)
+            {
+                _assetDetail = await Api.GetAsync<AssetDto>($"/api/v1/assets/assets/{detailId}");
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- asset detail --------------------------------------------------
+
+    private async Task OpenAssetDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _assetDetail = await Api.GetAsync<AssetDto>($"/api/v1/assets/assets/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseAssetDetail()
+    {
+        _assetDetail = null;
+        _formError = null;
+    }
+
+    private async Task ReloadDetailAsync()
+    {
+        if (_assetDetail is null) return;
+        _assetDetail = await Api.GetAsync<AssetDto>($"/api/v1/assets/assets/{_assetDetail.Id}");
+    }
+
+    // ----- maintenance ---------------------------------------------------
+
+    private void OpenMaintenanceForm()
+    {
+        _editingRecordId = null;
+        _maintenanceForm = new MaintenanceForm
+        {
+            ScheduledDate = DateOnly.FromDateTime(DateTime.Today.AddDays(7))
+        };
+        _formError = null;
+        _showMaintenanceForm = true;
+    }
+
+    private void OpenMaintenanceEdit(MaintenanceRecordDto record)
+    {
+        _editingRecordId = record.Id;
+        _maintenanceForm = new MaintenanceForm
+        {
+            Description = record.Description,
+            Type = record.Type,
+            ScheduledDate = record.ScheduledDate,
+            Vendor = record.Vendor,
+            EstimatedCost = record.Cost,
+            Notes = record.Notes
+        };
+        _formError = null;
+        _showMaintenanceForm = true;
+    }
+
+    private void CloseMaintenanceForm()
+    {
+        _showMaintenanceForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveMaintenanceAsync()
+    {
+        if (_assetDetail is null) return;
+        if (string.IsNullOrWhiteSpace(_maintenanceForm.Description))
+        {
+            _formError = "Enter a maintenance description.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var body = new
+            {
+                assetId = _assetDetail.Id,
+                recordId = _editingRecordId,
+                description = _maintenanceForm.Description.Trim(),
+                type = _maintenanceForm.Type,
+                scheduledDate = _maintenanceForm.ScheduledDate.ToString("yyyy-MM-dd"),
+                vendor = Clean(_maintenanceForm.Vendor),
+                estimatedCost = _maintenanceForm.EstimatedCost,
+                notes = Clean(_maintenanceForm.Notes)
+            };
+
+            _assetDetail = _editingRecordId is null
+                ? await Api.PostAsync<AssetDto>(
+                    $"/api/v1/assets/assets/{_assetDetail.Id}/maintenance", body)
+                : await Api.PutAsync<AssetDto>(
+                    $"/api/v1/assets/assets/{_assetDetail.Id}/maintenance/{_editingRecordId}", body);
+
+            _showMaintenanceForm = false;
+            Notify(_editingRecordId is null ? "Maintenance scheduled." : "Maintenance updated.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task StartMaintenanceAsync(MaintenanceRecordDto record)
+    {
+        if (_assetDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _assetDetail = await Api.PostAsync<AssetDto>(
+                $"/api/v1/assets/assets/{_assetDetail.Id}/maintenance/{record.Id}/start", new { });
+            Notify("Maintenance started.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenCompleteForm(MaintenanceRecordDto record)
+    {
+        _completingRecord = record;
+        _completeForm = new CompleteForm
+        {
+            CompletedOn = DateOnly.FromDateTime(DateTime.Today),
+            Cost = record.Cost,
+            Vendor = record.Vendor,
+            Notes = record.Notes
+        };
+        _formError = null;
+        _showCompleteForm = true;
+    }
+
+    private void CloseCompleteForm()
+    {
+        _showCompleteForm = false;
+        _completingRecord = null;
+        _formError = null;
+    }
+
+    private async Task CompleteMaintenanceAsync()
+    {
+        if (_assetDetail is null || _completingRecord is null) return;
+        if (_completeForm.Cost < 0)
+        {
+            _formError = "The maintenance cost cannot be negative.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _assetDetail = await Api.PostAsync<AssetDto>(
+                $"/api/v1/assets/assets/{_assetDetail.Id}/maintenance/{_completingRecord.Id}/complete",
+                new
+                {
+                    completedOn = _completeForm.CompletedOn.ToString("yyyy-MM-dd"),
+                    cost = _completeForm.Cost,
+                    vendor = Clean(_completeForm.Vendor),
+                    notes = Clean(_completeForm.Notes)
+                });
+
+            _showCompleteForm = false;
+            _completingRecord = null;
+            Notify("Maintenance completed.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CancelMaintenanceAsync(MaintenanceRecordDto record)
+    {
+        if (_assetDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _assetDetail = await Api.PostAsync<AssetDto>(
+                $"/api/v1/assets/assets/{_assetDetail.Id}/maintenance/{record.Id}/cancel", new { });
+            Notify("Maintenance cancelled.", "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- disposal ------------------------------------------------------
+
+    private void OpenDisposeForm()
+    {
+        _disposeForm = new DisposeForm();
+        _formError = null;
+        _showDisposeForm = true;
+    }
+
+    private void CloseDisposeForm()
+    {
+        _showDisposeForm = false;
+        _formError = null;
+    }
+
+    private async Task DisposeAssetAsync()
+    {
+        if (_assetDetail is null) return;
+        if (string.IsNullOrWhiteSpace(_disposeForm.Reason))
+        {
+            _formError = "Enter a disposal reason.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _assetDetail = await Api.PostAsync<AssetDto>(
+                $"/api/v1/assets/assets/{_assetDetail.Id}/dispose",
+                new { proceeds = _disposeForm.Proceeds, reason = _disposeForm.Reason.Trim() });
+
+            _showDisposeForm = false;
+            Notify("Asset disposed.", "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- helpers -------------------------------------------------------
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string OrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    private static string Date(DateOnly value) => value.ToString("dd MMM yyyy");
+
+    private static string Money(decimal value) => value.ToString("N2");
+
+    private static string MoneyCompact(decimal value)
+    {
+        var abs = Math.Abs(value);
+        if (abs >= 1_000_000_000)
+            return (value / 1_000_000_000m).ToString("0.##") + "B";
+        if (abs >= 1_000_000)
+            return (value / 1_000_000m).ToString("0.##") + "M";
+        if (abs >= 10_000)
+            return (value / 1_000m).ToString("0.#") + "K";
+        return value.ToString("N2");
+    }
+
+    private static string CategoryLabel(string category) => category switch
+    {
+        "ItEquipment" => "IT equipment",
+        _ => category
+    };
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "InService" => "In service",
+        "UnderMaintenance" => "Under maintenance",
+        "InProgress" => "In progress",
+        _ => status
+    };
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class AssetForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Category { get; set; } = "Equipment";
+        public string? Location { get; set; }
+        public string? Custodian { get; set; }
+        public string? SerialNumber { get; set; }
+        public DateOnly PurchaseDate { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+        public decimal PurchaseCost { get; set; }
+        public string Currency { get; set; } = "USD";
+        public int UsefulLifeYears { get; set; } = 5;
+        public decimal SalvageValue { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class MaintenanceForm
+    {
+        public string Description { get; set; } = string.Empty;
+        public string Type { get; set; } = "Preventive";
+        public DateOnly ScheduledDate { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+        public string? Vendor { get; set; }
+        public decimal EstimatedCost { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class CompleteForm
+    {
+        public DateOnly CompletedOn { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+        public decimal Cost { get; set; }
+        public string? Vendor { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class DisposeForm
+    {
+        public decimal? Proceeds { get; set; }
+        public string Reason { get; set; } = string.Empty;
+    }
+}

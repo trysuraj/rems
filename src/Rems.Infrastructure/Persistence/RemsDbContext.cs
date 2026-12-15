@@ -4,6 +4,7 @@ using Rems.Core.Domain;
 using Rems.Core.Persistence;
 using Rems.Modules.Accounting.Domain;
 using Rems.Modules.Budgeting.Domain;
+using Rems.Modules.Assets.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Customers.Domain;
 using Rems.Modules.Inventory.Domain;
@@ -93,6 +94,9 @@ public sealed class RemsDbContext(
     public DbSet<Budget> Budgets => Set<Budget>();
     public DbSet<BudgetLine> BudgetLines => Set<BudgetLine>();
 
+    public DbSet<Asset> Assets => Set<Asset>();
+    public DbSet<MaintenanceRecord> MaintenanceRecords => Set<MaintenanceRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -109,6 +113,7 @@ public sealed class RemsDbContext(
         ConfigureInventory(modelBuilder);
         ConfigureInvestment(modelBuilder);
         ConfigureBudgeting(modelBuilder);
+        ConfigureAssets(modelBuilder);
 
         ApplySoftDeleteAndConcurrency(modelBuilder);
     }
@@ -1172,8 +1177,51 @@ public sealed class RemsDbContext(
         });
     }
 
-    private static void ApplySoftDeleteAndConcurrency(ModelBuilder modelBuilder)
+    private static void ConfigureAssets(ModelBuilder b)
     {
+        b.Entity<Asset>(e =>
+        {
+            e.ToTable("Assets", "ast");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Category).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Location).HasMaxLength(160);
+            e.Property(x => x.Custodian).HasMaxLength(160);
+            e.Property(x => x.SerialNumber).HasMaxLength(80);
+            e.Property(x => x.PurchaseDate).HasColumnType("date");
+            e.Property(x => x.PurchaseCost).HasPrecision(18, 2);
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.SalvageValue).HasPrecision(18, 2);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Property(x => x.DisposalProceeds).HasPrecision(18, 2);
+            e.Property(x => x.DisposalReason).HasMaxLength(300);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Category);
+            e.HasIndex(x => x.Status);
+            e.HasMany(x => x.Maintenance).WithOne(m => m.Asset!)
+                .HasForeignKey(m => m.AssetId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<MaintenanceRecord>(e =>
+        {
+            e.ToTable("MaintenanceRecords", "ast");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Description).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ScheduledDate).HasColumnType("date");
+            e.Property(x => x.Vendor).HasMaxLength(160);
+            e.Property(x => x.Cost).HasPrecision(18, 2);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.AssetId);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.ScheduledDate);
+        });
+    }
+
+    private static void ApplySoftDeleteAndConcurrency(ModelBuilder modelBuilder)    {
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
         {
             if (!typeof(Entity).IsAssignableFrom(entityType.ClrType)) continue;

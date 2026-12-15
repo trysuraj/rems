@@ -4,11 +4,11 @@ A working, modular real-estate platform built with **ASP.NET Core Web API (.NET 
 standalone **Blazor WebAssembly** client. The product name, theme, roles, permissions and
 per-user module access are configuration, not code.
 
-The repository currently implements nine full business modules — **Properties**, **CRM**,
+The repository currently implements ten full business modules — **Properties**, **CRM**,
 **Customers**, **Sales / Revenue Operations**, **Accounting**, **Procurement**, **Inventory**,
-**Investment** and **Budgeting** — plus the **Administration** core (users, roles, permissions,
-branding, audit). The remaining nine modules exist in the module catalogue, permission catalogue
-and navigation, and are routed to a roadmap screen until they are built.
+**Investment**, **Budgeting** and **Assets** — plus the **Administration** core (users, roles,
+permissions, branding, audit). The remaining eight modules exist in the module catalogue,
+permission catalogue and navigation, and are routed to a roadmap screen until they are built.
 
 The full business requirements document is in [`docs/BRD.md`](docs/BRD.md).
 
@@ -35,7 +35,7 @@ dotnet run --launch-profile http
 
 On first start the API applies EF Core migrations and seeds the module catalogue, permissions,
 roles, branding, demo users and demo estate, CRM, customer, sales, accounting, procurement,
-inventory, investment and budgeting data. The seeder is idempotent.
+inventory, investment, budgeting and asset data. The seeder is idempotent.
 
 ### Run the client
 
@@ -64,6 +64,7 @@ Demo accounts use the password **`Admin#12345`** unless the table states otherwi
 | `auditor@rems.local` | Auditor | `core` (read-only) |
 | `fund@rems.local` | Fund Manager | `investment` |
 | `budget@rems.local` | Budget Manager | `budgeting` |
+| `assets@rems.local` | Asset Manager | `assets` |
 | `care@rems.local` | Sales Representative (module-scoped) | `customers` only — password **`Care#12345`** |
 
 Sign in as `sales@rems.local` to see the revenue desk: Properties, CRM and Sales appear, while
@@ -81,6 +82,9 @@ the other module APIs return **403**.
 
 `budget@rems.local` is the planning desk: only Budgeting appears in navigation, so the budget
 manager can prepare plans and monitor variance without access to the ledger or operations.
+
+`assets@rems.local` is the facilities desk: only Assets appears in navigation, so the asset
+manager can run the register and maintenance schedule while ledger and sales APIs return **403**.
 
 The seeder also creates six demo customers (individuals and a company), KYC documents,
 interactions, a linked reservation and a converted CRM lead so the 360° view has real data.
@@ -112,6 +116,7 @@ rems/
 │  ├─ Rems.Modules.Inventory/     # stores, stock items, movements, transfers, counts
 │  ├─ Rems.Modules.Investment/    # investors, vehicles, commitments, capital calls, distributions
 │  ├─ Rems.Modules.Budgeting/     # budgets by GL account, approvals, actuals and variance
+│  ├─ Rems.Modules.Assets/        # fixed-asset register, depreciation, maintenance and disposal
 │  ├─ Rems.Api/                   # minimal API host, JWT, CORS, OpenAPI/Scalar, exception mapping
 │  └─ Rems.Web/                   # Blazor WASM UI, design system, pages, API client
 └─ tests/
@@ -122,7 +127,7 @@ rems/
 ### Dependency direction
 
 ```
-SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting)
+SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets)
                      ↑
                 Infrastructure
                      ↑
@@ -376,12 +381,35 @@ module-assignment policy. The client applies the colours at runtime through CSS 
 - Permissions are split per sub-area: `budgeting.budgets.*` (read, create, update, approve,
   activate, close, cancel), `budgeting.reports.read` and `budgeting.dashboard.read`
 
+### Assets (`/assets`, schema `ast`)
+
+- Fixed-asset register (`AST-YYYY-0001`) with category (`Land`, `Buildings`, `Plant`, `Vehicles`,
+  `Equipment`, `Furniture`, `ItEquipment`, `Other`), location, custodian, serial number, purchase
+  date, cost, currency, useful life, salvage value and an `In service → Under maintenance →
+  Disposed` state
+- Straight-line depreciation is derived, not stored: the monthly charge is the depreciable base
+  spread across the useful life, accumulated depreciation is capped at that base, and disposal
+  writes off the remaining book value so a disposed asset reports zero net book value
+- Maintenance jobs of type preventive, corrective or inspection with a `Scheduled → In progress →
+  Completed` lifecycle and cancellation from either open state; starting a job moves the asset to
+  `Under maintenance` and completing or cancelling the last open job returns it to `In service`
+- Disposal records proceeds and a reason, is blocked while maintenance is open, and leaves the
+  asset on the register with its historic cost
+- Dashboard with total cost, net book value, accumulated depreciation and open maintenance, plus
+  cost by category and maintenance spend by month (each chart toggling between bar and line),
+  recent additions and upcoming maintenance
+- Tabbed UI: Overview, Register and Maintenance, with search and category/status filters, asset
+  create/edit, maintenance schedule/edit/start/complete/cancel and a disposal dialog
+- Permissions are split per sub-area: `assets.assets.*` (read, create, update, dispose),
+  `assets.maintenance.*` (read, create, update, start, complete, cancel) and
+  `assets.dashboard.read`
+
 ### Module catalogue
 
 `core`, `properties`, `crm`, `customers`, `sales`, `accounting`, `procurement`, `inventory`,
 `investment`, `budgeting`, `assets`, `hr`, `documents`, `messaging`, `marketing`, `workspace`,
-`helpdesk`, `reports`, `settings` — 19 modules in total. Nine business modules plus the core are
-implemented; the other nine are visible only when granted and lead to a roadmap screen.
+`helpdesk`, `reports`, `settings` — 19 modules in total. Ten business modules plus the core are
+implemented; the other eight are visible only when granted and lead to a roadmap screen.
 
 ---
 
@@ -405,6 +433,7 @@ implemented; the other nine are visible only when granted and lead to a roadmap 
 | Inventory | `/api/v1/inventory/dashboard`, `/items`, `/items/options`, `/items/{id}`, `/stores`, `/stores/options`, `/stores/{id}`, `/movements`, `/transfers`, `/transfers/{id}`, `/transfers/{id}/complete`, `/transfers/{id}/cancel`, `/counts`, `/counts/{id}`, `/counts/{id}/complete`, `/counts/{id}/cancel` |
 | Investment | `/api/v1/investment/dashboard`, `/investors`, `/investors/options`, `/investors/{id}`, `/investments`, `/investments/options`, `/investments/{id}`, `/commitments`, `/commitments/{id}`, `/commitments/{id}/withdraw`, `/calls`, `/calls/{id}`, `/calls/{id}/issue`, `/calls/{id}/settle`, `/calls/{id}/cancel`, `/distributions`, `/distributions/{id}`, `/distributions/{id}/approve`, `/distributions/{id}/pay`, `/distributions/{id}/cancel` |
 | Budgeting | `/api/v1/budgeting/dashboard`, `/accounts/options`, `/budgets`, `/budgets/{id}`, `/budgets/{id}/lines`, `/budgets/{id}/lines/{lineId}`, `/budgets/{id}/approve`, `/budgets/{id}/activate`, `/budgets/{id}/close`, `/budgets/{id}/cancel` |
+| Assets | `/api/v1/assets/dashboard`, `/assets`, `/assets/{id}`, `/assets/{id}/dispose`, `/maintenance`, `/assets/{id}/maintenance`, `/assets/{id}/maintenance/{recordId}`, `/assets/{id}/maintenance/{recordId}/start`, `/complete`, `/cancel` |
 
 All list endpoints are paginated (`page`, `pageSize`, `search`, module-specific filters).
 
@@ -428,7 +457,9 @@ inventory store/item/movement/transfer/count invariants (signed movements, paire
 count variance and lifecycle guards), investment investor/vehicle/commitment/call/distribution
 invariants (open-vehicle and remaining-target guards, pro-rata allocation with rounding, lifecycle
 guards), budgeting header/line and lifecycle invariants (duplicate-account and positive-amount
-guards, approval requires a line, draft-only editing), and
+guards, approval requires a line, draft-only editing), assets register/maintenance invariants
+(straight-line depreciation caps, disposal write-off and open-maintenance guard, job lifecycle),
+and
 EF Core aggregate-child tracking (new status-history, reservation-extension, KYC, instalment,
 purchase-order-line and receipt-line rows are inserted, never updated). The architecture tests enforce:
 
@@ -482,7 +513,7 @@ current key is committed only so the demo runs out of the box.
 - **Multitenancy is out of scope** for this phase; the data model is single-organisation.
 - One shared `RemsDbContext` is used; module schemas keep boundaries enforceable and a split
   into per-module contexts remains possible without changing handlers.
-- Nine catalogue modules are planned, not built. They are navigable to a roadmap page and
+- Eight catalogue modules are planned, not built. They are navigable to a roadmap page and
   their permissions can already be granted.
 - Automated instalment invoicing from sales contracts, revenue-recognition schedules, the
   configurable approval engine, contract amendments, cancellations/refunds, document

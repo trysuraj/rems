@@ -119,6 +119,11 @@ public static class PermissionCatalog
         Add("budgeting", "reports", "read");
         Add("budgeting", "dashboard", "read");
 
+        // Assets / Fixed-asset register (AST)
+        Add("assets", "assets", "read", "create", "update", "dispose");
+        Add("assets", "maintenance", "read", "create", "update", "start", "complete", "cancel");
+        Add("assets", "dashboard", "read");
+
         // Every other shipped module gets a read + manage baseline so role composition works
         // before the module is implemented.
         foreach (var module in ModuleCatalog.All.Where(m => !m.IsCore))
@@ -134,6 +139,7 @@ public static class PermissionCatalog
                 "inventory" => null,
                 "investment" => null,
                 "budgeting" => null,
+                "assets" => null,
                 "hr" => "employees",
                 "documents" => "documents",
                 "settings" => "lookups",

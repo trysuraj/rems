@@ -841,9 +841,29 @@ button {
 .investment-table thead th,
 .investment-table tbody td,
 .budgeting-table thead th,
-.budgeting-table tbody td {
+.budgeting-table tbody td,
+.asset-table thead th,
+.asset-table tbody td {
     padding-left: .95rem;
     padding-right: .95rem;
+}
+
+.asset-table thead th,
+.asset-table tbody td {
+    padding-top: .55rem;
+    padding-bottom: .55rem;
+    padding-left: .6rem;
+    padding-right: .6rem;
+}
+
+.asset-table th:first-child,
+.asset-table td:first-child { min-width: 170px; }
+
+.asset-table td:first-child .muted.small {
+    max-width: 210px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .card-head + .table-wrap thead th { border-top: 0; }
@@ -878,7 +898,8 @@ button {
 }
 
 .investment-toolbar > select,
-.budgeting-toolbar > select {
+.budgeting-toolbar > select,
+.asset-toolbar > select {
     max-width: 160px;
 }
 
@@ -1893,6 +1914,11 @@ select {
 .mini-table th { text-align: left; font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: .35rem .5rem; border-bottom: 1px solid var(--line); }
 .mini-table td { font-size: .8rem; padding: .5rem .5rem; border-bottom: 1px dashed var(--line); }
 .mini-table tr:last-child td { border-bottom: 0; }
+
+.asset-mini td { vertical-align: top; }
+.asset-mini .primary-cell { white-space: nowrap; }
+.asset-mini td:first-child { min-width: 150px; }
+.asset-mini .badge { white-space: nowrap; }
 
 @media (max-width: 760px) {
     .detail-grid { grid-template-columns: minmax(0, 1fr); }
