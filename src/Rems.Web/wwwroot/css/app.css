@@ -818,8 +818,30 @@ button {
 
 .table .actions-cell { text-align: right; white-space: nowrap; }
 
+.variance-good { color: var(--success); font-weight: 600; }
+
+.variance-bad { color: var(--danger); font-weight: 600; }
+
+.budgeting-table thead th,
+.budgeting-table tbody td {
+    padding-left: .6rem;
+    padding-right: .6rem;
+}
+
+.budgeting-table th:first-child,
+.budgeting-table td:first-child { min-width: 190px; }
+
+.budgeting-table td:first-child .muted.small {
+    max-width: 220px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .investment-table thead th,
-.investment-table tbody td {
+.investment-table tbody td,
+.budgeting-table thead th,
+.budgeting-table tbody td {
     padding-left: .95rem;
     padding-right: .95rem;
 }
@@ -855,7 +877,8 @@ button {
     max-width: 180px;
 }
 
-.investment-toolbar > select {
+.investment-toolbar > select,
+.budgeting-toolbar > select {
     max-width: 160px;
 }
 

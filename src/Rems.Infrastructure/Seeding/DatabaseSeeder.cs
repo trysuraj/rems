@@ -5,6 +5,7 @@ using Rems.Core.Access;
 using Rems.Core.Domain;
 using Rems.Infrastructure.Persistence;
 using Rems.Modules.Accounting.Domain;
+using Rems.Modules.Budgeting.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Customers.Domain;
 using Rems.Modules.Inventory.Domain;
@@ -138,6 +139,9 @@ public sealed class DatabaseSeeder(
             new RoleDefinition("FUND_MANAGER", "Fund Manager",
                 "Investor relationships, capital calls, distributions and fund performance.",
                 ["investment.*"], ["investment"]),
+            new RoleDefinition("BUDGET_MANAGER", "Budget Manager",
+                "Prepare budgets, submit for approval and monitor variance.",
+                ["budgeting.*"], ["budgeting"]),
             new RoleDefinition("AUDITOR", "Auditor",
                 "Read-only across every module plus audit evidence.",
                 [.. readPermissions, "core.audit.*"], ["*"]),
@@ -220,6 +224,9 @@ public sealed class DatabaseSeeder(
 
         await EnsureUserAsync("fund@rems.local", "Grace Kimaro", "Fund Manager",
             "FUND_MANAGER", isSystemAdmin: false, modules: ["investment"], denies: [], roles, ct);
+
+        await EnsureUserAsync("budget@rems.local", "Neema Mushi", "Budget Manager",
+            "BUDGET_MANAGER", isSystemAdmin: false, modules: ["budgeting"], denies: [], roles, ct);
 
         await EnsureUserAsync("auditor@rems.local", "Amina Hassan", "Internal Auditor",
             "AUDITOR", isSystemAdmin: false, modules: ["*"], denies: [], roles, ct);
@@ -385,6 +392,11 @@ public sealed class DatabaseSeeder(
         if (!await db.Investors.AnyAsync(ct))
         {
             await SeedInvestmentAsync(ct);
+        }
+
+        if (!await db.Budgets.AnyAsync(ct))
+        {
+            await SeedBudgetingAsync(ct);
         }
     }
 
@@ -1653,6 +1665,55 @@ public sealed class DatabaseSeeder(
             (c9, 40_000m), (c10, 30_000m), (c11, 20_000m));
         dist5.Approve(now);
         dist5.Pay(now);
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedBudgetingAsync(CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var year = now.Year;
+
+        Budget NewBudget(string number, string name, int fiscalYear, BudgetScope scope,
+            string? scopeName, string currency, string? notes,
+            params (string Code, string AccountName, BudgetLineType Type, string? Description, decimal Planned)[] lines)
+        {
+            var budget = Budget.Create(number, name, fiscalYear, scope, scopeName, currency, notes);
+            foreach (var line in lines)
+            {
+                budget.AddLine(BudgetLine.Create(
+                    line.Code, line.AccountName, line.Type, line.Description, line.Planned, null));
+            }
+
+            db.Budgets.Add(budget);
+            return budget;
+        }
+
+        var operating = NewBudget($"BUD-{year}-0001", $"Corporate operating budget {year}",
+            year, BudgetScope.Company, "Head office", "USD",
+            "Approved operating plan covering sales, marketing and payroll.",
+            ("4000", "Sales revenue", BudgetLineType.Revenue, "Plot and unit sales", 12_000_000m),
+            ("4100", "Other income", BudgetLineType.Revenue, "Fees and penalties", 450_000m),
+            ("5000", "Cost of sales", BudgetLineType.Expense, "Land and construction", 4_500_000m),
+            ("5100", "Operating expenses", BudgetLineType.Expense, "Administration and utilities", 2_800_000m),
+            ("5200", "Marketing expenses", BudgetLineType.Expense, "Campaigns and listings", 900_000m),
+            ("5300", "Salaries and wages", BudgetLineType.Expense, "Payroll", 1_600_000m));
+        operating.Approve(now);
+        operating.Activate(now);
+
+        NewBudget($"BUD-{year}-0002", "Palm Grove development budget",
+            year, BudgetScope.Development, "Palm Grove Estate", "USD",
+            "Draft development budget pending quantity-surveyor review.",
+            ("5000", "Cost of sales", BudgetLineType.Expense, "Construction and land", 2_000_000m),
+            ("5200", "Marketing expenses", BudgetLineType.Expense, "Launch campaign", 250_000m),
+            ("1500", "Property and equipment", BudgetLineType.Capital, "Site equipment", 180_000m));
+
+        var marketing = NewBudget($"BUD-{year}-0003", "Marketing campaign budget",
+            year, BudgetScope.Department, "Marketing", "USD",
+            "Approved campaign budget for the next launch.",
+            ("5200", "Marketing expenses", BudgetLineType.Expense, "Launch campaign", 600_000m),
+            ("5100", "Operating expenses", BudgetLineType.Expense, "Events and roadshows", 150_000m));
+        marketing.Approve(now);
 
         await db.SaveChangesAsync(ct);
     }

@@ -6,9 +6,9 @@
 |---|---|
 | **Document ID** | REMS-BRD-001 |
 | **Title** | Business Requirements Document — Real Estate Management System |
-| **Version** | 1.3 |
+| **Version** | 1.4 |
 | **Status** | Baseline |
-| **Date** | 13 December 2026 |
+| **Date** | 15 December 2026 |
 | **Product owner** | Product & Platform Office |
 | **Audience** | Executive sponsor, product owner, engineering, QA, operations, audit, implementation partners |
 | **Classification** | Internal |
@@ -25,6 +25,7 @@
 | 1.1 | 5 Dec 2026 | Product Office | Accounting and Procurement delivered; module counts and API surface updated |
 | 1.2 | 8 Dec 2026 | Product Office | Inventory delivered; scope, module map, requirements, data model and API surface updated |
 | 1.3 | 13 Dec 2026 | Product Office | Investment delivered; scope, module map, requirements, data model, seed and API surface updated |
+| 1.4 | 15 Dec 2026 | Product Office | Budgeting delivered; scope, module map, requirements, data model, seed and API surface updated |
 
 ### Approval
 
@@ -71,11 +72,13 @@ manager and an auditor see different applications built from the same product.
    stock counts, low-stock reporting and an inventory dashboard.
 9. **Investment** — investor and vehicle masters, commitments, pro-rata capital calls,
    distributions and a fund dashboard.
+10. **Budgeting** — fiscal-year budgets by general-ledger account, approval and activation
+    lifecycle, posted-actual variance and a planning dashboard.
 
-The remaining ten catalogue modules — Budgeting, Assets, HR, Documents, Messaging, Marketing,
-Workspace, Help Desk, Reports and Settings — are registered in the module and permission
-catalogues and are deliberately routed to a roadmap screen until they are built. Their
-permissions can already be composed into roles.
+The remaining nine catalogue modules — Assets, HR, Documents, Messaging, Marketing, Workspace,
+Help Desk, Reports and Settings — are registered in the module and permission catalogues and are
+deliberately routed to a roadmap screen until they are built. Their permissions can already be
+composed into roles.
 
 The business outcome is a single source of truth in which **every plot, quotation, contract,
 instalment, stock movement, capital movement, customer interaction and access change is
@@ -159,6 +162,7 @@ slow approvals, failed audits and no executive visibility.
 | Procurement | Vendors, purchase orders, goods receipts, issue/cancel lifecycle, committed-spend reporting, procurement dashboard |
 | Inventory | Stores, stock items, movement ledger, inter-store transfers, stock counts, low-stock reporting, inventory dashboard |
 | Investment | Investors, investment vehicles, commitments, pro-rata capital calls, distributions, fund dashboard |
+| Budgeting | Fiscal-year budgets, planning lines by GL account, approval and activation, posted-actual variance, planning dashboard |
 | Security | Server-side module and permission enforcement, deny precedence, sensitive-field masking |
 | Audit | Hash-chained audit rows for every material change, with filters and verification |
 | UX | Responsive Blazor client, custom design system, white sidebar and card surfaces, teal/amber brand |
@@ -189,6 +193,9 @@ They are documented as roadmap items, not delivered behaviour.
 - Fund performance/IRR, NAV and valuation schedules, investor statements and portal access,
   commitment transfers, secondary sales, waterfall distribution policies and multi-fund
   consolidation for investment.
+- Rolling forecasts, driver-based and zero-based budgeting, multi-year plans, budget-versus-
+  commitment control, spreadsheet import/export, budget amendments with approval history and
+  departmental approval routing for budgeting.
 
 ### 3.3 Out of scope — all phases
 
@@ -243,6 +250,7 @@ They are documented as roadmap items, not delivered behaviour.
 | **Sales Representative** | CRM, Properties, Customers, Sales | Qualify leads, quote, contract, onboard customers, record payments |
 | **Estate Manager** | Properties | Maintain developments and plots; reserve, release and track status |
 | **Customer Care Officer** | Customers | Onboard, verify KYC, log interactions, resolve care issues |
+| **Budget Manager** | Budgeting | Prepare fiscal-year budgets, submit for approval and monitor variance |
 | **Auditor** | Core (read) | Trace every change; verify hash chain; review access |
 | **System Administrator** | Core | Create users, compose roles, assign modules, configure branding |
 
@@ -255,6 +263,7 @@ They are documented as roadmap items, not delivered behaviour.
 | `estate@rems.local` | Estate Manager | Properties |
 | `auditor@rems.local` | Auditor | Read-only catalogue plus audit |
 | `fund@rems.local` | Fund Manager | Investment only |
+| `budget@rems.local` | Budget Manager | Budgeting only |
 | `care@rems.local` | Sales Representative with explicit allow-list | Customers only; sensitive fields masked by default |
 
 ---
@@ -286,7 +295,7 @@ financial agreement that binds the two.
 | 7 | Procurement | `procurement` | `prc` | `/procurement` | Implemented |
 | 8 | Inventory | `inventory` | `inv` | `/inventory` | Implemented |
 | 9 | Investment | `investment` | `ivs` | `/investment` | Implemented |
-| 10 | Budgeting | `budgeting` | future | `/budgeting` | Planned |
+| 10 | Budgeting | `budgeting` | `bud` | `/budgeting` | Implemented |
 | 11 | Assets | `assets` | future | `/assets` | Planned |
 | 12 | People / HR | `hr` | future | `/people` | Planned |
 | 13 | Documents | `documents` | future | `/documents` | Planned |
@@ -692,7 +701,38 @@ distributions and the fund dashboard. It is self-contained and reads no other mo
 | FR-IVS-029 | Dashboard shows committed capital, capital called, distributions paid, active investors, committed capital by vehicle, calls by month, recent calls and recent distributions, with bar/line charts. | Should | Implemented |
 | FR-IVS-030 | Fund performance/IRR, NAV and valuation schedules, investor statements, portal access, commitment transfers and waterfall policies. | Should | Planned |
 
-### 6.11 Audit and compliance
+### 6.11 Budgeting (`budgeting`)
+
+Budgeting owns the planning desk: fiscal-year budgets by general-ledger account, approval and
+activation, and variance against posted Accounting journals. Actuals are read through a Dapper
+directory, so the module never references the Accounting assembly.
+
+#### 6.11.1 Budgets and lines
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-BUD-001 | Maintain a budget with a generated `BUD-YYYY-####` number, name, fiscal year, scope, scope name, currency, notes and status. | Must | Implemented |
+| FR-BUD-002 | Scopes: Company, Development, Department, Project; fiscal year must fall between 2000 and 2100. | Must | Implemented |
+| FR-BUD-003 | Budget lifecycle: Draft → Approved → Active → Closed, with cancellation allowed from Draft, Approved or Active. | Must | Implemented |
+| FR-BUD-004 | Add lines that link one general-ledger account to a planned amount and a type of Revenue, Expense or Capital. | Must | Implemented |
+| FR-BUD-005 | Reject duplicate accounts within a budget and planned amounts at or below zero. | Must | Implemented |
+| FR-BUD-006 | Lines and header can only be changed while the budget is Draft. | Must | Implemented |
+| FR-BUD-007 | Approval requires at least one line. | Must | Implemented |
+| FR-BUD-008 | List budgets with search and fiscal-year, status and scope filters; show planned spend, actual spend and variance per budget. | Must | Implemented |
+| FR-BUD-009 | Provide postable general-ledger account options from Accounting for line entry. | Must | Implemented |
+
+#### 6.11.2 Actuals and variance
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-BUD-020 | Derive actuals from posted Accounting journals: revenue is credit less debit; expense and capital are debit less credit. | Must | Implemented |
+| FR-BUD-021 | Variance is actual less planned. Revenue is favourable at or above plan; expense and capital are favourable at or below plan. | Must | Implemented |
+| FR-BUD-022 | Dashboard shows planned revenue, planned expense and capital, actual spend, planned and actual surplus, and net variance. | Should | Implemented |
+| FR-BUD-023 | Charts show planned amount by type and actual spend by month, each toggling between bar and line. | Should | Implemented |
+| FR-BUD-024 | Show recent budgets and the largest unfavourable active-budget lines. | Should | Implemented |
+| FR-BUD-025 | Rolling forecasts, driver-based and zero-based budgeting, multi-year plans, commitment control, spreadsheet import/export and amendment history. | Should | Planned |
+
+### 6.12 Audit and compliance
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -706,7 +746,7 @@ distributions and the fund dashboard. It is self-contained and reads no other mo
 | FR-AUD-008 | Domain events are written to an outbox in the same transaction as the change. | Should | Implemented |
 | FR-AUD-009 | Audit retention and legal hold policies are configurable. | Could | Planned |
 
-### 6.12 Reporting and analytics
+### 6.13 Reporting and analytics
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -718,15 +758,14 @@ distributions and the fund dashboard. It is self-contained and reads no other mo
 | FR-RPT-006 | Saved report views, scheduling and a KPI library. | Could | Planned |
 | FR-RPT-007 | Collections ageing, cancellation analysis, discount analysis, price realisation and backlog reports. | Should | Planned |
 
-### 6.13 Future modules
+### 6.14 Future modules
 
-The remaining ten modules are represented in the catalogue with names, short codes, routes,
+The remaining nine modules are represented in the catalogue with names, short codes, routes,
 descriptions and baseline permissions. Selecting one when granted routes to a roadmap screen.
 Each will be delivered as a vertical-slice module with its own schema, contract and audit trail.
 
 | Module | First-release intent (roadmap) |
 |---|---|
-| Budgeting | Budgets, forecasts, commitments, variance |
 | Assets | Asset register, maintenance, depreciation |
 | HR | Employees, leave, timesheets, payroll preparation |
 | Documents | Library, versions, templates, retention, e-signature |
@@ -737,7 +776,7 @@ Each will be delivered as a vertical-slice module with its own schema, contract 
 | Reports | KPI library, saved views, scheduled exports, board packs |
 | Settings | Lookups, sequences, custom fields, localisation |
 
-### 6.14 User experience requirements
+### 6.15 User experience requirements
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -921,6 +960,22 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 8. Financial totals (committed, called, distributed, remaining) are always derived from
    allocations and commitments, never stored as editable balances.
 
+### 7.9 Budgeting rules
+
+1. A budget number (`BUD-YYYY-####`) is generated per fiscal year on creation and never reused.
+2. A budget follows Draft → Approved → Active → Closed. Cancellation is allowed from Draft,
+   Approved or Active; Closed and Cancelled budgets are terminal.
+3. Header and lines can only be changed while the budget is Draft. Approval requires at least one
+   line.
+4. Each general-ledger account may appear once per budget, and every planned amount must be
+   greater than zero.
+5. Actuals come only from **Posted** Accounting journals for the budget's fiscal year: revenue is
+   credit less debit, while expense and capital are debit less credit.
+6. Variance is actual less planned. Revenue is favourable at or above plan; expense and capital are
+   favourable at or below plan.
+7. Planned and actual totals, surplus and variance are always derived from lines and posted
+   journals, never stored as editable balances.
+
 ---
 
 ## 8. Data requirements
@@ -939,6 +994,7 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 | `prc` | Procurement | Vendors, purchase orders, purchase order lines, goods receipts, goods receipt lines |
 | `inv` | Inventory | Stores, items, stock movements, stock transfers and lines, stock counts and lines |
 | `ivs` | Investment | Investors, investment vehicles, commitments, capital calls and lines, distributions and lines |
+| `bud` | Budgeting | Budgets and budget lines |
 
 No module writes another module's tables directly. Cross-module reads use Dapper projections or
 core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
@@ -1043,7 +1099,14 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | `Distribution` | Number, vehicle, date, amount, type, status, approved/paid times, lines |
 | `DistributionLine` | Commitment, investor, amount |
 
-### 8.11 Numbering
+### 8.11 Budgeting entities
+
+| Entity | Key attributes |
+|---|---|
+| `Budget` | Number, name, fiscal year, scope, scope name, currency, status, notes, approved/activated/closed times, lines |
+| `BudgetLine` | Budget, account code, account name, line type, description, planned amount, notes |
+
+### 8.12 Numbering
 
 | Record | Format | Generation |
 |---|---|---|
@@ -1065,11 +1128,12 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | Commitment | `CMT-YYYY-####` | Per year, atomic sequence |
 | Capital call | `CAL-YYYY-####` | Per year, atomic sequence |
 | Distribution | `DST-YYYY-####` | Per year, atomic sequence |
+| Budget | `BUD-YYYY-####` | Per year, atomic sequence |
 | Reservation | Module-defined reference | Per organisation |
 
 Numbers are immutable, unique and never reused, including after cancellation.
 
-### 8.12 Audit and history
+### 8.13 Audit and history
 
 - Every change writes an audit row through a `SaveChangesInterceptor`.
 - Rows include `PrevHash` and `RowHash`; the next row's previous hash must equal the prior row's
@@ -1211,6 +1275,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 | `IApplicationDbContext` | Core | All modules | Persistence without a repository layer |
 | `ISender` / pipeline | Core | All modules | Dispatch, authorisation, validation and timing |
 | Dapper directory | Sales | Properties, Customers, Core | Cross-module read models for quotes, contracts and dashboards |
+| Dapper directory | Budgeting | Accounting | Posted-journal actuals by account and month for variance |
 
 ### 10.2 External integrations (planned)
 
@@ -1252,6 +1317,7 @@ auditable.
 | Procurement dashboard | Committed spend, received value, spend this month, open orders, pending receipts, active vendors, spend by month/category, top vendors |
 | Inventory dashboard | Stock value, low-stock count, movements this month, active stores, value by category, movements by month, low-stock items, recent movements |
 | Investment dashboard | Committed capital, capital called, distributions paid, active investors, committed capital by vehicle, calls by month, recent calls, recent distributions |
+| Budgeting dashboard | Planned revenue, planned expense and capital, actual spend, planned/actual surplus, net variance, planned amount by type, actual spend by month, recent budgets, unfavourable lines |
 
 ### 11.2 KPI definitions (Phase 1)
 
@@ -1270,6 +1336,9 @@ auditable.
 | Capital called | Sum of issued and settled capital call amounts |
 | Distributions paid | Sum of distributions in Paid status |
 | Active investors | Investors in Active status, eligible for new commitments |
+| Planned budget | Sum of active-budget line amounts by type for the fiscal year |
+| Budget actual | Posted journal balance for active-budget accounts: revenue credit less debit, spend debit less credit |
+| Budget variance | Actual surplus less planned surplus; a line is favourable by revenue or spend direction |
 
 ### 11.3 Planned reports
 
@@ -1282,6 +1351,7 @@ auditable.
 - Backlog (signed but not handed over).
 - Revenue recognised versus deferred.
 - Title transfer and handover status.
+- Rolling forecast, multi-year budget and budget-versus-commitment reports.
 
 ---
 
@@ -1426,7 +1496,18 @@ auditable.
 - [x] The investment dashboard shows committed, called, distributed and active-investor figures with bar/line charts.
 - [x] An unassigned module API (CRM, Inventory) returns 403 for the fund-only account.
 
-### 16.7 Non-functional exit criteria
+### 16.7 Budgeting
+
+- [x] A budget can be created with a generated number, fiscal year, scope and currency.
+- [x] Lines can be added, edited and removed only while the budget is Draft.
+- [x] Duplicate accounts and non-positive amounts are rejected.
+- [x] Approval requires at least one line; the budget then moves through Approved, Active and Closed.
+- [x] A draft, approved or active budget can be cancelled.
+- [x] Actuals come from posted Accounting journals and drive line and budget variance.
+- [x] The budgeting dashboard shows planned, actual and variance figures with bar/line charts.
+- [x] A budget manager can view budgeting but the ledger APIs are unavailable without their module.
+
+### 16.8 Non-functional exit criteria
 
 - [ ] Load test confirms p95 latency targets at the agreed working set.
 - [ ] Penetration test confirms no module or permission bypass.
@@ -1442,9 +1523,9 @@ auditable.
 
 | Phase | Scope | Exit |
 |---|---|---|
-| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, audit | Implemented and smoke-verified |
+| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, audit | Implemented and smoke-verified |
 | **Phase 2 - Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, notifications, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
-| **Phase 3 - Operate** | RFQs and supplier invoices, Budgeting, Workspace, Assets, HR | Project cost and operations integrated |
+| **Phase 3 - Operate** | RFQs and supplier invoices, Workspace, Assets, HR | Project cost and operations integrated |
 | **Phase 4 — Grow** | Marketing, Help Desk, Messaging, Reports, Settings | Full nineteen-module suite |
 
 Each phase must preserve the access model, audit chain and module boundaries. No phase may
@@ -1459,6 +1540,8 @@ introduce a repository layer or a monetised runtime dependency.
 | **Aggregate root** | Entity that owns a consistency boundary and is loaded/saved as a unit |
 | **Allow-list** | Explicit module rows that replace role bundles for a user |
 | **Audit chain** | Sequence of audit rows linked by SHA-256 hashes |
+| **Budget** | Fiscal-year plan of revenue, expense and capital by general-ledger account |
+| **Budget line** | One account's planned amount within a budget |
 | **Capital call** | Pro-rata request for committed capital from a vehicle's investors |
 | **Commitment** | An investor's pledged amount to an investment vehicle |
 | **Contract** | Legally binding sale or lease agreement |
@@ -1482,6 +1565,7 @@ introduce a repository layer or a monetised runtime dependency.
 | **Slice** | Vertical feature folder containing request, validator, handler and DTOs |
 | **Soft delete** | Logical deletion that preserves the record and audit history |
 | **Target** | Period-based sales goal by rep, team, branch or development |
+| **Variance** | Actual less planned amount; direction of favourability depends on the line type |
 
 ---
 
@@ -1510,6 +1594,7 @@ introduce a repository layer or a monetised runtime dependency.
 | Procurement | `GET /api/v1/procurement/dashboard`, `GET/POST /vendors`, `GET /vendors/options`, `GET /vendors/{id}`, `GET/POST /purchase-orders`, `GET /purchase-orders/{id}`, `POST /purchase-orders/{id}/issue`, `/cancel`, `GET/POST /purchase-orders/{id}/receipts`, `GET /receipts`, `GET /receipts/{id}` |
 | Inventory | `GET /api/v1/inventory/dashboard`, `GET/POST /items`, `GET /items/options`, `GET/PUT /items/{id}`, `GET/POST /stores`, `GET /stores/options`, `GET/PUT /stores/{id}`, `GET/POST /movements`, `GET/POST /transfers`, `GET /transfers/{id}`, `POST /transfers/{id}/complete`, `/cancel`, `GET/POST /counts`, `GET /counts/{id}`, `POST /counts/{id}/complete`, `/cancel` |
 | Investment | `GET /api/v1/investment/dashboard`, `GET/POST /investors`, `GET /investors/options`, `GET/PUT /investors/{id}`, `GET/POST /investments`, `GET /investments/options`, `GET/PUT /investments/{id}`, `GET/POST /commitments`, `GET /commitments/{id}`, `POST /commitments/{id}/withdraw`, `GET/POST /calls`, `GET /calls/{id}`, `POST /calls/{id}/issue`, `/settle`, `/cancel`, `GET/POST /distributions`, `GET /distributions/{id}`, `POST /distributions/{id}/approve`, `/pay`, `/cancel` |
+| Budgeting | `GET /api/v1/budgeting/dashboard`, `GET /accounts/options`, `GET/POST /budgets`, `GET/PUT /budgets/{id}`, `POST /budgets/{id}/lines`, `PUT/DELETE /budgets/{id}/lines/{lineId}`, `POST /budgets/{id}/approve`, `/activate`, `/close`, `/cancel` |
 | Health | `GET /health` |
 | Documentation | `GET /openapi/v1.json`, `GET /scalar/v1` |
 
@@ -1571,6 +1656,9 @@ CapitalCall: Draft → Issued → Settled
 Distribution: Draft → Approved → Paid
                      ↘ Cancelled (before payment)
 
+Budget:       Draft → Approved → Active → Closed
+                     ↘ Cancelled (from Draft, Approved or Active)
+
 Plot:        Available → Reserved → Sold → HandedOver
                     ↘ Blocked     ↘ Allocated
               Any non-terminal → Withdrawn
@@ -1590,6 +1678,7 @@ Plot:        Available → Reserved → Sold → HandedOver
 | `accounting` | accounts (read/create/update); journals (read/create/post); invoices (read/create/issue/void); receipts (read/create); reports (read); dashboard (read); lookups (read) |
 | `procurement` | vendors (read/create/update); orders (read/create/issue/cancel); receipts (read/create); reports (read); dashboard (read) |
 | `inventory` | stores (read/create/update); items (read/create/update); movements (read/create); transfers (read/create/complete); counts (read/create/complete); reports (read); dashboard (read) |
+| `budgeting` | budgets (read/create/update/approve/activate/close/cancel); reports (read); dashboard (read) |
 | `investment` | investors (read/create/update); investments (read/create/update); commitments (read/create/withdraw); calls (read/create/issue/settle); distributions (read/create/approve/pay); reports (read); dashboard (read) |
 | Other modules | Baseline read/create/update/delete/export/configure permissions so roles can be composed before implementation |
 
@@ -1609,6 +1698,7 @@ All demo accounts use the password `Admin#12345` unless stated otherwise.
 | `estate@rems.local` | Estate Manager | Properties |
 | `auditor@rems.local` | Auditor | Read-only catalogue and audit |
 | `fund@rems.local` | Fund Manager | Investment only |
+| `budget@rems.local` | Budget Manager | Budgeting only |
 | `care@rems.local` | Sales Representative, explicit allow-list | Customers only (`Care#12345`) |
 
 Seed data includes:
@@ -1630,6 +1720,9 @@ Seed data includes:
 - Six investors, four vehicles (two open, one closed, one draft), eleven commitments, five capital
   calls and five distributions for the investment module. Committed capital is 10,750,000; calls
   issued or settled total 4,250,000 and paid distributions total 515,000.
+- Three budgets for the budgeting module: an active corporate operating budget with six lines, a
+  draft development budget with three lines and an approved marketing budget with two lines. The
+  active plan covers 12,450,000 of revenue against 9,800,000 of operating and capital spend.
 
 The seeder is idempotent: it upserts catalogue, roles, profile and demo users, adds missing access
 rows for existing users, and never deletes audit history.
@@ -1650,6 +1743,7 @@ rows for existing users, and never deletes audit history.
 | Procurement | `Rems.Modules.Procurement` (`ProcurementModule`, domain, vendor/order/receipt/report features), `prc` schema |
 | Inventory | `Rems.Modules.Inventory` (`InventoryModule`, domain, store/item/movement/transfer/count/report features), `inv` schema |
 | Investment | `Rems.Modules.Investment` (`InvestmentModule`, domain, investor/vehicle/commitment/call/distribution/dashboard features), `ivs` schema |
+| Budgeting | `Rems.Modules.Budgeting` (`BudgetingModule`, domain, budget/line/dashboard features, Dapper actuals directory), `bud` schema |
 | Cross-module safety | `ICustomerProvisioner`, `ISalesInventoryCoordinator`, `SalesDirectory`, Dapper |
 | Client | `Rems.Web` (pages, `ApiClient`, `Models`, design system in `wwwroot/css/app.css`) |
 | Quality | `Rems.UnitTests` (domain invariants), `Rems.ArchitectureTests` (layering and boundaries) |

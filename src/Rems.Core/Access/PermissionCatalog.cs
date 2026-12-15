@@ -114,6 +114,11 @@ public static class PermissionCatalog
         Add("investment", "reports", "read");
         Add("investment", "dashboard", "read");
 
+        // Budgeting / Plans (BUD)
+        Add("budgeting", "budgets", "read", "create", "update", "approve", "activate", "close", "cancel");
+        Add("budgeting", "reports", "read");
+        Add("budgeting", "dashboard", "read");
+
         // Every other shipped module gets a read + manage baseline so role composition works
         // before the module is implemented.
         foreach (var module in ModuleCatalog.All.Where(m => !m.IsCore))
@@ -128,6 +133,7 @@ public static class PermissionCatalog
                 "procurement" => null,
                 "inventory" => null,
                 "investment" => null,
+                "budgeting" => null,
                 "hr" => "employees",
                 "documents" => "documents",
                 "settings" => "lookups",

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Rems.Core.Domain;
 using Rems.Core.Persistence;
 using Rems.Modules.Accounting.Domain;
+using Rems.Modules.Budgeting.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Customers.Domain;
 using Rems.Modules.Inventory.Domain;
@@ -89,6 +90,9 @@ public sealed class RemsDbContext(
     public DbSet<Distribution> Distributions => Set<Distribution>();
     public DbSet<DistributionLine> DistributionLines => Set<DistributionLine>();
 
+    public DbSet<Budget> Budgets => Set<Budget>();
+    public DbSet<BudgetLine> BudgetLines => Set<BudgetLine>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -104,6 +108,7 @@ public sealed class RemsDbContext(
         ConfigureProcurement(modelBuilder);
         ConfigureInventory(modelBuilder);
         ConfigureInvestment(modelBuilder);
+        ConfigureBudgeting(modelBuilder);
 
         ApplySoftDeleteAndConcurrency(modelBuilder);
     }
@@ -1128,6 +1133,42 @@ public sealed class RemsDbContext(
             e.Property(x => x.Amount).HasPrecision(18, 2);
             e.HasIndex(x => x.DistributionId);
             e.HasIndex(x => x.CommitmentId);
+        });
+    }
+
+    private static void ConfigureBudgeting(ModelBuilder b)
+    {
+        b.Entity<Budget>(e =>
+        {
+            e.ToTable("Budgets", "bud");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Scope).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ScopeName).HasMaxLength(160);
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.FiscalYear);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Scope);
+            e.HasMany(x => x.Lines).WithOne(l => l.Budget!)
+                .HasForeignKey(l => l.BudgetId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<BudgetLine>(e =>
+        {
+            e.ToTable("BudgetLines", "bud");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.AccountCode).HasMaxLength(40).IsRequired();
+            e.Property(x => x.AccountName).HasMaxLength(160).IsRequired();
+            e.Property(x => x.LineType).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Description).HasMaxLength(300);
+            e.Property(x => x.PlannedAmount).HasPrecision(18, 2);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.BudgetId);
+            e.HasIndex(x => x.AccountCode);
         });
     }
 

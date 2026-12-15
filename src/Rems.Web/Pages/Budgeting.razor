@@ -1,0 +1,1075 @@
+@page "/budgeting"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Budgeting</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Budgeting"
+                Subtitle="Fiscal-year plans by general-ledger account with posted-actual variance and approval workflow.">
+        <Actions>
+            @if (State.Can("budgeting.budgets.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenBudgetForm">
+                    <AppIcon Name="wallet2" Size="16" /> New budget
+                </button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Budgeting is not enabled for you</h1>
+            <p>Your account has not been assigned the Budgeting module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            <button class="tab @(_tab == "budgets" ? "active" : "")" @onclick='() => _tab = "budgets"'>Budgets</button>
+            <button class="tab @(_tab == "variance" ? "active" : "")" @onclick='() => _tab = "variance"'>Variance</button>
+        </div>
+
+        @if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading budgeting dashboard…</div>
+            }
+            else
+            {
+                <div class="stat-grid">
+                    <StatCard Label="Planned revenue" Value="@MoneyCompact(_dashboard.PlannedRevenue)" Icon="graph-up-arrow"
+                              Hint="@($"{_dashboard.TotalBudgets} budgets in FY {_dashboard.FiscalYear}")" />
+                    <StatCard Label="Planned spend" Value="@MoneyCompact(_dashboard.PlannedExpense + _dashboard.PlannedCapital)"
+                              Icon="wallet2" Hint="Expense + capital" Tone="info" />
+                    <StatCard Label="Actual spend" Value="@MoneyCompact(_dashboard.ActualExpense + _dashboard.ActualCapital)"
+                              Icon="calculator" Hint="Posted journals" Tone="accent" />
+                    <StatCard Label="Net variance" Value="@SignedMoney(_dashboard.Variance)" Icon="bar-chart"
+                              Hint="@(_dashboard.Variance >= 0 ? "Ahead of plan" : "Behind plan")"
+                              Tone="@(_dashboard.Variance >= 0 ? "success" : "danger")" />
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Planned amount by type</h2>
+                                <p>Revenue, expense and capital across active budgets.</p>
+                            </div>
+                            <span class="pill">@_dashboard.ActiveBudgets active</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="PlannedPoints" />
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Actual spend by month</h2>
+                                <p>Posted expense and capital journals for the fiscal year.</p>
+                            </div>
+                            <span class="pill">@_dashboard.FiscalYear</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="SpendPoints" InitialMode="line" />
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Recent budgets</h2>
+                                <p>The latest budget headers across every fiscal year.</p>
+                            </div>
+                            <span class="pill">@_dashboard.RecentBudgets.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.RecentBudgets.Count == 0)
+                            {
+                                <p class="muted small">No budgets have been created yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table">
+                                    <thead><tr><th>Budget</th><th>FY</th><th>Planned spend</th><th>Status</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var budget in _dashboard.RecentBudgets)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@budget.Number</div>
+                                                    <div class="muted small">@budget.Name</div>
+                                                </td>
+                                                <td class="nowrap">@budget.FiscalYear</td>
+                                                <td class="nowrap">@Money(budget.PlannedExpense + budget.PlannedCapital)</td>
+                                                <td><StatusBadge Status="@budget.Status" /></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Lines needing attention</h2>
+                                <p>Active-budget lines tracking unfavourably against plan.</p>
+                            </div>
+                            <span class="pill">@_dashboard.Attention.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.Attention.Count == 0)
+                            {
+                                <p class="muted small">Every active budget line is on or better than plan.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table">
+                                    <thead><tr><th>Account</th><th>Variance</th><th>Budget</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var issue in _dashboard.Attention)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@issue.AccountCode · @issue.AccountName</div>
+                                                    <div class="muted small">@issue.LineType</div>
+                                                </td>
+                                                <td class="nowrap"><span class="variance-bad">@SignedMoney(issue.Variance)</span></td>
+                                                <td class="small">@issue.BudgetNumber</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        }
+        else if (_tab == "budgets")
+        {
+            <section class="card">
+                <div class="table-toolbar budgeting-toolbar">
+                    <input class="search" type="search" placeholder="Search number, name or scope…"
+                           @bind="_budgetSearch" @bind:event="oninput" @onkeyup="OnBudgetSearchKey" />
+                    <select @bind="_budgetYear" @bind:after="ApplyBudgetFiltersAsync" aria-label="Filter budgets by fiscal year">
+                        <option value="">Any year</option>
+                        @foreach (var year in FiscalYears)
+                        {
+                            <option value="@year">@year</option>
+                        }
+                    </select>
+                    <select @bind="_budgetStatus" @bind:after="ApplyBudgetFiltersAsync" aria-label="Filter budgets by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in BudgetStatuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                    <select @bind="_budgetScope" @bind:after="ApplyBudgetFiltersAsync" aria-label="Filter budgets by scope">
+                        <option value="">Any scope</option>
+                        @foreach (var scope in BudgetScopes)
+                        {
+                            <option value="@scope">@scope</option>
+                        }
+                    </select>
+                    @if (State.Can("budgeting.budgets.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" style="margin-left:auto;" aria-label="New budget"
+                                title="New budget" @onclick="OpenBudgetForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingBudgets)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading budgets…</div>
+                }
+                else if (_budgets is null || _budgets.Items.Count == 0)
+                {
+                    <div class="table-empty">No budgets match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table budgeting-table">
+                            <thead>
+                                <tr>
+                                    <th>Budget</th>
+                                    <th>Planned</th>
+                                    <th>Actual</th>
+                                    <th>Variance</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var budget in _budgets.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell nowrap">@budget.Number</div>
+                                            <div class="muted small">
+                                                @budget.Name · @budget.Scope@(!string.IsNullOrWhiteSpace(budget.ScopeName) ? $" · {budget.ScopeName}" : "") · FY @budget.FiscalYear
+                                            </div>
+                                        </td>
+                                        <td class="nowrap">@Money(budget.PlannedExpense + budget.PlannedCapital)</td>
+                                        <td class="nowrap">@Money(budget.ActualExpense + budget.ActualCapital)</td>
+                                        <td class="nowrap">
+                                            <span class="@(budget.Variance >= 0 ? "variance-good" : "variance-bad")">@SignedMoney(budget.Variance)</span>
+                                        </td>
+                                        <td><StatusBadge Status="@budget.Status" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenBudgetDetailAsync(budget.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_budgets.Page" TotalPages="_budgets.TotalPages" TotalCount="_budgets.TotalCount"
+                           OnChange="LoadBudgets" />
+                }
+            </section>
+        }
+        else if (_tab == "variance")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading variance…</div>
+            }
+            else
+            {
+                <section class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Unfavourable active-budget lines</h2>
+                            <p>Actual against plan on active budgets for fiscal year @_dashboard.FiscalYear.</p>
+                        </div>
+                        <span class="pill">@_dashboard.Attention.Count lines</span>
+                    </div>
+                    <div class="card-body">
+                        @if (_dashboard.Attention.Count == 0)
+                        {
+                            <p class="muted small">Every active budget line is on or better than plan.</p>
+                        }
+                        else
+                        {
+                            <table class="mini-table">
+                                <thead>
+                                    <tr>
+                                        <th>Account</th>
+                                        <th>Budget</th>
+                                        <th>Type</th>
+                                        <th>Planned</th>
+                                        <th>Actual</th>
+                                        <th>Variance</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var issue in _dashboard.Attention)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <div class="primary-cell">@issue.AccountCode · @issue.AccountName</div>
+                                            </td>
+                                            <td class="small">@issue.BudgetNumber · @issue.BudgetName</td>
+                                            <td class="small">@issue.LineType</td>
+                                            <td class="nowrap">@Money(issue.PlannedAmount)</td>
+                                            <td class="nowrap">@Money(issue.ActualAmount)</td>
+                                            <td class="nowrap"><span class="variance-bad">@SignedMoney(issue.Variance)</span></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+                </section>
+            }
+        }
+    }
+
+    @* ---------- budget form ---------- *@
+    @if (_showBudgetForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseBudgetForm">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingBudgetId is null ? "New budget" : "Edit budget")</h2>
+                        <p>Define the fiscal year, scope and currency for this plan.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseBudgetForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Budget name</span>
+                            <input type="text" @bind="_budgetForm.Name" maxlength="160" />
+                        </label>
+                        <label class="field">
+                            <span>Fiscal year</span>
+                            <input type="number" min="2000" max="2100" @bind="_budgetForm.FiscalYear" />
+                        </label>
+                        <label class="field">
+                            <span>Scope</span>
+                            <select @bind="_budgetForm.Scope">
+                                @foreach (var scope in BudgetScopes)
+                                {
+                                    <option value="@scope">@scope</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Scope name</span>
+                            <input type="text" @bind="_budgetForm.ScopeName" maxlength="160"
+                                   placeholder="Development, department or project" />
+                        </label>
+                        <label class="field">
+                            <span>Currency</span>
+                            <input type="text" @bind="_budgetForm.Currency" maxlength="3" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_budgetForm.Notes" maxlength="1000"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseBudgetForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveBudgetAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save budget")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- budget detail ---------- *@
+    @if (_budgetDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseBudgetDetail">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_budgetDetail.Name</h2>
+                        <p>@_budgetDetail.Number · @_budgetDetail.Scope@(!string.IsNullOrWhiteSpace(_budgetDetail.ScopeName) ? $" · {_budgetDetail.ScopeName}" : "")</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseBudgetDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="detail-grid">
+                        <DetailItem Label="Status" Value="@_budgetDetail.Status" />
+                        <DetailItem Label="Fiscal year" Value="@_budgetDetail.FiscalYear.ToString()" />
+                        <DetailItem Label="Currency" Value="@_budgetDetail.Currency" />
+                        <DetailItem Label="Lines" Value="@_budgetDetail.LineCount.ToString("N0")" />
+                        <DetailItem Label="Planned revenue" Value="@Money(_budgetDetail.PlannedRevenue)" />
+                        <DetailItem Label="Actual revenue" Value="@Money(_budgetDetail.ActualRevenue)" />
+                        <DetailItem Label="Planned expense" Value="@Money(_budgetDetail.PlannedExpense)" />
+                        <DetailItem Label="Actual expense" Value="@Money(_budgetDetail.ActualExpense)" />
+                        <DetailItem Label="Planned capital" Value="@Money(_budgetDetail.PlannedCapital)" />
+                        <DetailItem Label="Actual capital" Value="@Money(_budgetDetail.ActualCapital)" />
+                        <DetailItem Label="Planned surplus" Value="@Money(_budgetDetail.PlannedSurplus)" />
+                        <DetailItem Label="Actual surplus" Value="@Money(_budgetDetail.ActualSurplus)" />
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_budgetDetail.Notes))
+                    {
+                        <p class="muted small" style="margin-top:.75rem;">@_budgetDetail.Notes</p>
+                    }
+
+                    <div class="card-head" style="margin-top:1.25rem; padding:0 0 .5rem;">
+                        <div>
+                            <h2 style="font-size:.95rem;">Budget lines</h2>
+                            <p>Planned amounts by general-ledger account with posted actuals.</p>
+                        </div>
+                        @if (_budgetDetail.Status == "Draft" && State.Can("budgeting.budgets.update"))
+                        {
+                            <button class="btn btn-primary btn-sm" @onclick="OpenLineForm">
+                                <AppIcon Name="plus" Size="14" /> Add line
+                            </button>
+                        }
+                    </div>
+
+                    @if (_budgetDetail.Lines.Count == 0)
+                    {
+                        <div class="table-empty">No lines yet. Add at least one line before approving the budget.</div>
+                    }
+                    else
+                    {
+                        <table class="mini-table">
+                            <thead>
+                                <tr>
+                                    <th>Account</th>
+                                    <th>Type</th>
+                                    <th>Planned</th>
+                                    <th>Actual</th>
+                                    <th>Variance</th>
+                                    @if (_budgetDetail.Status == "Draft" && State.Can("budgeting.budgets.update"))
+                                    {
+                                        <th class="actions-cell">Actions</th>
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var line in _budgetDetail.Lines)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@line.AccountCode · @line.AccountName</div>
+                                            @if (!string.IsNullOrWhiteSpace(line.Description))
+                                            {
+                                                <div class="muted small">@line.Description</div>
+                                            }
+                                        </td>
+                                        <td class="small">@line.LineType</td>
+                                        <td class="nowrap">@Money(line.PlannedAmount)</td>
+                                        <td class="nowrap">@Money(line.ActualAmount)</td>
+                                        <td class="nowrap">
+                                            <span class="@(line.Favourable ? "variance-good" : "variance-bad")">@SignedMoney(line.Variance)</span>
+                                        </td>
+                                        @if (_budgetDetail.Status == "Draft" && State.Can("budgeting.budgets.update"))
+                                        {
+                                            <td class="actions-cell">
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => OpenLineEdit(line)">
+                                                    Edit
+                                                </button>
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => RemoveLineAsync(line)">
+                                                    Remove
+                                                </button>
+                                            </td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseBudgetDetail">Close</button>
+                    @if (_budgetDetail.Status == "Draft" && State.Can("budgeting.budgets.update"))
+                    {
+                        <button class="btn btn-ghost" @onclick="OpenBudgetEditFromDetail">Edit budget</button>
+                    }
+                    @if (_budgetDetail.Status == "Draft" && State.Can("budgeting.budgets.approve"))
+                    {
+                        <button class="btn btn-primary" @onclick="ApproveBudgetAsync" disabled="@_saving">Approve</button>
+                    }
+                    @if (_budgetDetail.Status == "Approved" && State.Can("budgeting.budgets.activate"))
+                    {
+                        <button class="btn btn-primary" @onclick="ActivateBudgetAsync" disabled="@_saving">Activate</button>
+                    }
+                    @if (_budgetDetail.Status == "Active" && State.Can("budgeting.budgets.close"))
+                    {
+                        <button class="btn btn-primary" @onclick="CloseBudgetAsync" disabled="@_saving">Close</button>
+                    }
+                    @if (_budgetDetail.Status is "Draft" or "Approved" or "Active" && State.Can("budgeting.budgets.cancel"))
+                    {
+                        <button class="btn btn-danger" @onclick="CancelBudgetAsync" disabled="@_saving">Cancel</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- budget line form ---------- *@
+    @if (_showLineForm && _budgetDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseLineForm">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingLineId is null ? "Add budget line" : "Edit budget line")</h2>
+                        <p>Link one general-ledger account to a planned amount.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseLineForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Account</span>
+                            <select @bind="_lineForm.AccountCode" @bind:after="OnAccountSelected">
+                                <option value="">Select an account…</option>
+                                @foreach (var account in _accountOptions)
+                                {
+                                    <option value="@account.Code">@account.Code · @account.Name</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Line type</span>
+                            <select @bind="_lineForm.LineType">
+                                @foreach (var type in LineTypes)
+                                {
+                                    <option value="@type">@type</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Planned amount</span>
+                            <input type="number" step="0.01" min="0.01" @bind="_lineForm.PlannedAmount" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Description</span>
+                            <input type="text" @bind="_lineForm.Description" maxlength="300" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_lineForm.Notes" maxlength="1000"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseLineForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveLineAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save line")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+</div>
+
+@code {
+    private static readonly string[] BudgetStatuses = ["Draft", "Approved", "Active", "Closed", "Cancelled"];
+    private static readonly string[] BudgetScopes = ["Company", "Development", "Department", "Project"];
+    private static readonly string[] LineTypes = ["Revenue", "Expense", "Capital"];
+    private static readonly int[] FiscalYears = Enumerable.Range(DateTime.Today.Year - 2, 5).ToArray();
+
+    private bool _forbidden;
+    private string? _error;
+    private string _tab = "overview";
+    private bool _saving;
+
+    private BudgetDashboardDto? _dashboard;
+    private PagedResult<BudgetListItemDto>? _budgets;
+    private BudgetDto? _budgetDetail;
+    private IReadOnlyList<BudgetAccountOptionDto> _accountOptions = [];
+
+    private bool _loadingBudgets;
+    private string _budgetSearch = string.Empty;
+    private string _budgetYear = string.Empty;
+    private string _budgetStatus = string.Empty;
+    private string _budgetScope = string.Empty;
+
+    private bool _showBudgetForm;
+    private Guid? _editingBudgetId;
+    private BudgetForm _budgetForm = new();
+
+    private bool _showLineForm;
+    private Guid? _editingLineId;
+    private BudgetLineForm _lineForm = new();
+
+    private string? _formError;
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private IReadOnlyList<ChartPoint> PlannedPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.PlannedByType.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    private IReadOnlyList<ChartPoint> SpendPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.ActualSpendByMonth.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        try
+        {
+            await Task.WhenAll(
+                LoadDashboardAsync(),
+                LoadBudgets(1),
+                LoadAccountOptionsAsync());
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<BudgetDashboardDto>("/api/v1/budgeting/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadAccountOptionsAsync()
+    {
+        try
+        {
+            _accountOptions = await Api.GetAsync<IReadOnlyList<BudgetAccountOptionDto>>(
+                "/api/v1/budgeting/accounts/options?limit=400");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadBudgets(int page)
+    {
+        _loadingBudgets = true;
+        try
+        {
+            var url = $"/api/v1/budgeting/budgets?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_budgetSearch)) url += $"&search={Uri.EscapeDataString(_budgetSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_budgetYear)) url += $"&fiscalYear={_budgetYear}";
+            if (!string.IsNullOrWhiteSpace(_budgetStatus)) url += $"&status={_budgetStatus}";
+            if (!string.IsNullOrWhiteSpace(_budgetScope)) url += $"&scope={_budgetScope}";
+
+            _budgets = await Api.GetAsync<PagedResult<BudgetListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingBudgets = false;
+        }
+    }
+
+    private async Task ApplyBudgetFiltersAsync() => await LoadBudgets(1);
+
+    private async Task OnBudgetSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadBudgets(1);
+    }
+
+    // ----- budget form ---------------------------------------------------
+
+    private void OpenBudgetForm()
+    {
+        _editingBudgetId = null;
+        _budgetForm = new BudgetForm { FiscalYear = DateTime.Today.Year };
+        _formError = null;
+        _showBudgetForm = true;
+    }
+
+    private void OpenBudgetEditFromDetail()
+    {
+        if (_budgetDetail is null) return;
+        _editingBudgetId = _budgetDetail.Id;
+        _budgetForm = new BudgetForm
+        {
+            Name = _budgetDetail.Name,
+            FiscalYear = _budgetDetail.FiscalYear,
+            Scope = _budgetDetail.Scope,
+            ScopeName = _budgetDetail.ScopeName,
+            Currency = _budgetDetail.Currency,
+            Notes = _budgetDetail.Notes
+        };
+        _formError = null;
+        _showBudgetForm = true;
+    }
+
+    private void CloseBudgetForm()
+    {
+        _showBudgetForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveBudgetAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_budgetForm.Name))
+        {
+            _formError = "Enter a budget name.";
+            return;
+        }
+        if (_budgetForm.FiscalYear is < 2000 or > 2100)
+        {
+            _formError = "The fiscal year must be between 2000 and 2100.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var detailId = _budgetDetail?.Id;
+
+            if (_editingBudgetId is null)
+            {
+                var created = await Api.PostAsync<BudgetDto>("/api/v1/budgeting/budgets", new
+                {
+                    name = _budgetForm.Name.Trim(),
+                    fiscalYear = _budgetForm.FiscalYear,
+                    scope = _budgetForm.Scope,
+                    scopeName = Clean(_budgetForm.ScopeName),
+                    currency = Clean(_budgetForm.Currency) ?? "USD",
+                    notes = Clean(_budgetForm.Notes)
+                });
+                Notify($"Budget {created.Number} created.");
+            }
+            else
+            {
+                await Api.PutAsync<BudgetDto>($"/api/v1/budgeting/budgets/{_editingBudgetId}", new
+                {
+                    id = _editingBudgetId,
+                    name = _budgetForm.Name.Trim(),
+                    fiscalYear = _budgetForm.FiscalYear,
+                    scope = _budgetForm.Scope,
+                    scopeName = Clean(_budgetForm.ScopeName),
+                    currency = Clean(_budgetForm.Currency) ?? "USD",
+                    notes = Clean(_budgetForm.Notes)
+                });
+                Notify("Budget updated.");
+            }
+
+            _showBudgetForm = false;
+            await Task.WhenAll(LoadBudgets(_budgets?.Page ?? 1), LoadDashboardAsync());
+
+            if (detailId is not null)
+            {
+                _budgetDetail = await Api.GetAsync<BudgetDto>($"/api/v1/budgeting/budgets/{detailId}");
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- budget detail -------------------------------------------------
+
+    private async Task OpenBudgetDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _budgetDetail = await Api.GetAsync<BudgetDto>($"/api/v1/budgeting/budgets/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseBudgetDetail()
+    {
+        _budgetDetail = null;
+        _formError = null;
+    }
+
+    // ----- budget lines --------------------------------------------------
+
+    private void OpenLineForm()
+    {
+        _editingLineId = null;
+        _lineForm = new BudgetLineForm();
+        _formError = null;
+        _showLineForm = true;
+    }
+
+    private void OpenLineEdit(BudgetLineDto line)
+    {
+        _editingLineId = line.Id;
+        _lineForm = new BudgetLineForm
+        {
+            AccountCode = line.AccountCode,
+            AccountName = line.AccountName,
+            LineType = line.LineType,
+            PlannedAmount = line.PlannedAmount,
+            Description = line.Description,
+            Notes = line.Notes
+        };
+        _formError = null;
+        _showLineForm = true;
+    }
+
+    private void CloseLineForm()
+    {
+        _showLineForm = false;
+        _formError = null;
+    }
+
+    private void OnAccountSelected()
+    {
+        var account = _accountOptions.FirstOrDefault(a => a.Code == _lineForm.AccountCode);
+        if (account is null) return;
+
+        _lineForm.AccountName = account.Name;
+        _lineForm.LineType = account.Type == "Revenue" ? "Revenue" : "Expense";
+    }
+
+    private async Task SaveLineAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_lineForm.AccountCode))
+        {
+            _formError = "Select a general-ledger account.";
+            return;
+        }
+        if (_lineForm.PlannedAmount <= 0)
+        {
+            _formError = "The planned amount must be greater than zero.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var body = new
+            {
+                budgetId = _budgetDetail!.Id,
+                lineId = _editingLineId,
+                accountCode = _lineForm.AccountCode,
+                accountName = _lineForm.AccountName,
+                lineType = _lineForm.LineType,
+                description = Clean(_lineForm.Description),
+                plannedAmount = _lineForm.PlannedAmount,
+                notes = Clean(_lineForm.Notes)
+            };
+
+            _budgetDetail = _editingLineId is null
+                ? await Api.PostAsync<BudgetDto>(
+                    $"/api/v1/budgeting/budgets/{_budgetDetail.Id}/lines", body)
+                : await Api.PutAsync<BudgetDto>(
+                    $"/api/v1/budgeting/budgets/{_budgetDetail.Id}/lines/{_editingLineId}", body);
+
+            _showLineForm = false;
+            Notify(_editingLineId is null ? "Budget line added." : "Budget line updated.");
+            await Task.WhenAll(LoadBudgets(_budgets?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RemoveLineAsync(BudgetLineDto line)
+    {
+        if (_budgetDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            await Api.DeleteAsync($"/api/v1/budgeting/budgets/{_budgetDetail.Id}/lines/{line.Id}");
+            _budgetDetail = await Api.GetAsync<BudgetDto>($"/api/v1/budgeting/budgets/{_budgetDetail.Id}");
+            Notify($"{line.AccountCode} removed from the budget.", "toast-info");
+            await Task.WhenAll(LoadBudgets(_budgets?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- lifecycle -----------------------------------------------------
+
+    private async Task ApproveBudgetAsync()
+    {
+        if (_budgetDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _budgetDetail = await Api.PostAsync<BudgetDto>(
+                $"/api/v1/budgeting/budgets/{_budgetDetail.Id}/approve", new { });
+            Notify("Budget approved.");
+            await Task.WhenAll(LoadBudgets(_budgets?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ActivateBudgetAsync()
+    {
+        if (_budgetDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _budgetDetail = await Api.PostAsync<BudgetDto>(
+                $"/api/v1/budgeting/budgets/{_budgetDetail.Id}/activate", new { });
+            Notify("Budget activated.");
+            await Task.WhenAll(LoadBudgets(_budgets?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CloseBudgetAsync()
+    {
+        if (_budgetDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _budgetDetail = await Api.PostAsync<BudgetDto>(
+                $"/api/v1/budgeting/budgets/{_budgetDetail.Id}/close", new { });
+            Notify("Budget closed.");
+            await Task.WhenAll(LoadBudgets(_budgets?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CancelBudgetAsync()
+    {
+        if (_budgetDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _budgetDetail = await Api.PostAsync<BudgetDto>(
+                $"/api/v1/budgeting/budgets/{_budgetDetail.Id}/cancel", new { });
+            Notify("Budget cancelled.", "toast-info");
+            await Task.WhenAll(LoadBudgets(_budgets?.Page ?? 1), LoadDashboardAsync());
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- helpers -------------------------------------------------------
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string Money(decimal value) => value.ToString("N2");
+
+    private static string SignedMoney(decimal value) =>
+        value < 0 ? "−" + Math.Abs(value).ToString("N2") : value.ToString("N2");
+
+    private static string MoneyCompact(decimal value)
+    {
+        var abs = Math.Abs(value);
+        if (abs >= 1_000_000_000)
+            return (value / 1_000_000_000m).ToString("0.##") + "B";
+        if (abs >= 1_000_000)
+            return (value / 1_000_000m).ToString("0.##") + "M";
+        if (abs >= 10_000)
+            return (value / 1_000m).ToString("0.#") + "K";
+        return value.ToString("N2");
+    }
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class BudgetForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public int FiscalYear { get; set; } = DateTime.Today.Year;
+        public string Scope { get; set; } = "Company";
+        public string? ScopeName { get; set; }
+        public string Currency { get; set; } = "USD";
+        public string? Notes { get; set; }
+    }
+
+    private sealed class BudgetLineForm
+    {
+        public string AccountCode { get; set; } = string.Empty;
+        public string AccountName { get; set; } = string.Empty;
+        public string LineType { get; set; } = "Expense";
+        public decimal PlannedAmount { get; set; }
+        public string? Description { get; set; }
+        public string? Notes { get; set; }
+    }
+}

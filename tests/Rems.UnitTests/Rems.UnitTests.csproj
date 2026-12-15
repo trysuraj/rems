@@ -30,6 +30,7 @@
     <ProjectReference Include="..\..\src\Rems.Modules.Procurement\Rems.Modules.Procurement.csproj" />
     <ProjectReference Include="..\..\src\Rems.Modules.Inventory\Rems.Modules.Inventory.csproj" />
     <ProjectReference Include="..\..\src\Rems.Modules.Investment\Rems.Modules.Investment.csproj" />
+    <ProjectReference Include="..\..\src\Rems.Modules.Budgeting\Rems.Modules.Budgeting.csproj" />
   </ItemGroup>
 
 </Project>
