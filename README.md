@@ -420,7 +420,8 @@ module-assignment policy. The client applies the colours at runtime through CSS 
   can no longer be edited, receive leave or log timesheets
 - Leave requests in Monday-to-Friday working days with an `Annual`, `Sick`, `Maternity`,
   `Paternity`, `Unpaid`, `Compassionate` or `Study` type and a `Pending → Approved / Rejected /
-  Cancelled` lifecycle; approval or rejection records the decision time, note and approver
+  Cancelled` lifecycle; approval or rejection records the decision time and note, and the audit
+  trail records who decided
 - Timesheets per period with regular and overtime hours and a `Draft → Submitted → Approved /
   Rejected` lifecycle; only a draft can be edited and only a submitted sheet can be decided
 - Monthly payroll is derived, not stored: gross is base salary plus allowances, the unpaid

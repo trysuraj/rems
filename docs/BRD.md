@@ -798,7 +798,7 @@ approved leave, never stored as editable balances.
 |---|---|---|---|
 | FR-HR-001 | Maintain departments with a unique upper-case code, name, description and active flag. | Must | Implemented |
 | FR-HR-002 | Maintain an employee with a generated `EMP-####` number, first and last name, optional email, phone and notes, job title, department, employment type (Permanent, Contract, PartTime, Intern, Consultant), hire date, base salary, housing and transport allowances, currency and annual leave entitlement. | Must | Implemented |
-| FR-HR-003 | Reject a missing name, job title or department, a future-only hire date, a non-positive base salary, negative allowances, leave entitlement outside 0–60 days and a duplicate email. | Must | Implemented |
+| FR-HR-003 | Reject a missing name, job title, hire date or department, a non-positive base salary, negative allowances, leave entitlement outside 0–60 days and a duplicate email. | Must | Implemented |
 | FR-HR-004 | Employee lifecycle: Active ⇄ Suspended → Exited. An exited employee keeps their history but can no longer be edited, suspended, resumed, given leave or given a timesheet. | Must | Implemented |
 | FR-HR-005 | Exit records an exit date on or after the hire date and a mandatory reason. | Must | Implemented |
 | FR-HR-006 | List employees with search and department and status filters, showing role, department, derived monthly gross, status and a detail action. | Must | Implemented |
@@ -811,7 +811,7 @@ approved leave, never stored as editable balances.
 |---|---|---|---|
 | FR-HR-020 | Request leave for an employee with a type (Annual, Sick, Maternity, Paternity, Unpaid, Compassionate, Study), start and end date, and a mandatory reason. | Must | Implemented |
 | FR-HR-021 | Count leave in Monday-to-Friday working days, require at least one working day, and reject a start before the hire date. | Must | Implemented |
-| FR-HR-022 | Leave lifecycle: Pending → Approved or Rejected; Pending or Approved → Cancelled; decisions record the time, approver and an optional note, and rejection requires a note. | Must | Implemented |
+| FR-HR-022 | Leave lifecycle: Pending → Approved or Rejected; Pending or Approved → Cancelled; decisions record the decision time and an optional note, rejection requires a note, and the audit trail records who decided. | Must | Implemented |
 | FR-HR-023 | Only approved annual leave counts towards leave taken and remaining for the leave year. | Must | Implemented |
 | FR-HR-024 | List leave across employees with search and status filters, showing type, period, working days, status and the actions allowed by the user's permissions. | Must | Implemented |
 | FR-HR-025 | Leave history is visible on the employee detail with a shortcut to request leave for that employee. | Should | Implemented |
@@ -1115,8 +1115,9 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 4. Leave is counted in Monday-to-Friday working days. A request must cover at least one working
    day, start on or after the hire date, have an end date on or after its start and carry a reason.
 5. Leave runs Pending → Approved or Rejected; Pending or Approved leave may be Cancelled. A
-   decision can be made once, records the time, the approver and an optional note, and rejection
-   requires a note. Only approved annual leave counts towards leave taken in the leave year.
+   decision can be made once and records the decision time and an optional note (the audit trail
+   records the actor), and rejection requires a note. Only approved annual leave counts towards
+   leave taken in the leave year.
 6. A timesheet must have a period end on or after its start, start on or after the hire date, 0–400
    regular hours, 0–200 overtime hours and a positive total. Only a Draft timesheet can be edited.
 7. Timesheets run Draft → Submitted → Approved or Rejected. Approval or rejection requires the
@@ -1274,8 +1275,8 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 |---|---|
 | `Department` | Code, name, description, active flag, employees |
 | `Employee` | Number, first/last name, email, phone, job title, department, employment type, hire date, base salary, housing/transport allowances, currency, annual leave days, status, exit date/reason, notes, leave requests, timesheets |
-| `LeaveRequest` | Employee, type, start/end date, working days, reason, status, decided time/by, decision note |
-| `Timesheet` | Employee, period start/end, regular hours, overtime hours, notes, status, submitted time, decided time/by, decision note |
+| `LeaveRequest` | Employee, type, start/end date, working days, reason, status, decided time, decision note |
+| `Timesheet` | Employee, period start/end, regular hours, overtime hours, notes, status, submitted time, decided time, decision note |
 
 ### 8.14 Numbering
 
