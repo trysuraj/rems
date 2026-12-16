@@ -1920,6 +1920,50 @@ select {
 .asset-mini td:first-child { min-width: 150px; }
 .asset-mini .badge { white-space: nowrap; }
 
+.hr-table thead th,
+.hr-table tbody td {
+    padding-top: .55rem;
+    padding-bottom: .55rem;
+    padding-left: .45rem;
+    padding-right: .45rem;
+}
+
+.hr-table .actions-cell .btn {
+    padding-left: .4rem;
+    padding-right: .4rem;
+}
+
+.hr-table th:first-child,
+.hr-table td:first-child { min-width: 175px; }
+
+.hr-table td:first-child .muted.small {
+    max-width: 220px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.hr-table td.strong-cell { font-weight: 600; }
+
+.hr-toolbar > select { max-width: 170px; }
+
+.hr-mini td { vertical-align: top; }
+.hr-mini .primary-cell { white-space: nowrap; }
+.hr-mini td:first-child { min-width: 150px; }
+.hr-mini .badge { white-space: nowrap; }
+
+.payroll-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.75rem;
+    padding: .9rem 1.35rem;
+    border-bottom: 1px solid var(--line);
+    background: #f8fafc;
+}
+
+.payroll-summary div { display: flex; flex-direction: column; gap: .1rem; }
+.payroll-summary strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+
 @media (max-width: 760px) {
     .detail-grid { grid-template-columns: minmax(0, 1fr); }
 }

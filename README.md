@@ -4,11 +4,12 @@ A working, modular real-estate platform built with **ASP.NET Core Web API (.NET 
 standalone **Blazor WebAssembly** client. The product name, theme, roles, permissions and
 per-user module access are configuration, not code.
 
-The repository currently implements ten full business modules — **Properties**, **CRM**,
+The repository currently implements eleven full business modules — **Properties**, **CRM**,
 **Customers**, **Sales / Revenue Operations**, **Accounting**, **Procurement**, **Inventory**,
-**Investment**, **Budgeting** and **Assets** — plus the **Administration** core (users, roles,
-permissions, branding, audit). The remaining eight modules exist in the module catalogue,
-permission catalogue and navigation, and are routed to a roadmap screen until they are built.
+**Investment**, **Budgeting**, **Assets** and **People / HR** — plus the **Administration** core
+(users, roles, permissions, branding, audit). The remaining seven modules exist in the module
+catalogue, permission catalogue and navigation, and are routed to a roadmap screen until they are
+built.
 
 The full business requirements document is in [`docs/BRD.md`](docs/BRD.md).
 
@@ -35,7 +36,7 @@ dotnet run --launch-profile http
 
 On first start the API applies EF Core migrations and seeds the module catalogue, permissions,
 roles, branding, demo users and demo estate, CRM, customer, sales, accounting, procurement,
-inventory, investment, budgeting and asset data. The seeder is idempotent.
+inventory, investment, budgeting, asset and people data. The seeder is idempotent.
 
 ### Run the client
 
@@ -65,6 +66,7 @@ Demo accounts use the password **`Admin#12345`** unless the table states otherwi
 | `fund@rems.local` | Fund Manager | `investment` |
 | `budget@rems.local` | Budget Manager | `budgeting` |
 | `assets@rems.local` | Asset Manager | `assets` |
+| `hr@rems.local` | HR Manager | `hr` |
 | `care@rems.local` | Sales Representative (module-scoped) | `customers` only — password **`Care#12345`** |
 
 Sign in as `sales@rems.local` to see the revenue desk: Properties, CRM and Sales appear, while
@@ -85,6 +87,10 @@ manager can prepare plans and monitor variance without access to the ledger or o
 
 `assets@rems.local` is the facilities desk: only Assets appears in navigation, so the asset
 manager can run the register and maintenance schedule while ledger and sales APIs return **403**.
+
+`hr@rems.local` is the people desk: only People / HR appears in navigation, so the HR manager can
+maintain employee records, decide leave, review timesheets and prepare monthly payroll while
+ledger, procurement and sales APIs return **403**.
 
 The seeder also creates six demo customers (individuals and a company), KYC documents,
 interactions, a linked reservation and a converted CRM lead so the 360° view has real data.
@@ -117,6 +123,7 @@ rems/
 │  ├─ Rems.Modules.Investment/    # investors, vehicles, commitments, capital calls, distributions
 │  ├─ Rems.Modules.Budgeting/     # budgets by GL account, approvals, actuals and variance
 │  ├─ Rems.Modules.Assets/        # fixed-asset register, depreciation, maintenance and disposal
+│  ├─ Rems.Modules.Hr/            # departments, employees, leave, timesheets, payroll preparation
 │  ├─ Rems.Api/                   # minimal API host, JWT, CORS, OpenAPI/Scalar, exception mapping
 │  └─ Rems.Web/                   # Blazor WASM UI, design system, pages, API client
 └─ tests/
@@ -127,7 +134,7 @@ rems/
 ### Dependency direction
 
 ```
-SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets)
+SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR)
                      ↑
                 Infrastructure
                      ↑
@@ -404,12 +411,38 @@ module-assignment policy. The client applies the colours at runtime through CSS 
   `assets.maintenance.*` (read, create, update, start, complete, cancel) and
   `assets.dashboard.read`
 
+### People / HR (`/people`, schema `hr`)
+
+- Departments (`FIN`, `OPS`, …) and employee records (`EMP-####`) with job title, department,
+  employment type (`Permanent`, `Contract`, `PartTime`, `Intern`, `Consultant`), hire date, base
+  salary, housing and transport allowances, currency, annual leave entitlement and notes
+- Employee lifecycle `Active ⇄ Suspended → Exited`; an exited employee keeps their history but
+  can no longer be edited, receive leave or log timesheets
+- Leave requests in Monday-to-Friday working days with an `Annual`, `Sick`, `Maternity`,
+  `Paternity`, `Unpaid`, `Compassionate` or `Study` type and a `Pending → Approved / Rejected /
+  Cancelled` lifecycle; approval or rejection records the decision time, note and approver
+- Timesheets per period with regular and overtime hours and a `Draft → Submitted → Approved /
+  Rejected` lifecycle; only a draft can be edited and only a submitted sheet can be decided
+- Monthly payroll is derived, not stored: gross is base salary plus allowances, the unpaid
+  deduction is gross ÷ working days in the month × unpaid working days in the month, and net
+  payable is gross less that deduction
+- Dashboard with headcount, monthly payroll, employees on leave today and open timesheets, plus
+  headcount by department and leave days by month (each chart toggling between bar, line and, for
+  the mix chart, donut), recent leave and timesheets awaiting review
+- Tabbed UI: Overview, Employees, Leave, Timesheets and Payroll, with search, department/status/
+  month filters, employee create/edit, a 360° employee detail, leave request and decision dialogs,
+  timesheet log/submit/decide actions and a payroll month view
+- Permissions are split per sub-area: `hr.employees.*` (read, create, update, suspend, resume,
+  exit), `hr.departments.*` (read, create, update), `hr.leave.*` (read, create, approve, cancel),
+  `hr.timesheets.*` (read, create, update, submit, approve), `hr.payroll.read` and
+  `hr.dashboard.read`
+
 ### Module catalogue
 
 `core`, `properties`, `crm`, `customers`, `sales`, `accounting`, `procurement`, `inventory`,
 `investment`, `budgeting`, `assets`, `hr`, `documents`, `messaging`, `marketing`, `workspace`,
-`helpdesk`, `reports`, `settings` — 19 modules in total. Ten business modules plus the core are
-implemented; the other eight are visible only when granted and lead to a roadmap screen.
+`helpdesk`, `reports`, `settings` — 19 modules in total. Eleven business modules plus the core are
+implemented; the other seven are visible only when granted and lead to a roadmap screen.
 
 ---
 
@@ -434,6 +467,7 @@ implemented; the other eight are visible only when granted and lead to a roadmap
 | Investment | `/api/v1/investment/dashboard`, `/investors`, `/investors/options`, `/investors/{id}`, `/investments`, `/investments/options`, `/investments/{id}`, `/commitments`, `/commitments/{id}`, `/commitments/{id}/withdraw`, `/calls`, `/calls/{id}`, `/calls/{id}/issue`, `/calls/{id}/settle`, `/calls/{id}/cancel`, `/distributions`, `/distributions/{id}`, `/distributions/{id}/approve`, `/distributions/{id}/pay`, `/distributions/{id}/cancel` |
 | Budgeting | `/api/v1/budgeting/dashboard`, `/accounts/options`, `/budgets`, `/budgets/{id}`, `/budgets/{id}/lines`, `/budgets/{id}/lines/{lineId}`, `/budgets/{id}/approve`, `/budgets/{id}/activate`, `/budgets/{id}/close`, `/budgets/{id}/cancel` |
 | Assets | `/api/v1/assets/dashboard`, `/assets`, `/assets/{id}`, `/assets/{id}/dispose`, `/maintenance`, `/assets/{id}/maintenance`, `/assets/{id}/maintenance/{recordId}`, `/assets/{id}/maintenance/{recordId}/start`, `/complete`, `/cancel` |
+| People / HR | `/api/v1/hr/dashboard`, `/departments`, `/departments/options`, `/departments/{id}`, `/employees`, `/employees/{id}`, `/employees/{id}/status`, `/employees/{id}/exit`, `/leave`, `/employees/{id}/leave`, `/leave/{id}/approve`, `/leave/{id}/reject`, `/leave/{id}/cancel`, `/timesheets`, `/employees/{id}/timesheets`, `/timesheets/{id}`, `/timesheets/{id}/submit`, `/timesheets/{id}/approve`, `/timesheets/{id}/reject`, `/payroll` |
 
 All list endpoints are paginated (`page`, `pageSize`, `search`, module-specific filters).
 
@@ -459,6 +493,9 @@ invariants (open-vehicle and remaining-target guards, pro-rata allocation with r
 guards), budgeting header/line and lifecycle invariants (duplicate-account and positive-amount
 guards, approval requires a line, draft-only editing), assets register/maintenance invariants
 (straight-line depreciation caps, disposal write-off and open-maintenance guard, job lifecycle),
+people department/employee/leave/timesheet invariants (profile validation, suspend/resume/exit
+guards, Monday-to-Friday leave days and overlap clipping, approval/rejection/cancellation
+guards, draft-only editing, submit-before-decision, payroll proration and capping),
 and
 EF Core aggregate-child tracking (new status-history, reservation-extension, KYC, instalment,
 purchase-order-line and receipt-line rows are inserted, never updated). The architecture tests enforce:
@@ -513,7 +550,7 @@ current key is committed only so the demo runs out of the box.
 - **Multitenancy is out of scope** for this phase; the data model is single-organisation.
 - One shared `RemsDbContext` is used; module schemas keep boundaries enforceable and a split
   into per-module contexts remains possible without changing handlers.
-- Eight catalogue modules are planned, not built. They are navigable to a roadmap page and
+- Seven catalogue modules are planned, not built. They are navigable to a roadmap page and
   their permissions can already be granted.
 - Automated instalment invoicing from sales contracts, revenue-recognition schedules, the
   configurable approval engine, contract amendments, cancellations/refunds, document
@@ -532,6 +569,10 @@ current key is committed only so the demo runs out of the box.
   commitment transfers, secondary sales, waterfall/distribution policies and currency
   multi-fund consolidation are deliberately deferred; the investor and vehicle masters,
   commitments, pro-rata capital calls, distributions and fund dashboard are complete.
+- Statutory payroll filing, payslips, tax and statutory deductions, benefit administration,
+  recruitment/appraisal workflows and roster/shift scheduling are deliberately deferred; the
+  department and employee masters, leave and timesheet decisions and monthly payroll preparation
+  are complete.
 - No git history is included; the repository is a plain working tree.
 
 ---

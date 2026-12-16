@@ -1,0 +1,1927 @@
+@page "/people"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>People</PageTitle>
+
+<div class="page">
+    <PageHeader Title="People"
+                Subtitle="Employee records, leave decisions, timesheets and monthly payroll preparation.">
+        <Actions>
+            @if (State.Can("hr.employees.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenEmployeeForm">
+                    <AppIcon Name="user-plus" Size="16" /> New employee
+                </button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>People is not enabled for you</h1>
+            <p>Your account has not been assigned the People module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            <button class="tab @(_tab == "employees" ? "active" : "")" @onclick='() => _tab = "employees"'>Employees</button>
+            <button class="tab @(_tab == "leave" ? "active" : "")" @onclick='() => _tab = "leave"'>Leave</button>
+            <button class="tab @(_tab == "timesheets" ? "active" : "")" @onclick='() => _tab = "timesheets"'>Timesheets</button>
+            <button class="tab @(_tab == "payroll" ? "active" : "")" @onclick='() => _tab = "payroll"'>Payroll</button>
+        </div>
+
+        @if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading people dashboard…</div>
+            }
+            else
+            {
+                <div class="stat-grid">
+                    <StatCard Label="Headcount" Value="@_dashboard.Headcount.ToString("N0")"
+                              Icon="people" Hint="@($"{_dashboard.Departments} depts")" />
+                    <StatCard Label="Monthly payroll" Value="@MoneyCompact(_dashboard.MonthlyPayroll)"
+                              Icon="wallet2" Hint="Gross pay" Tone="info" />
+                    <StatCard Label="On leave today" Value="@_dashboard.OnLeaveToday.ToString("N0")"
+                              Icon="calendar" Hint="@($"{_dashboard.PendingLeave} pending")"
+                              Tone="@(_dashboard.PendingLeave > 0 ? "accent" : string.Empty)" />
+                    <StatCard Label="Timesheet" Value="@_dashboard.OpenTimesheets.ToString("N0")"
+                              Icon="clock" Hint="To review"
+                              Tone="@(_dashboard.OpenTimesheets > 0 ? "warning" : "success")" />
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Headcount by department</h2>
+                                <p>Active and suspended employees.</p>
+                            </div>
+                            <span class="pill">@_dashboard.Headcount people</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="HeadcountPoints" />
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Leave days by month</h2>
+                                <p>Approved leave starting in @_dashboard.AsOf.Year.</p>
+                            </div>
+                            <span class="pill">@_dashboard.PendingLeave pending</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="LeavePoints" InitialMode="line" />
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Recent employees</h2>
+                                <p>The latest additions to the payroll.</p>
+                            </div>
+                            <span class="pill">@_dashboard.RecentEmployees.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.RecentEmployees.Count == 0)
+                            {
+                                <p class="muted small">No employees have been registered yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table hr-mini">
+                                    <thead><tr><th>Employee</th><th>Department</th><th>Status</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var employee in _dashboard.RecentEmployees)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@employee.FullName</div>
+                                                    <div class="muted small">@employee.Number · @employee.JobTitle</div>
+                                                </td>
+                                                <td class="small nowrap">@employee.DepartmentName</td>
+                                                <td><StatusBadge Status="@employee.Status" Label="@StatusLabel(employee.Status)" /></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Pending leave</h2>
+                                <p>Requests waiting for a decision.</p>
+                            </div>
+                            <span class="pill">@_dashboard.PendingLeaveRequests.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.PendingLeaveRequests.Count == 0)
+                            {
+                                <p class="muted small">No leave requests are waiting for a decision.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table hr-mini">
+                                    <thead><tr><th>Request</th><th>From</th><th>Days</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var request in _dashboard.PendingLeaveRequests)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@request.EmployeeName</div>
+                                                    <div class="muted small">@request.Type · @request.DepartmentName</div>
+                                                </td>
+                                                <td class="nowrap small">@Date(request.StartDate)</td>
+                                                <td class="nowrap">@request.Days</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        }
+        else if (_tab == "employees")
+        {
+            <section class="card">
+                <div class="table-toolbar hr-toolbar">
+                    <input class="search" type="search" placeholder="Search number, name, role or department…"
+                           @bind="_employeeSearch" @bind:event="oninput" @onkeyup="OnEmployeeSearchKey" />
+                    <select @bind="_employeeDepartment" @bind:after="ApplyEmployeeFiltersAsync"
+                            aria-label="Filter employees by department">
+                        <option value="">Any department</option>
+                        @foreach (var department in _departments)
+                        {
+                            <option value="@department.Id">@department.Name</option>
+                        }
+                    </select>
+                    <select @bind="_employeeStatus" @bind:after="ApplyEmployeeFiltersAsync"
+                            aria-label="Filter employees by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in EmployeeStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                    @if (State.Can("hr.employees.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" style="margin-left:auto;" aria-label="New employee"
+                                title="New employee" @onclick="OpenEmployeeForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingEmployees)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading employees…</div>
+                }
+                else if (_employees is null || _employees.Items.Count == 0)
+                {
+                    <div class="table-empty">No employees match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table hr-table">
+                            <thead>
+                                <tr>
+                                    <th>Employee</th>
+                                    <th>Role</th>
+                                    <th>Department</th>
+                                    <th>Gross</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var employee in _employees.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell nowrap">@employee.FullName</div>
+                                            <div class="muted small">@employee.Number · @EmploymentLabel(employee.EmploymentType)</div>
+                                        </td>
+                                        <td class="small">@employee.JobTitle</td>
+                                        <td class="small">@employee.DepartmentName</td>
+                                        <td class="nowrap">@Money(employee.MonthlyGross)</td>
+                                        <td><StatusBadge Status="@employee.Status" Label="@StatusLabel(employee.Status)" /></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenEmployeeDetailAsync(employee.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_employees.Page" TotalPages="_employees.TotalPages" TotalCount="_employees.TotalCount"
+                           OnChange="LoadEmployees" />
+                }
+            </section>
+        }
+        else if (_tab == "leave")
+        {
+            <section class="card">
+                <div class="table-toolbar hr-toolbar">
+                    <input class="search" type="search" placeholder="Search employee, number or reason…"
+                           @bind="_leaveSearch" @bind:event="oninput" @onkeyup="OnLeaveSearchKey" />
+                    <select @bind="_leaveStatus" @bind:after="ApplyLeaveFiltersAsync" aria-label="Filter leave by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in LeaveStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                    @if (State.Can("hr.leave.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" style="margin-left:auto;" aria-label="Request leave"
+                                title="Request leave" @onclick="OpenLeaveForm"><AppIcon Name="plus" Size="14" /> Request</button>
+                    }
+                </div>
+
+                @if (_loadingLeave)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading leave requests…</div>
+                }
+                else if (_leave is null || _leave.Items.Count == 0)
+                {
+                    <div class="table-empty">No leave requests match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table hr-table">
+                            <thead>
+                                <tr>
+                                    <th>Employee</th>
+                                    <th>Leave</th>
+                                    <th>Days</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var request in _leave.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell nowrap">@request.EmployeeName</div>
+                                            <div class="muted small">@request.EmployeeNumber</div>
+                                        </td>
+                                        <td>
+                                            <div class="small nowrap">@request.Type</div>
+                                            <div class="muted small nowrap">@ShortDate(request.StartDate) – @ShortDate(request.EndDate)</div>
+                                        </td>
+                                        <td class="nowrap">@request.Days</td>
+                                        <td><StatusBadge Status="@request.Status" Label="@StatusLabel(request.Status)" /></td>
+                                        <td class="actions-cell">
+                                            @if (request.Status == "Pending" && State.Can("hr.leave.approve"))
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => ApproveLeaveAsync(request)">Approve</button>
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => OpenLeaveDecision(request)">Reject</button>
+                                            }
+                                            @if (request.Status is "Pending" or "Approved" && State.Can("hr.leave.cancel"))
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => CancelLeaveAsync(request)">Cancel</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_leave.Page" TotalPages="_leave.TotalPages" TotalCount="_leave.TotalCount"
+                           OnChange="LoadLeave" />
+                }
+            </section>
+        }
+        else if (_tab == "timesheets")
+        {
+            <section class="card">
+                <div class="table-toolbar hr-toolbar">
+                    <input class="search" type="search" placeholder="Search employee, number or notes…"
+                           @bind="_timesheetSearch" @bind:event="oninput" @onkeyup="OnTimesheetSearchKey" />
+                    <select @bind="_timesheetStatus" @bind:after="ApplyTimesheetFiltersAsync"
+                            aria-label="Filter timesheets by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in TimesheetStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                    @if (State.Can("hr.timesheets.create"))
+                    {
+                        <button class="btn btn-primary btn-sm" style="margin-left:auto;" aria-label="Log timesheet"
+                                title="Log timesheet" @onclick="OpenTimesheetForm"><AppIcon Name="plus" Size="14" /> Log</button>
+                    }
+                </div>
+
+                @if (_loadingTimesheets)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading timesheets…</div>
+                }
+                else if (_timesheets is null || _timesheets.Items.Count == 0)
+                {
+                    <div class="table-empty">No timesheets match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table hr-table">
+                            <thead>
+                                <tr>
+                                    <th>Employee</th>
+                                    <th>Period</th>
+                                    <th>Hours</th>
+                                    <th>Overtime</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var sheet in _timesheets.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell nowrap">@sheet.EmployeeName</div>
+                                            <div class="muted small">@sheet.EmployeeNumber</div>
+                                        </td>
+                                        <td class="small nowrap">@ShortDate(sheet.PeriodStart) – @ShortDate(sheet.PeriodEnd)</td>
+                                        <td class="nowrap">@sheet.HoursWorked.ToString("N1")</td>
+                                        <td class="nowrap">@sheet.OvertimeHours.ToString("N1")</td>
+                                        <td><StatusBadge Status="@sheet.Status" Label="@StatusLabel(sheet.Status)" /></td>
+                                        <td class="actions-cell">
+                                            @if (sheet.Status == "Draft" && State.Can("hr.timesheets.update"))
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => OpenTimesheetEdit(sheet)">Edit</button>
+                                            }
+                                            @if (sheet.Status == "Draft" && State.Can("hr.timesheets.submit"))
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => SubmitTimesheetAsync(sheet)">Submit</button>
+                                            }
+                                            @if (sheet.Status == "Submitted" && State.Can("hr.timesheets.approve"))
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => ApproveTimesheetAsync(sheet)">Approve</button>
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => OpenTimesheetDecision(sheet)">Reject</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_timesheets.Page" TotalPages="_timesheets.TotalPages"
+                           TotalCount="_timesheets.TotalCount" OnChange="LoadTimesheets" />
+                }
+            </section>
+        }
+        else if (_tab == "payroll")
+        {
+            <section class="card">
+                <div class="table-toolbar hr-toolbar">
+                    <input class="search" type="search" placeholder="Search number, name or department…"
+                           @bind="_payrollSearch" @bind:event="oninput" @onkeyup="OnPayrollSearchKey" />
+                    <select @bind="_payrollMonth" @bind:after="ApplyPayrollFiltersAsync" aria-label="Payroll month">
+                        @for (var month = 1; month <= 12; month++)
+                        {
+                            <option value="@month">@MonthName(month)</option>
+                        }
+                    </select>
+                    <select @bind="_payrollYear" @bind:after="ApplyPayrollFiltersAsync" aria-label="Payroll year">
+                        @foreach (var year in PayrollYears)
+                        {
+                            <option value="@year">@year</option>
+                        }
+                    </select>
+                </div>
+
+                @if (_loadingPayroll)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Preparing payroll…</div>
+                }
+                else if (_payroll is null)
+                {
+                    <div class="table-empty">No payroll to show for this period.</div>
+                }
+                else
+                {
+                    <div class="payroll-summary">
+                        <div><span class="muted small">Working days</span><strong>@_payroll.WorkingDays</strong></div>
+                        <div><span class="muted small">Headcount</span><strong>@_payroll.Headcount</strong></div>
+                        <div><span class="muted small">Gross</span><strong>@Money(_payroll.TotalGross)</strong></div>
+                        <div><span class="muted small">Unpaid days</span><strong>@_payroll.UnpaidLeaveDays</strong></div>
+                        <div><span class="muted small">Deductions</span><strong>@Money(_payroll.TotalDeductions)</strong></div>
+                        <div><span class="muted small">Net payable</span><strong>@Money(_payroll.TotalPayable)</strong></div>
+                    </div>
+
+                    @if (_payroll.Lines.Items.Count == 0)
+                    {
+                        <div class="table-empty">No employees are on the payroll for this period.</div>
+                    }
+                    else
+                    {
+                        <div class="table-wrap">
+                            <table class="table hr-table">
+                                <thead>
+                                    <tr>
+                                        <th>Employee</th>
+                                        <th>Department</th>
+                                        <th>Gross</th>
+                                        <th>Unpaid days</th>
+                                        <th>Deduction</th>
+                                        <th>Payable</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var line in _payroll.Lines.Items)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <div class="primary-cell nowrap">@line.EmployeeName</div>
+                                                <div class="muted small">@line.Number · @EmploymentLabel(line.EmploymentType)</div>
+                                            </td>
+                                            <td class="small nowrap">@line.DepartmentName</td>
+                                            <td class="nowrap">@Money(line.Gross)</td>
+                                            <td class="nowrap">@line.UnpaidLeaveDays</td>
+                                            <td class="nowrap">@Money(line.Deduction)</td>
+                                            <td class="nowrap strong-cell">@Money(line.Payable)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <Pager Page="_payroll.Lines.Page" TotalPages="_payroll.Lines.TotalPages"
+                               TotalCount="_payroll.Lines.TotalCount" OnChange="LoadPayroll" />
+                    }
+                }
+            </section>
+        }
+    }
+
+    @* ---------- employee form ---------- *@
+    @if (_showEmployeeForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseEmployeeForm">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingEmployeeId is null ? "New employee" : "Edit employee")</h2>
+                        <p>Capture the employment profile used for leave and payroll preparation.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseEmployeeForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field">
+                            <span>First name</span>
+                            <input type="text" @bind="_employeeForm.FirstName" maxlength="80" />
+                        </label>
+                        <label class="field">
+                            <span>Last name</span>
+                            <input type="text" @bind="_employeeForm.LastName" maxlength="80" />
+                        </label>
+                        <label class="field">
+                            <span>Email</span>
+                            <input type="email" @bind="_employeeForm.Email" maxlength="160" />
+                        </label>
+                        <label class="field">
+                            <span>Phone</span>
+                            <input type="text" @bind="_employeeForm.Phone" maxlength="40" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Job title</span>
+                            <input type="text" @bind="_employeeForm.JobTitle" maxlength="120" />
+                        </label>
+                        <label class="field">
+                            <span>Department</span>
+                            <select @bind="_employeeForm.DepartmentId">
+                                @foreach (var department in _departments)
+                                {
+                                    <option value="@department.Id">@department.Name</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Employment type</span>
+                            <select @bind="_employeeForm.EmploymentType">
+                                @foreach (var type in EmploymentTypes)
+                                {
+                                    <option value="@type">@EmploymentLabel(type)</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Hire date</span>
+                            <input type="date" @bind="_employeeForm.HireDate" />
+                        </label>
+                        <label class="field">
+                            <span>Annual leave days</span>
+                            <input type="number" min="0" max="60" @bind="_employeeForm.AnnualLeaveDays" />
+                        </label>
+                        <label class="field">
+                            <span>Base salary</span>
+                            <input type="number" step="0.01" min="0" @bind="_employeeForm.BaseSalary" />
+                        </label>
+                        <label class="field">
+                            <span>Currency</span>
+                            <input type="text" @bind="_employeeForm.Currency" maxlength="3" />
+                        </label>
+                        <label class="field">
+                            <span>Housing allowance</span>
+                            <input type="number" step="0.01" min="0" @bind="_employeeForm.HousingAllowance" />
+                        </label>
+                        <label class="field">
+                            <span>Transport allowance</span>
+                            <input type="number" step="0.01" min="0" @bind="_employeeForm.TransportAllowance" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_employeeForm.Notes" maxlength="800"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseEmployeeForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveEmployeeAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save employee")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- employee detail ---------- *@
+    @if (_employeeDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseEmployeeDetail">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_employeeDetail.FullName</h2>
+                        <p>@_employeeDetail.Number · @_employeeDetail.JobTitle · @_employeeDetail.DepartmentName</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseEmployeeDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="detail-grid">
+                        <DetailItem Label="Status" Value="@StatusLabel(_employeeDetail.Status)" />
+                        <DetailItem Label="Employment" Value="@EmploymentLabel(_employeeDetail.EmploymentType)" />
+                        <DetailItem Label="Hire date" Value="@Date(_employeeDetail.HireDate)" />
+                        <DetailItem Label="Email" Value="@OrDash(_employeeDetail.Email)" />
+                        <DetailItem Label="Phone" Value="@OrDash(_employeeDetail.Phone)" />
+                        <DetailItem Label="Monthly gross" Value="@Money(_employeeDetail.MonthlyGross)" />
+                        <DetailItem Label="Base salary" Value="@Money(_employeeDetail.BaseSalary)" />
+                        <DetailItem Label="Allowances" Value="@Money(_employeeDetail.HousingAllowance + _employeeDetail.TransportAllowance)" />
+                        <DetailItem Label="Leave entitlement" Value="@($"{_employeeDetail.AnnualLeaveDays} days")" />
+                        <DetailItem Label="Leave taken" Value="@($"{_employeeDetail.ApprovedLeaveDays} days")" />
+                        <DetailItem Label="Leave remaining" Value="@($"{_employeeDetail.RemainingLeaveDays} days")" />
+                    </div>
+
+                    @if (_employeeDetail.Status == "Exited")
+                    {
+                        <div class="alert" style="margin-top:1rem; background:#f8fafc; border:1px solid #e2e8f0; color:#475569;">
+                            Exited @Date(_employeeDetail.ExitDate ?? DateOnly.FromDateTime(DateTime.Today))
+                            · @_employeeDetail.ExitReason
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrWhiteSpace(_employeeDetail.Notes))
+                    {
+                        <p class="muted small" style="margin-top:.75rem;">@_employeeDetail.Notes</p>
+                    }
+
+                    <div class="card-head" style="margin-top:1.25rem; padding:0 0 .5rem;">
+                        <div>
+                            <h2 style="font-size:.95rem;">Leave history</h2>
+                            <p>Requests in the current leave year.</p>
+                        </div>
+                        @if (_employeeDetail.Status != "Exited" && State.Can("hr.leave.create"))
+                        {
+                            <button class="btn btn-ghost btn-sm" @onclick="OpenLeaveForDetail">Request leave</button>
+                        }
+                    </div>
+
+                    @if (_employeeDetail.Leave.Count == 0)
+                    {
+                        <div class="table-empty">No leave has been requested.</div>
+                    }
+                    else
+                    {
+                        <table class="mini-table hr-mini">
+                            <thead><tr><th>Type</th><th>Period</th><th>Days</th><th>Status</th></tr></thead>
+                            <tbody>
+                                @foreach (var request in _employeeDetail.Leave)
+                                {
+                                    <tr>
+                                        <td class="small nowrap">@request.Type</td>
+                                        <td class="small nowrap">@ShortDate(request.StartDate) – @ShortDate(request.EndDate)</td>
+                                        <td class="nowrap">@request.Days</td>
+                                        <td><StatusBadge Status="@request.Status" Label="@StatusLabel(request.Status)" /></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+
+                    <div class="card-head" style="margin-top:1.25rem; padding:0 0 .5rem;">
+                        <div>
+                            <h2 style="font-size:.95rem;">Timesheets</h2>
+                            <p>Logged and approved working periods.</p>
+                        </div>
+                        @if (_employeeDetail.Status != "Exited" && State.Can("hr.timesheets.create"))
+                        {
+                            <button class="btn btn-ghost btn-sm" @onclick="OpenTimesheetForDetail">Log timesheet</button>
+                        }
+                    </div>
+
+                    @if (_employeeDetail.Timesheets.Count == 0)
+                    {
+                        <div class="table-empty">No timesheets have been logged.</div>
+                    }
+                    else
+                    {
+                        <table class="mini-table hr-mini">
+                            <thead><tr><th>Period</th><th>Hours</th><th>Overtime</th><th>Status</th></tr></thead>
+                            <tbody>
+                                @foreach (var sheet in _employeeDetail.Timesheets)
+                                {
+                                    <tr>
+                                        <td class="small nowrap">@ShortDate(sheet.PeriodStart) – @ShortDate(sheet.PeriodEnd)</td>
+                                        <td class="nowrap">@sheet.HoursWorked.ToString("N1")</td>
+                                        <td class="nowrap">@sheet.OvertimeHours.ToString("N1")</td>
+                                        <td><StatusBadge Status="@sheet.Status" Label="@StatusLabel(sheet.Status)" /></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseEmployeeDetail">Close</button>
+                    @if (_employeeDetail.Status != "Exited")
+                    {
+                        @if (State.Can("hr.employees.update"))
+                        {
+                            <button class="btn btn-ghost" @onclick="OpenEmployeeEditFromDetail">Edit</button>
+                        }
+                        @if (_employeeDetail.Status == "Active" && State.Can("hr.employees.suspend"))
+                        {
+                            <button class="btn btn-ghost" @onclick="SuspendAsync">Suspend</button>
+                        }
+                        @if (_employeeDetail.Status == "Suspended" && State.Can("hr.employees.resume"))
+                        {
+                            <button class="btn btn-ghost" @onclick="ResumeAsync">Resume</button>
+                        }
+                        @if (State.Can("hr.employees.exit"))
+                        {
+                            <button class="btn btn-danger" @onclick="OpenExitForm">Exit</button>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- leave form ---------- *@
+    @if (_showLeaveForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseLeaveForm">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>Request leave</h2>
+                        <p>Leave is counted in Monday-to-Friday working days.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseLeaveForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Employee</span>
+                            <select @bind="_leaveForm.EmployeeId">
+                                @foreach (var employee in _employeeOptions)
+                                {
+                                    <option value="@employee.Id">@employee.FullName · @employee.Number</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Leave type</span>
+                            <select @bind="_leaveForm.Type">
+                                @foreach (var type in LeaveTypes)
+                                {
+                                    <option value="@type">@type</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Working days</span>
+                            <input type="text" value="@WorkingDaysPreview" readonly="readonly" />
+                        </label>
+                        <label class="field">
+                            <span>Start date</span>
+                            <input type="date" @bind="_leaveForm.StartDate" />
+                        </label>
+                        <label class="field">
+                            <span>End date</span>
+                            <input type="date" @bind="_leaveForm.EndDate" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Reason</span>
+                            <textarea @bind="_leaveForm.Reason" maxlength="400"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseLeaveForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveLeaveAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Submit request")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- timesheet form ---------- *@
+    @if (_showTimesheetForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseTimesheetForm">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingTimesheetId is null ? "Log timesheet" : "Edit timesheet")</h2>
+                        <p>Regular and overtime hours for a single period.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseTimesheetForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Employee</span>
+                            <select @bind="_timesheetForm.EmployeeId" disabled="@(_editingTimesheetId is not null)">
+                                @foreach (var employee in _employeeOptions)
+                                {
+                                    <option value="@employee.Id">@employee.FullName · @employee.Number</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Period start</span>
+                            <input type="date" @bind="_timesheetForm.PeriodStart" />
+                        </label>
+                        <label class="field">
+                            <span>Period end</span>
+                            <input type="date" @bind="_timesheetForm.PeriodEnd" />
+                        </label>
+                        <label class="field">
+                            <span>Regular hours</span>
+                            <input type="number" step="0.5" min="0" max="400" @bind="_timesheetForm.HoursWorked" />
+                        </label>
+                        <label class="field">
+                            <span>Overtime hours</span>
+                            <input type="number" step="0.5" min="0" max="200" @bind="_timesheetForm.OvertimeHours" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_timesheetForm.Notes" maxlength="600"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseTimesheetForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveTimesheetAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save timesheet")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- decision note ---------- *@
+    @if (_decisionKind is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseDecision">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>Reject @(_decisionKind == "leave" ? "leave request" : "timesheet")</h2>
+                        <p>@_decisionSubject</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseDecision">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <label class="field">
+                        <span>Reason for rejection</span>
+                        <textarea @bind="_decisionNote" maxlength="300"></textarea>
+                    </label>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseDecision">Cancel</button>
+                    <button class="btn btn-danger" @onclick="ConfirmRejectAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Reject")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- exit ---------- *@
+    @if (_showExitForm && _employeeDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseExitForm">
+            <div class="modal" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>Record exit</h2>
+                        <p>@_employeeDetail.Number · @_employeeDetail.FullName</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseExitForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <p class="muted small" style="margin-bottom:1rem;">
+                        An exited employee keeps their history but can no longer be edited, receive leave or log timesheets.
+                    </p>
+
+                    <div class="form-grid">
+                        <label class="field">
+                            <span>Exit date</span>
+                            <input type="date" @bind="_exitForm.ExitDate" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Reason</span>
+                            <input type="text" @bind="_exitForm.Reason" maxlength="300"
+                                   placeholder="Resignation, end of contract, dismissal…" />
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseExitForm">Cancel</button>
+                    <button class="btn btn-danger" @onclick="ExitEmployeeAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Record exit")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+</div>
+
+@code {
+    private static readonly string[] EmployeeStatuses = ["Active", "Suspended", "Exited"];
+    private static readonly string[] EmploymentTypes = ["Permanent", "Contract", "PartTime", "Intern", "Consultant"];
+    private static readonly string[] LeaveTypes = ["Annual", "Sick", "Maternity", "Paternity", "Unpaid", "Compassionate", "Study"];
+    private static readonly string[] LeaveStatuses = ["Pending", "Approved", "Rejected", "Cancelled"];
+    private static readonly string[] TimesheetStatuses = ["Draft", "Submitted", "Approved", "Rejected"];
+
+    private static readonly int[] PayrollYears =
+        [DateTime.Today.Year, DateTime.Today.Year - 1, DateTime.Today.Year - 2];
+
+    private bool _forbidden;
+    private string? _error;
+    private string _tab = "overview";
+    private bool _saving;
+
+    private HrDashboardDto? _dashboard;
+    private PagedResult<EmployeeListItemDto>? _employees;
+    private PagedResult<LeaveItemDto>? _leave;
+    private PagedResult<TimesheetItemDto>? _timesheets;
+    private PayrollDto? _payroll;
+    private EmployeeDto? _employeeDetail;
+    private IReadOnlyList<DepartmentOptionDto> _departments = [];
+    private IReadOnlyList<EmployeeListItemDto> _employeeOptions = [];
+
+    private bool _loadingEmployees;
+    private string _employeeSearch = string.Empty;
+    private string _employeeDepartment = string.Empty;
+    private string _employeeStatus = string.Empty;
+
+    private bool _loadingLeave;
+    private string _leaveSearch = string.Empty;
+    private string _leaveStatus = string.Empty;
+
+    private bool _loadingTimesheets;
+    private string _timesheetSearch = string.Empty;
+    private string _timesheetStatus = string.Empty;
+
+    private bool _loadingPayroll;
+    private string _payrollSearch = string.Empty;
+    private int _payrollMonth = DateTime.Today.Month;
+    private int _payrollYear = DateTime.Today.Year;
+
+    private bool _showEmployeeForm;
+    private Guid? _editingEmployeeId;
+    private EmployeeForm _employeeForm = new();
+
+    private bool _showLeaveForm;
+    private LeaveForm _leaveForm = new();
+
+    private bool _showTimesheetForm;
+    private Guid? _editingTimesheetId;
+    private TimesheetForm _timesheetForm = new();
+
+    private string? _decisionKind;
+    private Guid _decisionId;
+    private string _decisionSubject = string.Empty;
+    private string _decisionNote = string.Empty;
+
+    private bool _showExitForm;
+    private ExitForm _exitForm = new();
+
+    private string? _formError;
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private IReadOnlyList<ChartPoint> HeadcountPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.HeadcountByDepartment.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    private IReadOnlyList<ChartPoint> LeavePoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.LeaveDaysByMonth.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    private string WorkingDaysPreview =>
+        _leaveForm.EndDate < _leaveForm.StartDate ? "—" : WorkDays(_leaveForm.StartDate, _leaveForm.EndDate).ToString();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        try
+        {
+            await LoadDepartmentsAsync();
+            await LoadEmployeeOptionsAsync();
+
+            var tasks = new List<Task>();
+            if (State.Can("hr.dashboard.read")) tasks.Add(LoadDashboardAsync());
+            if (State.Can("hr.employees.read")) tasks.Add(LoadEmployees(1));
+            if (State.Can("hr.leave.read")) tasks.Add(LoadLeave(1));
+            if (State.Can("hr.timesheets.read")) tasks.Add(LoadTimesheets(1));
+            if (State.Can("hr.payroll.read")) tasks.Add(LoadPayroll(1));
+
+            await Task.WhenAll(tasks);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<HrDashboardDto>("/api/v1/hr/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadDepartmentsAsync()
+    {
+        try
+        {
+            _departments = await Api.GetAsync<IReadOnlyList<DepartmentOptionDto>>("/api/v1/hr/departments/options");
+        }
+        catch (ApiException)
+        {
+            _departments = [];
+        }
+    }
+
+    private async Task LoadEmployeeOptionsAsync()
+    {
+        try
+        {
+            var page = await Api.GetAsync<PagedResult<EmployeeListItemDto>>(
+                "/api/v1/hr/employees?page=1&pageSize=200");
+            _employeeOptions = page.Items.Where(e => e.Status != "Exited").ToArray();
+        }
+        catch (ApiException)
+        {
+            _employeeOptions = [];
+        }
+    }
+
+    private async Task LoadEmployees(int page)
+    {
+        _loadingEmployees = true;
+        try
+        {
+            var url = $"/api/v1/hr/employees?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_employeeSearch))
+                url += $"&search={Uri.EscapeDataString(_employeeSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_employeeDepartment))
+                url += $"&departmentId={_employeeDepartment}";
+            if (!string.IsNullOrWhiteSpace(_employeeStatus)) url += $"&status={_employeeStatus}";
+
+            _employees = await Api.GetAsync<PagedResult<EmployeeListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingEmployees = false;
+        }
+    }
+
+    private async Task LoadLeave(int page)
+    {
+        _loadingLeave = true;
+        try
+        {
+            var url = $"/api/v1/hr/leave?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_leaveSearch))
+                url += $"&search={Uri.EscapeDataString(_leaveSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_leaveStatus)) url += $"&status={_leaveStatus}";
+
+            _leave = await Api.GetAsync<PagedResult<LeaveItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingLeave = false;
+        }
+    }
+
+    private async Task LoadTimesheets(int page)
+    {
+        _loadingTimesheets = true;
+        try
+        {
+            var url = $"/api/v1/hr/timesheets?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_timesheetSearch))
+                url += $"&search={Uri.EscapeDataString(_timesheetSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_timesheetStatus)) url += $"&status={_timesheetStatus}";
+
+            _timesheets = await Api.GetAsync<PagedResult<TimesheetItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingTimesheets = false;
+        }
+    }
+
+    private async Task LoadPayroll(int page)
+    {
+        _loadingPayroll = true;
+        try
+        {
+            var url = $"/api/v1/hr/payroll?year={_payrollYear}&month={_payrollMonth}&page={page}&pageSize=50";
+            if (!string.IsNullOrWhiteSpace(_payrollSearch))
+                url += $"&search={Uri.EscapeDataString(_payrollSearch.Trim())}";
+
+            _payroll = await Api.GetAsync<PayrollDto>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingPayroll = false;
+        }
+    }
+
+    private async Task ApplyEmployeeFiltersAsync() => await LoadEmployees(1);
+
+    private async Task ApplyLeaveFiltersAsync() => await LoadLeave(1);
+
+    private async Task ApplyTimesheetFiltersAsync() => await LoadTimesheets(1);
+
+    private async Task ApplyPayrollFiltersAsync() => await LoadPayroll(1);
+
+    private async Task OnEmployeeSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadEmployees(1);
+    }
+
+    private async Task OnLeaveSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadLeave(1);
+    }
+
+    private async Task OnTimesheetSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadTimesheets(1);
+    }
+
+    private async Task OnPayrollSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadPayroll(1);
+    }
+
+    private async Task RefreshAsync()
+    {
+        var tasks = new List<Task>();
+        if (State.Can("hr.dashboard.read")) tasks.Add(LoadDashboardAsync());
+        if (State.Can("hr.employees.read")) tasks.Add(LoadEmployees(_employees?.Page ?? 1));
+        if (State.Can("hr.leave.read")) tasks.Add(LoadLeave(_leave?.Page ?? 1));
+        if (State.Can("hr.timesheets.read")) tasks.Add(LoadTimesheets(_timesheets?.Page ?? 1));
+        if (State.Can("hr.payroll.read")) tasks.Add(LoadPayroll(_payroll?.Lines.Page ?? 1));
+
+        await Task.WhenAll(tasks);
+    }
+
+    // ----- employee form -------------------------------------------------
+
+    private void OpenEmployeeForm()
+    {
+        _editingEmployeeId = null;
+        _employeeForm = new EmployeeForm
+        {
+            HireDate = DateOnly.FromDateTime(DateTime.Today),
+            DepartmentId = _departments.FirstOrDefault()?.Id ?? Guid.Empty
+        };
+        _formError = null;
+        _showEmployeeForm = true;
+    }
+
+    private void OpenEmployeeEditFromDetail()
+    {
+        if (_employeeDetail is null) return;
+        _editingEmployeeId = _employeeDetail.Id;
+        _employeeForm = new EmployeeForm
+        {
+            FirstName = _employeeDetail.FirstName,
+            LastName = _employeeDetail.LastName,
+            Email = _employeeDetail.Email,
+            Phone = _employeeDetail.Phone,
+            JobTitle = _employeeDetail.JobTitle,
+            DepartmentId = _employeeDetail.DepartmentId,
+            EmploymentType = _employeeDetail.EmploymentType,
+            HireDate = _employeeDetail.HireDate,
+            BaseSalary = _employeeDetail.BaseSalary,
+            HousingAllowance = _employeeDetail.HousingAllowance,
+            TransportAllowance = _employeeDetail.TransportAllowance,
+            Currency = _employeeDetail.Currency,
+            AnnualLeaveDays = _employeeDetail.AnnualLeaveDays,
+            Notes = _employeeDetail.Notes
+        };
+        _formError = null;
+        _showEmployeeForm = true;
+    }
+
+    private void CloseEmployeeForm()
+    {
+        _showEmployeeForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveEmployeeAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_employeeForm.FirstName)
+            || string.IsNullOrWhiteSpace(_employeeForm.LastName))
+        {
+            _formError = "Enter the employee's first and last name.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_employeeForm.JobTitle))
+        {
+            _formError = "Enter a job title.";
+            return;
+        }
+        if (_employeeForm.DepartmentId == Guid.Empty)
+        {
+            _formError = "Select a department.";
+            return;
+        }
+        if (_employeeForm.BaseSalary <= 0)
+        {
+            _formError = "The base salary must be greater than zero.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var detailId = _employeeDetail?.Id;
+
+            if (_editingEmployeeId is null)
+            {
+                var created = await Api.PostAsync<EmployeeDto>("/api/v1/hr/employees", new
+                {
+                    firstName = _employeeForm.FirstName.Trim(),
+                    lastName = _employeeForm.LastName.Trim(),
+                    email = Clean(_employeeForm.Email),
+                    phone = Clean(_employeeForm.Phone),
+                    jobTitle = _employeeForm.JobTitle.Trim(),
+                    departmentId = _employeeForm.DepartmentId,
+                    employmentType = _employeeForm.EmploymentType,
+                    hireDate = _employeeForm.HireDate.ToString("yyyy-MM-dd"),
+                    baseSalary = _employeeForm.BaseSalary,
+                    housingAllowance = _employeeForm.HousingAllowance,
+                    transportAllowance = _employeeForm.TransportAllowance,
+                    currency = Clean(_employeeForm.Currency) ?? "USD",
+                    annualLeaveDays = _employeeForm.AnnualLeaveDays,
+                    notes = Clean(_employeeForm.Notes)
+                });
+                Notify($"Employee {created.Number} registered.");
+            }
+            else
+            {
+                await Api.PutAsync<EmployeeDto>($"/api/v1/hr/employees/{_editingEmployeeId}", new
+                {
+                    id = _editingEmployeeId,
+                    firstName = _employeeForm.FirstName.Trim(),
+                    lastName = _employeeForm.LastName.Trim(),
+                    email = Clean(_employeeForm.Email),
+                    phone = Clean(_employeeForm.Phone),
+                    jobTitle = _employeeForm.JobTitle.Trim(),
+                    departmentId = _employeeForm.DepartmentId,
+                    employmentType = _employeeForm.EmploymentType,
+                    hireDate = _employeeForm.HireDate.ToString("yyyy-MM-dd"),
+                    baseSalary = _employeeForm.BaseSalary,
+                    housingAllowance = _employeeForm.HousingAllowance,
+                    transportAllowance = _employeeForm.TransportAllowance,
+                    currency = Clean(_employeeForm.Currency) ?? "USD",
+                    annualLeaveDays = _employeeForm.AnnualLeaveDays,
+                    notes = Clean(_employeeForm.Notes)
+                });
+                Notify("Employee updated.");
+            }
+
+            _showEmployeeForm = false;
+            await LoadEmployeeOptionsAsync();
+            await RefreshAsync();
+
+            if (detailId is not null)
+            {
+                _employeeDetail = await Api.GetAsync<EmployeeDto>($"/api/v1/hr/employees/{detailId}");
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- employee detail -----------------------------------------------
+
+    private async Task OpenEmployeeDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _employeeDetail = await Api.GetAsync<EmployeeDto>($"/api/v1/hr/employees/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseEmployeeDetail()
+    {
+        _employeeDetail = null;
+        _formError = null;
+    }
+
+    private async Task ReloadDetailAsync()
+    {
+        if (_employeeDetail is null) return;
+        _employeeDetail = await Api.GetAsync<EmployeeDto>($"/api/v1/hr/employees/{_employeeDetail.Id}");
+    }
+
+    private Task SuspendAsync() => SetStatusAsync("Suspended");
+
+    private Task ResumeAsync() => SetStatusAsync("Active");
+
+    private async Task SetStatusAsync(string status)
+    {
+        if (_employeeDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _employeeDetail = await Api.PostAsync<EmployeeDto>(
+                $"/api/v1/hr/employees/{_employeeDetail.Id}/status", new { status });
+            Notify(status == "Active" ? "Employee resumed." : "Employee suspended.",
+                status == "Active" ? "toast-success" : "toast-info");
+            await LoadEmployeeOptionsAsync();
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- leave ---------------------------------------------------------
+
+    private void OpenLeaveForm()
+    {
+        var employeeId = _employeeOptions.FirstOrDefault()?.Id ?? Guid.Empty;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        _leaveForm = new LeaveForm
+        {
+            EmployeeId = employeeId,
+            StartDate = today.AddDays(1),
+            EndDate = today.AddDays(1)
+        };
+        _formError = null;
+        _employeeDetail = null;
+        _showLeaveForm = true;
+    }
+
+    private void OpenLeaveForDetail()
+    {
+        if (_employeeDetail is null) return;
+        var employeeId = _employeeDetail.Id;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        _leaveForm = new LeaveForm
+        {
+            EmployeeId = employeeId,
+            StartDate = today.AddDays(1),
+            EndDate = today.AddDays(1)
+        };
+        _formError = null;
+        _employeeDetail = null;
+        _showLeaveForm = true;
+    }
+
+    private void CloseLeaveForm()
+    {
+        _showLeaveForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveLeaveAsync()
+    {
+        if (_leaveForm.EmployeeId == Guid.Empty)
+        {
+            _formError = "Select an employee.";
+            return;
+        }
+        if (_leaveForm.EndDate < _leaveForm.StartDate)
+        {
+            _formError = "Leave cannot end before it starts.";
+            return;
+        }
+        if (WorkDays(_leaveForm.StartDate, _leaveForm.EndDate) <= 0)
+        {
+            _formError = "The requested range does not contain any working days.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_leaveForm.Reason))
+        {
+            _formError = "Enter a leave reason.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            await Api.PostAsync<LeaveItemDto>(
+                $"/api/v1/hr/employees/{_leaveForm.EmployeeId}/leave", new
+                {
+                    employeeId = _leaveForm.EmployeeId,
+                    type = _leaveForm.Type,
+                    startDate = _leaveForm.StartDate.ToString("yyyy-MM-dd"),
+                    endDate = _leaveForm.EndDate.ToString("yyyy-MM-dd"),
+                    reason = _leaveForm.Reason.Trim()
+                });
+
+            _showLeaveForm = false;
+            Notify("Leave request submitted.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ApproveLeaveAsync(LeaveItemDto request)
+    {
+        _saving = true;
+        _formError = null;
+        try
+        {
+            await Api.PostAsync<LeaveItemDto>($"/api/v1/hr/leave/{request.Id}/approve", new { note = (string?)null });
+            Notify($"Leave approved for {request.EmployeeName}.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CancelLeaveAsync(LeaveItemDto request)
+    {
+        _saving = true;
+        _formError = null;
+        try
+        {
+            await Api.PostAsync<LeaveItemDto>($"/api/v1/hr/leave/{request.Id}/cancel", new { });
+            Notify("Leave cancelled.", "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- timesheets ----------------------------------------------------
+
+    private void OpenTimesheetForm()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var start = new DateOnly(today.Year, today.Month, 1);
+        _editingTimesheetId = null;
+        _timesheetForm = new TimesheetForm
+        {
+            EmployeeId = _employeeDetail?.Id ?? _employeeOptions.FirstOrDefault()?.Id ?? Guid.Empty,
+            PeriodStart = start,
+            PeriodEnd = start.AddMonths(1).AddDays(-1)
+        };
+        _formError = null;
+        _showTimesheetForm = true;
+        if (_employeeDetail is not null) _employeeDetail = null;
+    }
+
+    private void OpenTimesheetForDetail()
+    {
+        if (_employeeDetail is null) return;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var start = new DateOnly(today.Year, today.Month, 1);
+        _editingTimesheetId = null;
+        _timesheetForm = new TimesheetForm
+        {
+            EmployeeId = _employeeDetail.Id,
+            PeriodStart = start,
+            PeriodEnd = start.AddMonths(1).AddDays(-1)
+        };
+        _formError = null;
+        _showTimesheetForm = true;
+        _employeeDetail = null;
+    }
+
+    private void OpenTimesheetEdit(TimesheetItemDto sheet)
+    {
+        _editingTimesheetId = sheet.Id;
+        _timesheetForm = new TimesheetForm
+        {
+            EmployeeId = sheet.EmployeeId,
+            PeriodStart = sheet.PeriodStart,
+            PeriodEnd = sheet.PeriodEnd,
+            HoursWorked = sheet.HoursWorked,
+            OvertimeHours = sheet.OvertimeHours,
+            Notes = sheet.Notes
+        };
+        _formError = null;
+        _showTimesheetForm = true;
+    }
+
+    private void CloseTimesheetForm()
+    {
+        _showTimesheetForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveTimesheetAsync()
+    {
+        if (_timesheetForm.EmployeeId == Guid.Empty)
+        {
+            _formError = "Select an employee.";
+            return;
+        }
+        if (_timesheetForm.PeriodEnd < _timesheetForm.PeriodStart)
+        {
+            _formError = "The period cannot end before it starts.";
+            return;
+        }
+        if (_timesheetForm.HoursWorked + _timesheetForm.OvertimeHours <= 0)
+        {
+            _formError = "A timesheet must record some hours.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var body = new
+            {
+                employeeId = _timesheetForm.EmployeeId,
+                periodStart = _timesheetForm.PeriodStart.ToString("yyyy-MM-dd"),
+                periodEnd = _timesheetForm.PeriodEnd.ToString("yyyy-MM-dd"),
+                hoursWorked = _timesheetForm.HoursWorked,
+                overtimeHours = _timesheetForm.OvertimeHours,
+                notes = Clean(_timesheetForm.Notes)
+            };
+
+            if (_editingTimesheetId is null)
+            {
+                await Api.PostAsync<TimesheetItemDto>(
+                    $"/api/v1/hr/employees/{_timesheetForm.EmployeeId}/timesheets", body);
+                Notify("Timesheet logged.");
+            }
+            else
+            {
+                await Api.PutAsync<TimesheetItemDto>(
+                    $"/api/v1/hr/timesheets/{_editingTimesheetId}",
+                    new
+                    {
+                        timesheetId = _editingTimesheetId,
+                        employeeId = _timesheetForm.EmployeeId,
+                        periodStart = _timesheetForm.PeriodStart.ToString("yyyy-MM-dd"),
+                        periodEnd = _timesheetForm.PeriodEnd.ToString("yyyy-MM-dd"),
+                        hoursWorked = _timesheetForm.HoursWorked,
+                        overtimeHours = _timesheetForm.OvertimeHours,
+                        notes = Clean(_timesheetForm.Notes)
+                    });
+                Notify("Timesheet updated.");
+            }
+
+            _showTimesheetForm = false;
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task SubmitTimesheetAsync(TimesheetItemDto sheet)
+    {
+        _saving = true;
+        try
+        {
+            await Api.PostAsync<TimesheetItemDto>($"/api/v1/hr/timesheets/{sheet.Id}/submit", new { });
+            Notify("Timesheet submitted for approval.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ApproveTimesheetAsync(TimesheetItemDto sheet)
+    {
+        _saving = true;
+        try
+        {
+            await Api.PostAsync<TimesheetItemDto>($"/api/v1/hr/timesheets/{sheet.Id}/approve",
+                new { note = (string?)null });
+            Notify($"Timesheet approved for {sheet.EmployeeName}.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- decision note -------------------------------------------------
+
+    private void OpenLeaveDecision(LeaveItemDto request) =>
+        OpenDecision("leave", request.Id, request.EmployeeName);
+
+    private void OpenTimesheetDecision(TimesheetItemDto sheet) =>
+        OpenDecision("timesheet", sheet.Id, sheet.EmployeeName);
+
+    private void OpenDecision(string kind, Guid id, string subject)
+    {
+        _decisionKind = kind;
+        _decisionId = id;
+        _decisionSubject = subject;
+        _decisionNote = string.Empty;
+        _formError = null;
+    }
+
+    private void CloseDecision()
+    {
+        _decisionKind = null;
+        _decisionNote = string.Empty;
+        _formError = null;
+    }
+
+    private async Task ConfirmRejectAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_decisionNote))
+        {
+            _formError = "Enter a reason for the rejection.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            if (_decisionKind == "leave")
+            {
+                await Api.PostAsync<LeaveItemDto>($"/api/v1/hr/leave/{_decisionId}/reject",
+                    new { note = _decisionNote.Trim() });
+                Notify("Leave request rejected.", "toast-info");
+            }
+            else
+            {
+                await Api.PostAsync<TimesheetItemDto>($"/api/v1/hr/timesheets/{_decisionId}/reject",
+                    new { note = _decisionNote.Trim() });
+                Notify("Timesheet rejected.", "toast-info");
+            }
+
+            _decisionKind = null;
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- exit ----------------------------------------------------------
+
+    private void OpenExitForm()
+    {
+        _exitForm = new ExitForm { ExitDate = DateOnly.FromDateTime(DateTime.Today) };
+        _formError = null;
+        _showExitForm = true;
+    }
+
+    private void CloseExitForm()
+    {
+        _showExitForm = false;
+        _formError = null;
+    }
+
+    private async Task ExitEmployeeAsync()
+    {
+        if (_employeeDetail is null) return;
+        if (_employeeDetail.Status == "Exited")
+        {
+            _formError = "This employee has already exited.";
+            return;
+        }
+        if (_exitForm.ExitDate < _employeeDetail.HireDate)
+        {
+            _formError = "The exit date cannot precede the hire date.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_exitForm.Reason))
+        {
+            _formError = "Enter an exit reason.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _employeeDetail = await Api.PostAsync<EmployeeDto>(
+                $"/api/v1/hr/employees/{_employeeDetail.Id}/exit",
+                new { exitDate = _exitForm.ExitDate.ToString("yyyy-MM-dd"), reason = _exitForm.Reason.Trim() });
+
+            _showExitForm = false;
+            Notify("Employee exit recorded.", "toast-info");
+            await LoadEmployeeOptionsAsync();
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- helpers -------------------------------------------------------
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string OrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    private static string Date(DateOnly value) => value.ToString("dd MMM yyyy");
+
+    private static string ShortDate(DateOnly value) => value.ToString("dd MMM");
+
+    private static string MonthName(int month) => new DateOnly(2000, month, 1).ToString("MMM");
+
+    private static string Money(decimal value) => value.ToString("N2");
+
+    private static string MoneyCompact(decimal value)
+    {
+        var abs = Math.Abs(value);
+        if (abs >= 1_000_000_000)
+            return (value / 1_000_000_000m).ToString("0.##") + "B";
+        if (abs >= 1_000_000)
+            return (value / 1_000_000m).ToString("0.##") + "M";
+        if (abs >= 10_000)
+            return (value / 1_000m).ToString("0.#") + "K";
+        return value.ToString("N2");
+    }
+
+    private static int WorkDays(DateOnly start, DateOnly end)
+    {
+        if (end < start) return 0;
+
+        var days = 0;
+        for (var date = start; date <= end; date = date.AddDays(1))
+        {
+            if (date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)) days++;
+        }
+
+        return days;
+    }
+
+    private static string EmploymentLabel(string type) => type switch
+    {
+        "PartTime" => "Part time",
+        _ => type
+    };
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "InProgress" => "In progress",
+        _ => status
+    };
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class EmployeeForm
+    {
+        public string FirstName { get; set; } = string.Empty;
+        public string LastName { get; set; } = string.Empty;
+        public string? Email { get; set; }
+        public string? Phone { get; set; }
+        public string JobTitle { get; set; } = string.Empty;
+        public Guid DepartmentId { get; set; }
+        public string EmploymentType { get; set; } = "Permanent";
+        public DateOnly HireDate { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+        public decimal BaseSalary { get; set; }
+        public decimal HousingAllowance { get; set; }
+        public decimal TransportAllowance { get; set; }
+        public string Currency { get; set; } = "USD";
+        public int AnnualLeaveDays { get; set; } = 21;
+        public string? Notes { get; set; }
+    }
+
+    private sealed class LeaveForm
+    {
+        public Guid EmployeeId { get; set; }
+        public string Type { get; set; } = "Annual";
+        public DateOnly StartDate { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+        public DateOnly EndDate { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+        public string Reason { get; set; } = string.Empty;
+    }
+
+    private sealed class TimesheetForm
+    {
+        public Guid EmployeeId { get; set; }
+        public DateOnly PeriodStart { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+        public DateOnly PeriodEnd { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+        public decimal HoursWorked { get; set; } = 168m;
+        public decimal OvertimeHours { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class ExitForm
+    {
+        public DateOnly ExitDate { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+        public string Reason { get; set; } = string.Empty;
+    }
+}

@@ -5,6 +5,7 @@ using Rems.Core.Persistence;
 using Rems.Modules.Accounting.Domain;
 using Rems.Modules.Budgeting.Domain;
 using Rems.Modules.Assets.Domain;
+using Rems.Modules.Hr.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Customers.Domain;
 using Rems.Modules.Inventory.Domain;
@@ -97,6 +98,11 @@ public sealed class RemsDbContext(
     public DbSet<Asset> Assets => Set<Asset>();
     public DbSet<MaintenanceRecord> MaintenanceRecords => Set<MaintenanceRecord>();
 
+    public DbSet<Department> Departments => Set<Department>();
+    public DbSet<Employee> Employees => Set<Employee>();
+    public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
+    public DbSet<Timesheet> Timesheets => Set<Timesheet>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -114,6 +120,7 @@ public sealed class RemsDbContext(
         ConfigureInvestment(modelBuilder);
         ConfigureBudgeting(modelBuilder);
         ConfigureAssets(modelBuilder);
+        ConfigureHr(modelBuilder);
 
         ApplySoftDeleteAndConcurrency(modelBuilder);
     }
@@ -1221,7 +1228,86 @@ public sealed class RemsDbContext(
         });
     }
 
-    private static void ApplySoftDeleteAndConcurrency(ModelBuilder modelBuilder)    {
+    private static void ConfigureHr(ModelBuilder b)
+    {
+        b.Entity<Department>(e =>
+        {
+            e.ToTable("Departments", "hr");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(16).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(400);
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasIndex(x => x.Name);
+        });
+
+        b.Entity<Employee>(e =>
+        {
+            e.ToTable("Employees", "hr");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(20).IsRequired();
+            e.Property(x => x.FirstName).HasMaxLength(80).IsRequired();
+            e.Property(x => x.LastName).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Email).HasMaxLength(160);
+            e.Property(x => x.Phone).HasMaxLength(40);
+            e.Property(x => x.JobTitle).HasMaxLength(120).IsRequired();
+            e.Property(x => x.EmploymentType).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.HireDate).HasColumnType("date");
+            e.Property(x => x.ExitDate).HasColumnType("date");
+            e.Property(x => x.ExitReason).HasMaxLength(300);
+            e.Property(x => x.BaseSalary).HasPrecision(18, 2);
+            e.Property(x => x.HousingAllowance).HasPrecision(18, 2);
+            e.Property(x => x.TransportAllowance).HasPrecision(18, 2);
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(800);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Email);
+            e.HasIndex(x => x.DepartmentId);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.HireDate);
+            e.HasOne(x => x.Department).WithMany(d => d.Employees)
+                .HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Leave).WithOne(l => l.Employee!)
+                .HasForeignKey(l => l.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Timesheets).WithOne(t => t.Employee!)
+                .HasForeignKey(t => t.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<LeaveRequest>(e =>
+        {
+            e.ToTable("LeaveRequests", "hr");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.StartDate).HasColumnType("date");
+            e.Property(x => x.EndDate).HasColumnType("date");
+            e.Property(x => x.Reason).HasMaxLength(400).IsRequired();
+            e.Property(x => x.DecisionNote).HasMaxLength(300);
+            e.HasIndex(x => x.EmployeeId);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.StartDate);
+        });
+
+        b.Entity<Timesheet>(e =>
+        {
+            e.ToTable("Timesheets", "hr");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.PeriodStart).HasColumnType("date");
+            e.Property(x => x.PeriodEnd).HasColumnType("date");
+            e.Property(x => x.HoursWorked).HasPrecision(18, 2);
+            e.Property(x => x.OvertimeHours).HasPrecision(18, 2);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Notes).HasMaxLength(600);
+            e.Property(x => x.DecisionNote).HasMaxLength(300);
+            e.HasIndex(x => x.EmployeeId);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.PeriodStart);
+        });
+    }
+
+    private static void ApplySoftDeleteAndConcurrency(ModelBuilder modelBuilder)
+    {
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
         {
             if (!typeof(Entity).IsAssignableFrom(entityType.ClrType)) continue;

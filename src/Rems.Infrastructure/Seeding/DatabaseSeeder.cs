@@ -8,6 +8,7 @@ using Rems.Modules.Accounting.Domain;
 using Rems.Modules.Budgeting.Domain;
 using Rems.Modules.Assets.Domain;
 using Rems.Modules.Crm.Domain;
+using Rems.Modules.Hr.Domain;
 using Rems.Modules.Customers.Domain;
 using Rems.Modules.Inventory.Domain;
 using Rems.Modules.Investment.Domain;
@@ -146,6 +147,9 @@ public sealed class DatabaseSeeder(
             new RoleDefinition("ASSET_MANAGER", "Asset Manager",
                 "Maintain the fixed-asset register, depreciation and maintenance schedule.",
                 ["assets.*"], ["assets"]),
+            new RoleDefinition("HR_MANAGER", "HR Manager",
+                "Employee records, departments, leave decisions, timesheets and payroll preparation.",
+                ["hr.*"], ["hr"]),
             new RoleDefinition("AUDITOR", "Auditor",
                 "Read-only across every module plus audit evidence.",
                 [.. readPermissions, "core.audit.*"], ["*"]),
@@ -234,6 +238,9 @@ public sealed class DatabaseSeeder(
 
         await EnsureUserAsync("assets@rems.local", "Juma Mwakalinga", "Asset Manager",
             "ASSET_MANAGER", isSystemAdmin: false, modules: ["assets"], denies: [], roles, ct);
+
+        await EnsureUserAsync("hr@rems.local", "Amina Msuya", "HR Manager",
+            "HR_MANAGER", isSystemAdmin: false, modules: ["hr"], denies: [], roles, ct);
 
         await EnsureUserAsync("auditor@rems.local", "Amina Hassan", "Internal Auditor",
             "AUDITOR", isSystemAdmin: false, modules: ["*"], denies: [], roles, ct);
@@ -409,6 +416,11 @@ public sealed class DatabaseSeeder(
         if (!await db.Assets.AnyAsync(ct))
         {
             await SeedAssetsAsync(ct);
+        }
+
+        if (!await db.Employees.AnyAsync(ct))
+        {
+            await SeedHrAsync(ct);
         }
     }
 
@@ -1818,7 +1830,167 @@ public sealed class DatabaseSeeder(
         await db.SaveChangesAsync(ct);
     }
 
-    private static IEnumerable<string> ExpandPermissions(IEnumerable<string> patterns)    {
+    private async Task SeedHrAsync(CancellationToken ct)
+    {
+        var today = clock.Today;
+
+        DateTimeOffset At(DateOnly date) =>
+            new(date.ToDateTime(new TimeOnly(9, 0)), TimeSpan.Zero);
+
+        var departments = new Dictionary<string, Department>(StringComparer.OrdinalIgnoreCase);
+
+        Department NewDepartment(string code, string name, string description)
+        {
+            var department = Department.Create(code, name, description);
+            db.Departments.Add(department);
+            departments[code] = department;
+            return department;
+        }
+
+        NewDepartment("FIN", "Finance", "Accounting, treasury, payroll and financial reporting.");
+        NewDepartment("SAL", "Sales", "Revenue, quotations, contracts and customer acquisition.");
+        NewDepartment("OPS", "Operations", "Estate operations, facilities and security.");
+        NewDepartment("PRJ", "Projects", "Development delivery, site engineering and quality control.");
+        NewDepartment("CCR", "Customer Care", "Post-sale care, service requests and customer contact.");
+        NewDepartment("HRM", "Human Resources", "People operations, payroll preparation and compliance.");
+        NewDepartment("IT", "Information Technology", "Infrastructure, applications and information security.");
+
+        Employee NewEmployee(string number, string firstName, string lastName, string jobTitle,
+            string department, EmploymentType type, DateOnly hired, decimal baseSalary,
+            decimal housing, decimal transport, int leaveDays, string? email = null,
+            string? phone = null, string? notes = null)
+        {
+            var employee = Employee.Create(number, firstName, lastName,
+                email ?? $"{firstName.ToLowerInvariant()}.{lastName.ToLowerInvariant()}@rems.local",
+                phone, jobTitle, departments[department].Id, type, hired, baseSalary, housing,
+                transport, "USD", leaveDays, notes);
+            db.Employees.Add(employee);
+            return employee;
+        }
+
+        var sarah = NewEmployee("EMP-0001", "Sarah", "Mwakalinga", "Finance Manager", "FIN",
+            EmploymentType.Permanent, new DateOnly(2019, 3, 4), 4_200m, 840m, 320m, 24,
+            phone: "+255 754 110 221", notes: "Holds signing authority up to 50,000 USD.");
+        var peter = NewEmployee("EMP-0002", "Peter", "Mushi", "Accountant", "FIN",
+            EmploymentType.Permanent, new DateOnly(2020, 7, 13), 2_600m, 520m, 260m, 21,
+            phone: "+255 754 110 222");
+        var rehema = NewEmployee("EMP-0003", "Rehema", "Mwansasu", "Sales Director", "SAL",
+            EmploymentType.Permanent, new DateOnly(2018, 5, 21), 4_600m, 920m, 380m, 24,
+            phone: "+255 754 110 223", notes: "Carries the quarterly contracted-value target.");
+        var baraka = NewEmployee("EMP-0004", "Baraka", "Lyimo", "Sales Executive", "SAL",
+            EmploymentType.Contract, new DateOnly(2023, 5, 15), 2_400m, 480m, 240m, 18,
+            phone: "+255 754 110 224");
+        var emmanuel = NewEmployee("EMP-0005", "Emmanuel", "Kessy", "Operations Manager", "OPS",
+            EmploymentType.Permanent, new DateOnly(2019, 9, 3), 3_600m, 720m, 300m, 24,
+            phone: "+255 754 110 225");
+        var fatuma = NewEmployee("EMP-0006", "Fatuma", "Abdallah", "Facilities Coordinator", "OPS",
+            EmploymentType.Permanent, new DateOnly(2021, 4, 12), 2_100m, 420m, 210m, 21,
+            phone: "+255 754 110 226");
+        var christopher = NewEmployee("EMP-0007", "Christopher", "Mwita", "Project Manager", "PRJ",
+            EmploymentType.Permanent, new DateOnly(2020, 2, 10), 4_000m, 800m, 340m, 24,
+            phone: "+255 754 110 227", notes: "Responsible for Palm Grove Estate phases 2 and 3.");
+        var neema = NewEmployee("EMP-0008", "Neema", "Chuwa", "Site Engineer", "PRJ",
+            EmploymentType.Permanent, new DateOnly(2022, 8, 16), 2_800m, 560m, 280m, 21,
+            phone: "+255 754 110 228");
+        var zawadi = NewEmployee("EMP-0009", "Zawadi", "Mushi", "Customer Care Lead", "CCR",
+            EmploymentType.Permanent, new DateOnly(2021, 10, 4), 2_000m, 400m, 200m, 21,
+            phone: "+255 754 110 229");
+        var amani = NewEmployee("EMP-0010", "Amani", "Kileo", "Customer Care Agent", "CCR",
+            EmploymentType.PartTime, new DateOnly(2024, 6, 3), 1_500m, 300m, 150m, 15,
+            phone: "+255 754 110 230");
+        var henry = NewEmployee("EMP-0011", "Henry", "Mwaikambo", "HR Officer", "HRM",
+            EmploymentType.Permanent, new DateOnly(2022, 3, 21), 2_400m, 480m, 240m, 21,
+            phone: "+255 754 110 231", notes: "Owns the monthly payroll input pack.");
+        var yusuf = NewEmployee("EMP-0012", "Yusuf", "Mwenda", "IT Support Officer", "IT",
+            EmploymentType.Permanent, new DateOnly(2023, 2, 6), 2_300m, 460m, 230m, 21,
+            phone: "+255 754 110 232");
+        var glory = NewEmployee("EMP-0013", "Glory", "Shayo", "Systems Administrator", "IT",
+            EmploymentType.Contract, new DateOnly(2021, 11, 15), 2_700m, 540m, 270m, 18,
+            phone: "+255 754 110 233");
+
+        // Pending decisions for the HR manager's approval queue.
+        var festive = christopher.RequestLeave(LeaveType.Annual,
+            new DateOnly(2026, 12, 21), new DateOnly(2026, 12, 31),
+            "Annual leave over the festive season with family upcountry.");
+        peter.RequestLeave(LeaveType.Sick,
+            today.AddDays(1), today.AddDays(2),
+            "Medical review and follow-up at the clinic.");
+
+        // Approved leave, including one that covers today and one unpaid block this month.
+        emmanuel.RequestLeave(LeaveType.Annual,
+            new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18), "Annual leave.").Approve(
+            At(new DateOnly(2026, 11, 28)), null);
+        sarah.RequestLeave(LeaveType.Annual,
+            new DateOnly(2026, 8, 3), new DateOnly(2026, 8, 14),
+            "Annual leave, booked in January.").Approve(At(new DateOnly(2026, 7, 20)), null);
+        var unpaid = baraka.RequestLeave(LeaveType.Unpaid,
+            new DateOnly(2026, 12, 7), new DateOnly(2026, 12, 11),
+            "Unpaid leave for a family matter.");
+        unpaid.Approve(At(new DateOnly(2026, 11, 26)), "Approved without pay.");
+        zawadi.RequestLeave(LeaveType.Sick,
+            new DateOnly(2026, 10, 5), new DateOnly(2026, 10, 6),
+            "Malaria treatment and recovery.").Approve(At(new DateOnly(2026, 10, 5)), null);
+
+        // Rejected and cancelled requests keep their decision evidence.
+        yusuf.RequestLeave(LeaveType.Annual,
+            new DateOnly(2026, 11, 23), new DateOnly(2026, 11, 27),
+            "Short break before the year-end release.").Reject(At(new DateOnly(2026, 11, 16)),
+            "Quarter-end IT change freeze; please rebook after the release.");
+        fatuma.RequestLeave(LeaveType.Compassionate,
+            new DateOnly(2026, 9, 14), new DateOnly(2026, 9, 15),
+            "Family bereavement.").Cancel();
+
+        // Nine timesheets across draft, submitted, approved and rejected states.
+        void Approved(Timesheet sheet, DateOnly submitted, DateOnly decided, string? note = null)
+        {
+            sheet.Submit(At(submitted));
+            sheet.Approve(At(decided), note);
+        }
+
+        void Submitted(Timesheet sheet, DateOnly submitted) => sheet.Submit(At(submitted));
+
+        Approved(sarah.LogTimesheet(new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31),
+            176m, 0m, "Month-end close completed on 4 November."),
+            new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 3));
+
+        Submitted(peter.LogTimesheet(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30),
+            168m, 4m, "Includes the two evenings spent on the audit pack."),
+            new DateOnly(2026, 12, 1));
+
+        Submitted(baraka.LogTimesheet(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30),
+            160m, 12m, "Weekend viewings on 7, 14 and 21 November."),
+            new DateOnly(2026, 12, 2));
+
+        Approved(emmanuel.LogTimesheet(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30),
+            168m, 0m, null), new DateOnly(2026, 11, 30), new DateOnly(2026, 12, 1));
+
+        fatuma.LogTimesheet(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30),
+            168m, 6m, "Two Saturday security walk-throughs.");
+
+        Approved(christopher.LogTimesheet(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30),
+            176m, 8m, "Site handover inspections at phase 2."),
+            new DateOnly(2026, 11, 30), new DateOnly(2026, 12, 1),
+            "Overtime approved for the phase 2 inspections.");
+
+        var neemaSheet = neema.LogTimesheet(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30),
+            160m, 0m, null);
+        neemaSheet.Submit(At(new DateOnly(2026, 12, 1)));
+        neemaSheet.Reject(At(new DateOnly(2026, 12, 2)),
+            "Timesheet is missing site diary references for 12 and 19 November.");
+
+        Approved(henry.LogTimesheet(new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31),
+            168m, 0m, null), new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 2));
+
+        yusuf.LogTimesheet(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30),
+            168m, 2m, "Two evenings of after-hours support.");
+
+        glory.Exit(new DateOnly(2026, 11, 30), "End of fixed-term contract.");
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static IEnumerable<string> ExpandPermissions(IEnumerable<string> patterns)
+    {
         foreach (var pattern in patterns)
         {
             if (pattern is "*")

@@ -27,6 +27,7 @@
 | 1.3 | 13 Dec 2026 | Product Office | Investment delivered; scope, module map, requirements, data model, seed and API surface updated |
 | 1.4 | 15 Dec 2026 | Product Office | Budgeting delivered; scope, module map, requirements, data model, seed and API surface updated |
 | 1.5 | 15 Dec 2026 | Product Office | Assets delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
+| 1.6 | 16 Dec 2026 | Product Office | People / HR delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 
 ### Approval
 
@@ -77,15 +78,17 @@ manager and an auditor see different applications built from the same product.
     lifecycle, posted-actual variance and a planning dashboard.
 11. **Assets** — fixed-asset register, straight-line depreciation, maintenance scheduling and
     disposal, with a facilities dashboard.
+12. **People / HR** — department and employee records, employee lifecycle, leave requests,
+    timesheets, monthly payroll preparation and a people dashboard.
 
-The remaining eight catalogue modules — HR, Documents, Messaging, Marketing, Workspace,
-Help Desk, Reports and Settings — are registered in the module and permission catalogues and are
+The remaining seven catalogue modules — Documents, Messaging, Marketing, Workspace, Help Desk,
+Reports and Settings — are registered in the module and permission catalogues and are
 deliberately routed to a roadmap screen until they are built. Their permissions can already be
 composed into roles.
 
 The business outcome is a single source of truth in which **every plot, quotation, contract,
-instalment, stock movement, capital movement, asset and maintenance change, customer interaction
-and access change is attributable, permissioned and audited**.
+instalment, stock movement, capital movement, asset and maintenance change, leave and timesheet
+decision, customer interaction and access change is attributable, permissioned and audited**.
 
 ---
 
@@ -167,6 +170,7 @@ slow approvals, failed audits and no executive visibility.
 | Investment | Investors, investment vehicles, commitments, pro-rata capital calls, distributions, fund dashboard |
 | Budgeting | Fiscal-year budgets, planning lines by GL account, approval and activation, posted-actual variance, planning dashboard |
 | Assets | Fixed-asset register, straight-line depreciation, maintenance scheduling and lifecycle, disposal, facilities dashboard |
+| People / HR | Departments, employee master and lifecycle, leave requests and decisions, timesheets and decisions, monthly payroll preparation, people dashboard |
 | Security | Server-side module and permission enforcement, deny precedence, sensitive-field masking |
 | Audit | Hash-chained audit rows for every material change, with filters and verification |
 | UX | Responsive Blazor client, custom design system, white sidebar and card surfaces, teal/amber brand |
@@ -203,13 +207,17 @@ They are documented as roadmap items, not delivered behaviour.
 - Component and revaluation accounting, impairment review, depreciation posting to the general
   ledger, maintenance work orders with parts and labour, downtime tracking, asset transfers
   between custodians and locations, and barcode/QR tagging for assets.
+- Statutory payroll filing, payslips and payment instructions, tax and statutory deductions,
+  benefit administration, recruitment and appraisal workflows, training records, roster and shift
+  scheduling, and employee self-service for people / HR.
 
 ### 3.3 Out of scope — all phases
 
 - Multitenancy, tenant isolation and per-tenant databases. The product is single-organisation in
   this phase; one deployment serves one organisation.
 - Full construction ERP (BoQ estimating, BIM, MRP).
-- Statutory payroll filing for every jurisdiction.
+- Statutory payroll filing for every jurisdiction; a single-jurisdiction payroll worksheet and
+  attendance integration are Phase 3.
 - Native iOS/Android applications. The responsive web client is the delivery channel.
 - Blockchain title registry or AI underwriting.
 
@@ -225,6 +233,7 @@ They are documented as roadmap items, not delivered behaviour.
 | Sales reads other modules through Dapper/contracts | Avoids assembly references between modules and keeps read models fast |
 | Accounting is a separate vertical-slice module | Keeps the ledger, receivables and journals isolated behind a narrow contract; contract-to-invoice automation can follow without coupling Sales to ledger internals |
 | Procurement is a separate vertical-slice module | Owns vendors, orders and receipts behind a narrow contract; supplier invoicing and three-way matching can attach later without coupling Accounting to procurement internals |
+| People / HR is a separate vertical-slice module | Owns the employee record, leave and time evidence and payroll preparation behind a narrow contract; statutory payroll and general-ledger posting can attach later without coupling the ledger to HR internals |
 
 ---
 
@@ -259,6 +268,7 @@ They are documented as roadmap items, not delivered behaviour.
 | **Customer Care Officer** | Customers | Onboard, verify KYC, log interactions, resolve care issues |
 | **Budget Manager** | Budgeting | Prepare fiscal-year budgets, submit for approval and monitor variance |
 | **Asset Manager** | Assets | Maintain the fixed-asset register, track depreciation, schedule and close maintenance, and record disposals |
+| **HR Manager** | People / HR | Maintain department and employee records, decide leave, review timesheets and prepare monthly payroll |
 | **Auditor** | Core (read) | Trace every change; verify hash chain; review access |
 | **System Administrator** | Core | Create users, compose roles, assign modules, configure branding |
 
@@ -273,6 +283,7 @@ They are documented as roadmap items, not delivered behaviour.
 | `fund@rems.local` | Fund Manager | Investment only |
 | `budget@rems.local` | Budget Manager | Budgeting only |
 | `assets@rems.local` | Asset Manager | Assets only |
+| `hr@rems.local` | HR Manager | People / HR only |
 | `care@rems.local` | Sales Representative with explicit allow-list | Customers only; sensitive fields masked by default |
 
 ---
@@ -306,7 +317,7 @@ financial agreement that binds the two.
 | 9 | Investment | `investment` | `ivs` | `/investment` | Implemented |
 | 10 | Budgeting | `budgeting` | `bud` | `/budgeting` | Implemented |
 | 11 | Assets | `assets` | `ast` | `/assets` | Implemented |
-| 12 | People / HR | `hr` | future | `/people` | Planned |
+| 12 | People / HR | `hr` | `hr` | `/people` | Implemented |
 | 13 | Documents | `documents` | future | `/documents` | Planned |
 | 14 | Messaging | `messaging` | future | `/messaging` | Planned |
 | 15 | Marketing | `marketing` | future | `/marketing` | Planned |
@@ -324,9 +335,9 @@ Blazor WebAssembly client
 ASP.NET Core Web API (minimal APIs, JWT)
         │
         ├── Core (identity, access, audit, dispatcher, dashboard)
-        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets)
+        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR)
         ├── Infrastructure (EF Core, Dapper, migrations, seeding, interceptors)
-        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast)
+        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr)
 ```
 
 - **Vertical slices**: each feature contains its command/query, validator, handler and DTOs.
@@ -774,7 +785,61 @@ is derived from the register, never posted or stored as an editable balance.
 | FR-AST-025 | Dashboard shows total cost, net book value, accumulated depreciation and open maintenance, cost by category, maintenance spend by month, recent additions and upcoming jobs. | Should | Implemented |
 | FR-AST-026 | Work orders with parts and labour, downtime tracking, recurring schedules and meter-based servicing. | Could | Planned |
 
-### 6.13 Audit and compliance
+### 6.13 People / HR (`hr`)
+
+People / HR owns the employment record: who works for the organisation, in which department, what
+they are entitled to, when they are on leave, what time they have worked and what the current
+month costs before statutory deductions. Payroll figures are derived from the employee record and
+approved leave, never stored as editable balances.
+
+#### 6.13.1 Departments and employees
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-HR-001 | Maintain departments with a unique upper-case code, name, description and active flag. | Must | Implemented |
+| FR-HR-002 | Maintain an employee with a generated `EMP-####` number, first and last name, optional email, phone and notes, job title, department, employment type (Permanent, Contract, PartTime, Intern, Consultant), hire date, base salary, housing and transport allowances, currency and annual leave entitlement. | Must | Implemented |
+| FR-HR-003 | Reject a missing name, job title or department, a future-only hire date, a non-positive base salary, negative allowances, leave entitlement outside 0–60 days and a duplicate email. | Must | Implemented |
+| FR-HR-004 | Employee lifecycle: Active ⇄ Suspended → Exited. An exited employee keeps their history but can no longer be edited, suspended, resumed, given leave or given a timesheet. | Must | Implemented |
+| FR-HR-005 | Exit records an exit date on or after the hire date and a mandatory reason. | Must | Implemented |
+| FR-HR-006 | List employees with search and department and status filters, showing role, department, derived monthly gross, status and a detail action. | Must | Implemented |
+| FR-HR-007 | Employee detail shows status, employment, hire date, contact details, salary components, derived monthly gross, leave entitlement, leave taken and leave remaining, plus leave and timesheet history. | Must | Implemented |
+| FR-HR-008 | Recruitment, appraisal, training and benefit administration workflows. | Could | Planned |
+
+#### 6.13.2 Leave
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-HR-020 | Request leave for an employee with a type (Annual, Sick, Maternity, Paternity, Unpaid, Compassionate, Study), start and end date, and a mandatory reason. | Must | Implemented |
+| FR-HR-021 | Count leave in Monday-to-Friday working days, require at least one working day, and reject a start before the hire date. | Must | Implemented |
+| FR-HR-022 | Leave lifecycle: Pending → Approved or Rejected; Pending or Approved → Cancelled; decisions record the time, approver and an optional note, and rejection requires a note. | Must | Implemented |
+| FR-HR-023 | Only approved annual leave counts towards leave taken and remaining for the leave year. | Must | Implemented |
+| FR-HR-024 | List leave across employees with search and status filters, showing type, period, working days, status and the actions allowed by the user's permissions. | Must | Implemented |
+| FR-HR-025 | Leave history is visible on the employee detail with a shortcut to request leave for that employee. | Should | Implemented |
+
+#### 6.13.3 Timesheets
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-HR-040 | Log a timesheet for an employee with a period start and end, regular hours, overtime hours and optional notes. | Must | Implemented |
+| FR-HR-041 | Reject a reversed period, a period before the hire date, regular hours outside 0–400, overtime outside 0–200 and a total of zero hours. | Must | Implemented |
+| FR-HR-042 | Timesheet lifecycle: Draft → Submitted → Approved or Rejected. Only a draft can be edited; a rejected sheet is terminal. | Must | Implemented |
+| FR-HR-043 | Submit records the submission time; approval or rejection requires the submitted state and rejection requires a note. | Must | Implemented |
+| FR-HR-044 | List timesheets with search and status filters, showing period, regular and overtime hours, status and the actions allowed by the user's permissions. | Must | Implemented |
+
+#### 6.13.4 Payroll preparation and dashboard
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-HR-060 | Derive monthly gross as base salary plus housing and transport allowances. | Must | Implemented |
+| FR-HR-061 | Derive the unpaid deduction as gross ÷ working days in the month × unpaid working days in the month, using approved Unpaid leave that overlaps the month, capped at gross. | Must | Implemented |
+| FR-HR-062 | Derive net payable as gross less the unpaid deduction; never store payroll totals. | Must | Implemented |
+| FR-HR-063 | Show a payroll month (month and year selectors) with working days, headcount, gross, unpaid days, deductions and net payable, searchable by employee. | Must | Implemented |
+| FR-HR-064 | Treat an employee as in payroll for a month when they have not exited or their exit date falls within that month. | Must | Implemented |
+| FR-HR-065 | Dashboard shows headcount (active and suspended), monthly payroll, employees on leave today and open timesheets (draft and submitted), headcount by department, leave working days by month, recent leave and timesheets awaiting review. | Should | Implemented |
+| FR-HR-066 | Statutory payroll filing, payslips, payment instructions, tax and statutory deductions, and general-ledger posting of payroll. | Should | Planned |
+| FR-HR-067 | Roster, shift and attendance-device integration with overtime rules. | Could | Planned |
+
+### 6.14 Audit and compliance
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -788,7 +853,7 @@ is derived from the register, never posted or stored as an editable balance.
 | FR-AUD-008 | Domain events are written to an outbox in the same transaction as the change. | Should | Implemented |
 | FR-AUD-009 | Audit retention and legal hold policies are configurable. | Could | Planned |
 
-### 6.14 Reporting and analytics
+### 6.15 Reporting and analytics
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -800,15 +865,14 @@ is derived from the register, never posted or stored as an editable balance.
 | FR-RPT-006 | Saved report views, scheduling and a KPI library. | Could | Planned |
 | FR-RPT-007 | Collections ageing, cancellation analysis, discount analysis, price realisation and backlog reports. | Should | Planned |
 
-### 6.15 Future modules
+### 6.16 Future modules
 
-The remaining eight modules are represented in the catalogue with names, short codes, routes,
+The remaining seven modules are represented in the catalogue with names, short codes, routes,
 descriptions and baseline permissions. Selecting one when granted routes to a roadmap screen.
 Each will be delivered as a vertical-slice module with its own schema, contract and audit trail.
 
 | Module | First-release intent (roadmap) |
 |---|---|
-| HR | Employees, leave, timesheets, payroll preparation |
 | Documents | Library, versions, templates, retention, e-signature |
 | Messaging | Email/SMS/WhatsApp templates, queues, delivery status |
 | Marketing | Campaigns, audiences, attribution, channel ROI |
@@ -817,7 +881,7 @@ Each will be delivered as a vertical-slice module with its own schema, contract 
 | Reports | KPI library, saved views, scheduled exports, board packs |
 | Settings | Lookups, sequences, custom fields, localisation |
 
-### 6.16 User experience requirements
+### 6.17 User experience requirements
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -1038,6 +1102,33 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 8. Totals on the dashboard (cost, accumulated depreciation, net book value, maintenance spend) are
    derived from the register and maintenance records, never stored.
 
+### 7.11 People / HR rules
+
+1. An employee number (`EMP-####`) is generated as the highest existing number plus one, stored in
+   upper case and never reused while the record exists. Department codes are unique and upper case.
+2. An employee must have a first and last name, a job title, a department, a hire date, a positive
+   base salary and a leave entitlement of 0–60 days. Allowances cannot be negative and an email
+   address can belong to only one employee.
+3. An employee is Active on creation, may be Suspended and resumed, and becomes Exited through an
+   exit that requires a date on or after the hire date and a reason. Exited is terminal: the record
+   can no longer be edited, suspended, resumed, given leave or given a timesheet.
+4. Leave is counted in Monday-to-Friday working days. A request must cover at least one working
+   day, start on or after the hire date, have an end date on or after its start and carry a reason.
+5. Leave runs Pending → Approved or Rejected; Pending or Approved leave may be Cancelled. A
+   decision can be made once, records the time, the approver and an optional note, and rejection
+   requires a note. Only approved annual leave counts towards leave taken in the leave year.
+6. A timesheet must have a period end on or after its start, start on or after the hire date, 0–400
+   regular hours, 0–200 overtime hours and a positive total. Only a Draft timesheet can be edited.
+7. Timesheets run Draft → Submitted → Approved or Rejected. Approval or rejection requires the
+   Submitted state and rejection requires a note; a decided timesheet is terminal.
+8. Gross is base salary plus housing and transport allowances. The unpaid deduction is gross ÷
+   working days in the month × approved unpaid working days overlapping the month, capped at gross.
+   Net payable is gross less the deduction.
+9. An employee belongs to a payroll month when the hire date is on or before the month end and the
+   exit date is empty or on or after the month start.
+10. Payroll, dashboard and detail totals are always derived from the employee record, approved
+    leave and timesheets, never stored as editable balances.
+
 ---
 
 ## 8. Data requirements
@@ -1058,6 +1149,7 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 | `ivs` | Investment | Investors, investment vehicles, commitments, capital calls and lines, distributions and lines |
 | `bud` | Budgeting | Budgets and budget lines |
 | `ast` | Assets | Assets and maintenance records |
+| `hr` | People / HR | Departments, employees, leave requests and timesheets |
 
 No module writes another module's tables directly. Cross-module reads use Dapper projections or
 core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
@@ -1176,7 +1268,16 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | `Asset` | Number, name, category, location, custodian, serial number, purchase date/cost, currency, useful life, salvage value, status, notes, disposal time/proceeds/reason, maintenance records |
 | `MaintenanceRecord` | Asset, description, type, status, scheduled date, started/completed times, vendor, cost, notes |
 
-### 8.13 Numbering
+### 8.13 People / HR entities
+
+| Entity | Key attributes |
+|---|---|
+| `Department` | Code, name, description, active flag, employees |
+| `Employee` | Number, first/last name, email, phone, job title, department, employment type, hire date, base salary, housing/transport allowances, currency, annual leave days, status, exit date/reason, notes, leave requests, timesheets |
+| `LeaveRequest` | Employee, type, start/end date, working days, reason, status, decided time/by, decision note |
+| `Timesheet` | Employee, period start/end, regular hours, overtime hours, notes, status, submitted time, decided time/by, decision note |
+
+### 8.14 Numbering
 
 | Record | Format | Generation |
 |---|---|---|
@@ -1200,11 +1301,12 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | Distribution | `DST-YYYY-####` | Per year, atomic sequence |
 | Budget | `BUD-YYYY-####` | Per year, atomic sequence |
 | Asset | `AST-YYYY-####` | Per purchase year, atomic sequence |
+| Employee | `EMP-####` | Per organisation, next number after the highest existing |
 | Reservation | Module-defined reference | Per organisation |
 
 Numbers are immutable, unique and never reused, including after cancellation.
 
-### 8.14 Audit and history
+### 8.15 Audit and history
 
 - Every change writes an audit row through a `SaveChangesInterceptor`.
 - Rows include `PrevHash` and `RowHash`; the next row's previous hash must equal the prior row's
@@ -1212,10 +1314,10 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Verification walks the chain in order and reports the first mismatch.
 - Old and new values are JSON; sensitive fields are masked before writing.
 - Audit rows are append-only; no update or delete path exists in the application.
-- Plot status history, KYC decisions, payment receipts and contract lifecycle timestamps provide
-  business-level history in addition to the audit chain.
+- Plot status history, KYC decisions, payment receipts, contract lifecycle timestamps, and leave
+  and timesheet decisions provide business-level history in addition to the audit chain.
 
-### 8.15 Concurrency and integrity
+### 8.16 Concurrency and integrity
 
 - Aggregate roots carry a row version for optimistic concurrency.
 - Unique filtered indexes prevent a second live contract for the same plot.
@@ -1225,7 +1327,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Transactions cover multi-table writes (contract + lines, plan + instalments, payment +
   receipt).
 
-### 8.16 Sensitive data
+### 8.17 Sensitive data
 
 | Data | At rest | In API | In audit |
 |---|---|---|---|
@@ -1235,7 +1337,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 | Password | ASP.NET Core password hash | Never returned | Never logged |
 | JWT signing key | Configuration/secret store | Never returned | Never logged |
 
-### 8.17 Retention
+### 8.18 Retention
 
 - Business records (contracts, payments, KYC decisions, audit) are retained for the statutory
   period defined by the organisation, with legal hold support planned.
@@ -1598,7 +1700,19 @@ auditable.
 - [x] The assets dashboard shows cost, depreciation and maintenance figures with bar/line charts.
 - [x] An asset manager can use Assets while ledger and sales APIs return 403.
 
-### 16.9 Non-functional exit criteria
+### 16.9 People / HR
+
+- [x] A department and an employee can be created, and the employee receives a generated `EMP-` number.
+- [x] Employee profile validation rejects impossible economics, missing identity and duplicate email.
+- [x] An employee can be suspended, resumed and exited; an exited employee cannot be edited, given leave or given a timesheet.
+- [x] Leave is counted in Monday-to-Friday working days and follows Pending → Approved/Rejected or Cancelled.
+- [x] Rejection requires a note and only approved annual leave counts towards leave taken.
+- [x] A timesheet can be logged, edited as a draft, submitted and approved or rejected, with a reason on rejection.
+- [x] Payroll prorates approved unpaid leave across the month's working days, caps the deduction at gross and derives net payable.
+- [x] The people dashboard shows headcount, monthly payroll, leave today and open timesheets with bar/line charts.
+- [x] An HR manager can use People while ledger, procurement and sales APIs return 403.
+
+### 16.10 Non-functional exit criteria
 
 - [ ] Load test confirms p95 latency targets at the agreed working set.
 - [ ] Penetration test confirms no module or permission bypass.
@@ -1614,9 +1728,9 @@ auditable.
 
 | Phase | Scope | Exit |
 |---|---|---|
-| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, audit | Implemented and smoke-verified |
+| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, audit | Implemented and smoke-verified |
 | **Phase 2 - Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, notifications, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
-| **Phase 3 - Operate** | RFQs and supplier invoices, Workspace, HR | Project cost and operations integrated |
+| **Phase 3 - Operate** | RFQs and supplier invoices, Workspace, statutory payroll and attendance | Project cost, people and operations integrated |
 | **Phase 4 — Grow** | Marketing, Help Desk, Messaging, Reports, Settings | Full nineteen-module suite |
 
 Each phase must preserve the access model, audit chain and module boundaries. No phase may
@@ -1640,27 +1754,36 @@ introduce a repository layer or a monetised runtime dependency.
 | **Contract** | Legally binding sale or lease agreement |
 | **CQRS** | Command/query separation used by the vertical slices |
 | **Deny wins** | An explicit deny overrides any grant |
+| **Department** | Organisational unit that groups employees for payroll and reporting |
 | **Development** | A property project containing phases, blocks and plots |
 | **Dispatcher** | In-house request pipeline replacing MediatR |
 | **Distribution** | Income, capital or exit payment from a vehicle to its investors |
 | **Dunning** | Structured reminder and escalation process for overdue amounts |
 | **Effective modules** | The modules a user can actually access after role and direct assignment |
+| **Employee** | A person employed by the organisation, with a generated number, department, salary and lifecycle status |
+| **Gross pay** | Base salary plus housing and transport allowances for a payroll month |
 | **Instalment** | One scheduled amount due under a payment plan |
 | **Investment vehicle** | Fund or project through which investors commit capital |
 | **Investor** | Individual or institution that commits capital to a vehicle |
 | **KYC** | Know-your-customer identity verification |
+| **Leave request** | An employee's dated request for annual, sick, unpaid or other leave, counted in working days |
 | **Maintenance record** | A preventive, corrective or inspection job scheduled against an asset |
 | **Module** | Independently assignable business capability with its own schema and API |
 | **Net book value** | Asset cost less accumulated depreciation; also called carrying value |
+| **Net payable** | Gross pay less the unpaid-leave deduction for a payroll month |
 | **Outbox** | Table holding domain events written in the same transaction as the change |
 | **Payment plan** | Deposit plus instalment schedule for a contract |
+| **Payroll** | The derived monthly cost of employment per employee, before statutory deductions |
 | **Plot** | Sellable land parcel within a development |
 | **Quote** | Priced offer with validity and lines |
 | **Reservation** | Time-bound hold on a plot |
 | **Slice** | Vertical feature folder containing request, validator, handler and DTOs |
 | **Soft delete** | Logical deletion that preserves the record and audit history |
 | **Target** | Period-based sales goal by rep, team, branch or development |
+| **Timesheet** | An employee's regular and overtime hours for a period, submitted for approval |
+| **Unpaid deduction** | Gross pay ÷ working days in the month × approved unpaid working days in the month |
 | **Variance** | Actual less planned amount; direction of favourability depends on the line type |
+| **Working day** | Monday to Friday; the unit used for leave and payroll proration |
 
 ---
 
@@ -1691,6 +1814,7 @@ introduce a repository layer or a monetised runtime dependency.
 | Investment | `GET /api/v1/investment/dashboard`, `GET/POST /investors`, `GET /investors/options`, `GET/PUT /investors/{id}`, `GET/POST /investments`, `GET /investments/options`, `GET/PUT /investments/{id}`, `GET/POST /commitments`, `GET /commitments/{id}`, `POST /commitments/{id}/withdraw`, `GET/POST /calls`, `GET /calls/{id}`, `POST /calls/{id}/issue`, `/settle`, `/cancel`, `GET/POST /distributions`, `GET /distributions/{id}`, `POST /distributions/{id}/approve`, `/pay`, `/cancel` |
 | Budgeting | `GET /api/v1/budgeting/dashboard`, `GET /accounts/options`, `GET/POST /budgets`, `GET/PUT /budgets/{id}`, `POST /budgets/{id}/lines`, `PUT/DELETE /budgets/{id}/lines/{lineId}`, `POST /budgets/{id}/approve`, `/activate`, `/close`, `/cancel` |
 | Assets | `GET /api/v1/assets/dashboard`, `GET/POST /assets`, `GET/PUT /assets/{id}`, `POST /assets/{id}/dispose`, `GET /maintenance`, `POST /assets/{id}/maintenance`, `PUT /assets/{id}/maintenance/{recordId}`, `POST /assets/{id}/maintenance/{recordId}/start`, `/complete`, `/cancel` |
+| People / HR | `GET /api/v1/hr/dashboard`, `GET/POST /departments`, `GET /departments/options`, `PUT /departments/{id}`, `GET/POST /employees`, `GET/PUT /employees/{id}`, `POST /employees/{id}/status`, `/exit`, `GET /leave`, `POST /employees/{id}/leave`, `POST /leave/{id}/approve`, `/reject`, `/cancel`, `GET /timesheets`, `POST /employees/{id}/timesheets`, `PUT /timesheets/{id}`, `POST /timesheets/{id}/submit`, `/approve`, `/reject`, `GET /payroll` |
 | Health | `GET /health` |
 | Documentation | `GET /openapi/v1.json`, `GET /scalar/v1` |
 
@@ -1761,6 +1885,14 @@ Asset:        InService ⇄ UnderMaintenance
 MaintenanceRecord: Scheduled → InProgress → Completed
                               ↘ Cancelled (from Scheduled or InProgress)
 
+Employee:     Active ⇄ Suspended
+                     ↘ Exited (terminal)
+
+LeaveRequest: Pending → Approved / Rejected
+                     ↘ Cancelled (from Pending or Approved)
+
+Timesheet:    Draft → Submitted → Approved / Rejected
+
 Plot:        Available → Reserved → Sold → HandedOver
                     ↘ Blocked     ↘ Allocated
               Any non-terminal → Withdrawn
@@ -1782,6 +1914,7 @@ Plot:        Available → Reserved → Sold → HandedOver
 | `inventory` | stores (read/create/update); items (read/create/update); movements (read/create); transfers (read/create/complete); counts (read/create/complete); reports (read); dashboard (read) |
 | `budgeting` | budgets (read/create/update/approve/activate/close/cancel); reports (read); dashboard (read) |
 | `assets` | assets (read/create/update/dispose); maintenance (read/create/update/start/complete/cancel); dashboard (read) |
+| `hr` | employees (read/create/update/suspend/resume/exit); departments (read/create/update); leave (read/create/approve/cancel); timesheets (read/create/update/submit/approve); payroll (read); dashboard (read) |
 | `investment` | investors (read/create/update); investments (read/create/update); commitments (read/create/withdraw); calls (read/create/issue/settle); distributions (read/create/approve/pay); reports (read); dashboard (read) |
 | Other modules | Baseline read/create/update/delete/export/configure permissions so roles can be composed before implementation |
 
@@ -1803,6 +1936,7 @@ All demo accounts use the password `Admin#12345` unless stated otherwise.
 | `fund@rems.local` | Fund Manager | Investment only |
 | `budget@rems.local` | Budget Manager | Budgeting only |
 | `assets@rems.local` | Asset Manager | Assets only |
+| `hr@rems.local` | HR Manager | People / HR only |
 | `care@rems.local` | Sales Representative, explicit allow-list | Customers only (`Care#12345`) |
 
 Seed data includes:
@@ -1831,6 +1965,12 @@ Seed data includes:
   with a historic cost of 2,504,000, accumulated depreciation of 520,406.95 and a net book value of
   1,980,593.05. Ten maintenance jobs cover the register (one in progress, four scheduled and five
   completed) and one concrete mixer is disposed with proceeds recorded.
+- Seven departments and thirteen employees (`EMP-0001` to `EMP-0013`, twelve active and one
+  exited) for the people module, with a monthly gross of 44,550.00. Eight leave requests (two
+  pending, four approved including one covering today and one unpaid week, one rejected and one
+  cancelled) and nine timesheets (two draft, two submitted, four approved and one rejected) give
+  the leave and approval queues real work. December 2026 payroll reports 23 working days, five
+  unpaid days, a 678.26 deduction and 43,871.74 net payable.
 
 The seeder is idempotent: it upserts catalogue, roles, profile and demo users, adds missing access
 rows for existing users, and never deletes audit history.
@@ -1853,6 +1993,7 @@ rows for existing users, and never deletes audit history.
 | Investment | `Rems.Modules.Investment` (`InvestmentModule`, domain, investor/vehicle/commitment/call/distribution/dashboard features), `ivs` schema |
 | Budgeting | `Rems.Modules.Budgeting` (`BudgetingModule`, domain, budget/line/dashboard features, Dapper actuals directory), `bud` schema |
 | Assets | `Rems.Modules.Assets` (`AssetsModule`, domain, asset/maintenance/dashboard features, straight-line depreciation), `ast` schema |
+| People / HR | `Rems.Modules.Hr` (`HrModule`, domain, department/employee/leave/timesheet/payroll/dashboard features, working-day and payroll math), `hr` schema |
 | Cross-module safety | `ICustomerProvisioner`, `ISalesInventoryCoordinator`, `SalesDirectory`, Dapper |
 | Client | `Rems.Web` (pages, `ApiClient`, `Models`, design system in `wwwroot/css/app.css`) |
 | Quality | `Rems.UnitTests` (domain invariants), `Rems.ArchitectureTests` (layering and boundaries) |
@@ -1873,6 +2014,7 @@ rows for existing users, and never deletes audit history.
 | OD-08 | Handover and title-transfer checklist | Legal / Estate | Phase 2 workflow |
 | OD-09 | Commission rules and clawback window | Sales Director / Finance | Marketer module |
 | OD-10 | Data retention and legal hold schedule | Compliance | Audit and purge policy |
+| OD-11 | Statutory payroll, tax and payslip policy per jurisdiction | CFO / HR | Payroll phase and ledger posting |
 
 ---
 
