@@ -4,12 +4,12 @@ A working, modular real-estate platform built with **ASP.NET Core Web API (.NET 
 standalone **Blazor WebAssembly** client. The product name, theme, roles, permissions and
 per-user module access are configuration, not code.
 
-The repository currently implements twelve full business modules — **Properties**, **CRM**,
+The repository currently implements thirteen full business modules — **Properties**, **CRM**,
 **Customers**, **Sales / Revenue Operations**, **Accounting**, **Procurement**, **Inventory**,
-**Investment**, **Budgeting**, **Assets**, **People / HR** and **Documents** — plus the
-**Administration** core (users, roles, permissions, branding, audit). The remaining six modules
-exist in the module catalogue, permission catalogue and navigation, and are routed to a roadmap
-screen until they are built.
+**Investment**, **Budgeting**, **Assets**, **People / HR**, **Documents** and **Messaging** —
+plus the **Administration** core (users, roles, permissions, branding, audit). The remaining five
+modules exist in the module catalogue, permission catalogue and navigation, and are routed to a
+roadmap screen until they are built.
 
 The full business requirements document is in [`docs/BRD.md`](docs/BRD.md).
 
@@ -68,6 +68,7 @@ Demo accounts use the password **`Admin#12345`** unless the table states otherwi
 | `assets@rems.local` | Asset Manager | `assets` |
 | `hr@rems.local` | HR Manager | `hr` |
 | `documents@rems.local` | Document Controller | `documents` |
+| `messaging@rems.local` | Messaging Officer | `messaging` |
 | `care@rems.local` | Sales Representative (module-scoped) | `customers` only — password **`Care#12345`** |
 
 Sign in as `sales@rems.local` to see the revenue desk: Properties, CRM and Sales appear, while
@@ -96,6 +97,10 @@ ledger, procurement and sales APIs return **403**.
 `documents@rems.local` is the document control desk: only Documents appears in navigation, so the
 document controller can register documents, upload versions, run review decisions, archive records
 and download files while ledger, HR and other module APIs return **403**.
+
+`messaging@rems.local` is the communications desk: only Messaging appears in navigation, so the
+messaging officer can maintain templates, compose outbox messages and record delivery outcomes
+while documents, HR and other module APIs return **403**.
 
 The seeder also creates six demo customers (individuals and a company), KYC documents,
 interactions, a linked reservation and a converted CRM lead so the 360° view has real data.
@@ -130,6 +135,7 @@ rems/
 │  ├─ Rems.Modules.Assets/        # fixed-asset register, depreciation, maintenance and disposal
 │  ├─ Rems.Modules.Hr/            # departments, employees, leave, timesheets, payroll preparation
 │  ├─ Rems.Modules.Documents/     # document library, file versions, review workflow, retention watch
+│  ├─ Rems.Modules.Messaging/     # message templates, outbox composition, delivery tracking, dashboard
 │  ├─ Rems.Api/                   # minimal API host, JWT, CORS, OpenAPI/Scalar, exception mapping
 │  └─ Rems.Web/                   # Blazor WASM UI, design system, pages, API client
 └─ tests/
@@ -140,7 +146,7 @@ rems/
 ### Dependency direction
 
 ```
-SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents)
+SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging)
                      ↑
                 Infrastructure
                      ↑
@@ -468,12 +474,38 @@ module-assignment policy. The client applies the colours at runtime through CSS 
   approve, reject, archive, download), `documents.versions.*` (read, create) and
   `documents.dashboard.read`
 
+### Messaging (`/messaging`, schema `messaging`)
+
+- Reusable message templates (`Code` uppercase letters/digits/`-`/`_`, unique, at most 40
+  characters) with name, channel (`Email`, `Sms`, `WhatsApp`), subject (required for email),
+  body, description and an active flag; duplicate codes are rejected and inactive templates cannot
+  be used to compose
+- Placeholder rendering for `{{name}}`, `{{recipient}}` and `{{reference}}` (case-insensitive)
+  against the recipient name and related-to reference when a message is saved from a template
+- Outbox messages (`MSG-YYYY-####`) with recipient name and address (email format, or a phone
+  number of 7–15 digits with optional `+`, spaces, dashes and parentheses for SMS and WhatsApp),
+  optional template, related-to reference, scheduled date and channel
+- Delivery lifecycle `Queued → Sent / Failed`, with failed messages retried back to `Queued` and
+  queued or failed messages cancelled; only queued messages can be edited, and every transition
+  appends an immutable `MessageDeliveryEvent` to the message history
+- Selecting a template on the compose form fills subject and body with placeholders rendered;
+  leaving subject or body blank falls back to the template content at save time
+- Dashboard with total messages, queued, failed and templates (plus active count), a
+  donut/bar/line split by channel, messages by month as a bar/line chart, recent messages and an
+  open queue listing failed then queued messages by scheduled date
+- Tabbed UI: Overview, Templates and Outbox, with single-line search and channel/status filters,
+  template create/edit/detail/activate, message compose/edit/detail, inline failure and
+  cancellation reasons and the delivery history table
+- Permissions are split per sub-area: `messaging.templates.*` (read, create, update, activate),
+  `messaging.messages.*` (read, create, update, send, fail, retry, cancel) and
+  `messaging.dashboard.read`
+
 ### Module catalogue
 
 `core`, `properties`, `crm`, `customers`, `sales`, `accounting`, `procurement`, `inventory`,
 `investment`, `budgeting`, `assets`, `hr`, `documents`, `messaging`, `marketing`, `workspace`,
-`helpdesk`, `reports`, `settings` — 19 modules in total. Twelve business modules plus the core
-are implemented; the other six are visible only when granted and lead to a roadmap screen.
+`helpdesk`, `reports`, `settings` — 19 modules in total. Thirteen business modules plus the core
+are implemented; the other five are visible only when granted and lead to a roadmap screen.
 
 ---
 
@@ -500,6 +532,7 @@ are implemented; the other six are visible only when granted and lead to a roadm
 | Assets | `/api/v1/assets/dashboard`, `/assets`, `/assets/{id}`, `/assets/{id}/dispose`, `/maintenance`, `/assets/{id}/maintenance`, `/assets/{id}/maintenance/{recordId}`, `/assets/{id}/maintenance/{recordId}/start`, `/complete`, `/cancel` |
 | People / HR | `/api/v1/hr/dashboard`, `/departments`, `/departments/options`, `/departments/{id}`, `/employees`, `/employees/{id}`, `/employees/{id}/status`, `/employees/{id}/exit`, `/leave`, `/employees/{id}/leave`, `/leave/{id}/approve`, `/leave/{id}/reject`, `/leave/{id}/cancel`, `/timesheets`, `/employees/{id}/timesheets`, `/timesheets/{id}`, `/timesheets/{id}/submit`, `/timesheets/{id}/approve`, `/timesheets/{id}/reject`, `/payroll` |
 | Documents | `/api/v1/documents/dashboard`, `/documents`, `/documents/{id}`, `/documents/{id}/submit`, `/approve`, `/reject`, `/archive`, `/documents/{id}/versions`, `/documents/{id}/versions/{versionId}/download` |
+| Messaging | `/api/v1/messaging/dashboard`, `/templates`, `/templates/options`, `/templates/{id}`, `/templates/{id}/status`, `/messages`, `/messages/{id}`, `/messages/{id}/send`, `/messages/{id}/fail`, `/messages/{id}/retry`, `/messages/{id}/cancel` |
 
 All list endpoints are paginated (`page`, `pageSize`, `search`, module-specific filters).
 
@@ -530,9 +563,12 @@ guards, Monday-to-Friday leave days and overlap clipping, approval/rejection/can
 guards, draft-only editing, submit-before-decision, payroll proration and capping),
 document aggregate/lifecycle and version invariants (field validation, draft-only editing,
 submit-before-decision, rejection notes, archive guards, version numbering, checksum, 2 MB cap,
-new versions returning approved documents to draft), and
+new versions returning approved documents to draft), messaging template/message invariants
+(template code and channel validation, email subject rules, channel-appropriate recipient addresses,
+queued-only editing, send/fail/retry/cancel transition guards, failure and cancellation reasons,
+placeholder rendering and template channel matching), and
 EF Core aggregate-child tracking (new status-history, reservation-extension, KYC, instalment,
-purchase-order-line and receipt-line rows are inserted, never updated). The architecture tests enforce:
+purchase-order-line, receipt-line and message-delivery-event rows are inserted, never updated). The architecture tests enforce:
 
 - SharedKernel has no platform dependencies
 - Core does not reference Infrastructure, the API or modules
@@ -584,7 +620,7 @@ current key is committed only so the demo runs out of the box.
 - **Multitenancy is out of scope** for this phase; the data model is single-organisation.
 - One shared `RemsDbContext` is used; module schemas keep boundaries enforceable and a split
   into per-module contexts remains possible without changing handlers.
-- Six catalogue modules are planned, not built. They are navigable to a roadmap page and
+- Five catalogue modules are planned, not built. They are navigable to a roadmap page and
   their permissions can already be granted.
 - Automated instalment invoicing from sales contracts, revenue-recognition schedules, the
   configurable approval engine, contract amendments, cancellations/refunds, document
@@ -610,6 +646,9 @@ current key is committed only so the demo runs out of the box.
 - E-signature, document approval routing beyond a single review decision, retention destruction
   and external sharing links are deliberately deferred; document registration, versioned file
   storage, review decisions, archiving and retention watch are complete.
+- Live email/SMS/WhatsApp gateway dispatch, delivery receipts/webhooks, bulk campaigns, inbox
+  threading and attachment handling are deliberately deferred; template management, outbox
+  composition, manual delivery outcome tracking and the message dashboard are complete.
 - No git history is included; the repository is a plain working tree.
 
 ---

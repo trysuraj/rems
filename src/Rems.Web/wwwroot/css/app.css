@@ -2042,6 +2042,81 @@ select {
 .documents-upload-file input[type="file"] { max-width: 100%; font-size: .8rem; }
 .documents-upload > input[type="text"] { flex: 1 1 150px; min-width: 0; max-width: none; }
 
+/* ----- Messaging --------------------------------------------------------- */
+.messaging-toolbar > select {
+    flex: 1 1 88px;
+    min-width: 0;
+    max-width: 122px;
+}
+
+.messaging-toolbar .search {
+    flex: 1 1 130px;
+    min-width: 88px;
+}
+
+.messaging-toolbar .messaging-new {
+    margin-left: auto;
+}
+
+.messaging-table thead th,
+.messaging-table tbody td {
+    padding-top: .55rem;
+    padding-bottom: .55rem;
+    padding-left: .45rem;
+    padding-right: .45rem;
+}
+
+.messaging-table .actions-cell .btn {
+    padding-left: .4rem;
+    padding-right: .4rem;
+}
+
+.messaging-table th:first-child,
+.messaging-table td:first-child {
+    min-width: 140px;
+}
+
+.messaging-table td:first-child > div {
+    max-width: 215px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.messaging-table td:first-child .muted.small {
+    max-width: 215px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.messaging-clamp {
+    max-width: 185px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.messaging-mini-list { table-layout: fixed; }
+.messaging-mini-list th,
+.messaging-mini-list td { padding-left: .3rem; padding-right: .3rem; }
+.messaging-mini-list th:last-child,
+.messaging-mini-list td:last-child { width: 96px; }
+.messaging-mini-list .primary-cell { white-space: nowrap; }
+.messaging-mini-list td:first-child > div {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.messaging-mini td { vertical-align: top; }
+.messaging-mini .badge { white-space: nowrap; }
+
+.messaging-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.messaging-events td:first-child { min-width: 78px; }
+.messaging-events td:nth-child(2) { max-width: 320px; overflow-wrap: anywhere; }
+.messaging-detail-actions { display: flex; justify-content: flex-end; gap: .6rem; }
+.messaging-modal-foot { flex-wrap: wrap; }
+
 @media (max-width: 760px) {
     .detail-grid { grid-template-columns: minmax(0, 1fr); }
 }

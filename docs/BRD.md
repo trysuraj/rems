@@ -6,7 +6,7 @@
 |---|---|
 | **Document ID** | REMS-BRD-001 |
 | **Title** | Business Requirements Document — Real Estate Management System |
-| **Version** | 1.7 |
+| **Version** | 1.8 |
 | **Status** | Baseline |
 | **Date** | 17 December 2026 |
 | **Product owner** | Product & Platform Office |
@@ -29,6 +29,7 @@
 | 1.5 | 15 Dec 2026 | Product Office | Assets delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 | 1.6 | 16 Dec 2026 | Product Office | People / HR delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 | 1.7 | 17 Dec 2026 | Product Office | Documents delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
+| 1.8 | 17 Dec 2026 | Product Office | Messaging delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 
 ### Approval
 
@@ -83,8 +84,10 @@ manager and an auditor see different applications built from the same product.
     timesheets, monthly payroll preparation and a people dashboard.
 13. **Documents** — controlled document library, versioned file storage, review workflow,
     archiving, retention watch and a documents dashboard.
+14. **Messaging** — reusable message templates, outbox composition with placeholder rendering,
+    delivery outcome tracking and a messaging dashboard.
 
-The remaining six catalogue modules — Messaging, Marketing, Workspace, Help Desk, Reports and
+The remaining five catalogue modules — Marketing, Workspace, Help Desk, Reports and
 Settings — are registered in the module and permission catalogues and are deliberately routed to
 a roadmap screen until they are built. Their permissions can already be composed into roles.
 
@@ -175,6 +178,7 @@ slow approvals, failed audits and no executive visibility.
 | Assets | Fixed-asset register, straight-line depreciation, maintenance scheduling and lifecycle, disposal, facilities dashboard |
 | People / HR | Departments, employee master and lifecycle, leave requests and decisions, timesheets and decisions, monthly payroll preparation, people dashboard |
 | Documents | Controlled document library, versioned file storage, review workflow, archiving, retention watch, documents dashboard |
+| Messaging | Reusable templates, placeholder rendering, outbox composition, queued/sent/failed/cancelled delivery lifecycle with event history, messaging dashboard |
 | Security | Server-side module and permission enforcement, deny precedence, sensitive-field masking |
 | Audit | Hash-chained audit rows for every material change, with filters and verification |
 | UX | Responsive Blazor client, custom design system, white sidebar and card surfaces, teal/amber brand |
@@ -198,7 +202,8 @@ They are documented as roadmap items, not delivered behaviour.
 - Customer statements and a customer self-service portal.
 - Document generation, PDF templates, e-signature, approval routing beyond a single review
   decision, retention destruction and external sharing links.
-- Email/SMS/WhatsApp notifications.
+- Live email/SMS/WhatsApp gateway dispatch, delivery receipts and webhooks, bulk campaigns,
+  inbox threading and attachments.
 - Payment gateway and bank reconciliation.
 - Multi-currency exchange-rate capture at activation.
 - Barcode/QR scanning, automatic reorder suggestions, requisition raising from reorder levels,
@@ -240,6 +245,7 @@ They are documented as roadmap items, not delivered behaviour.
 | Procurement is a separate vertical-slice module | Owns vendors, orders and receipts behind a narrow contract; supplier invoicing and three-way matching can attach later without coupling Accounting to procurement internals |
 | People / HR is a separate vertical-slice module | Owns the employee record, leave and time evidence and payroll preparation behind a narrow contract; statutory payroll and general-ledger posting can attach later without coupling the ledger to HR internals |
 | Documents is a separate vertical-slice module | Owns the document library, stored file revisions and review evidence behind a narrow contract; e-signature, approval routing and retention destruction can attach later without coupling other modules to document internals |
+| Messaging is a separate vertical-slice module | Owns reusable templates, the outbox and delivery event history behind a narrow contract; live gateway dispatch, webhooks and campaigns can attach later without coupling other modules to messaging internals |
 
 ---
 
@@ -276,6 +282,7 @@ They are documented as roadmap items, not delivered behaviour.
 | **Asset Manager** | Assets | Maintain the fixed-asset register, track depreciation, schedule and close maintenance, and record disposals |
 | **HR Manager** | People / HR | Maintain department and employee records, decide leave, review timesheets and prepare monthly payroll |
 | **Document Controller** | Documents | Register controlled documents, upload versions, submit for review, record approval decisions, archive records and monitor retention |
+| **Messaging Officer** | Messaging | Maintain reusable templates, compose outbox messages, record delivery outcomes and monitor the queue |
 | **Auditor** | Core (read) | Trace every change; verify hash chain; review access |
 | **System Administrator** | Core | Create users, compose roles, assign modules, configure branding |
 
@@ -292,6 +299,7 @@ They are documented as roadmap items, not delivered behaviour.
 | `assets@rems.local` | Asset Manager | Assets only |
 | `hr@rems.local` | HR Manager | People / HR only |
 | `documents@rems.local` | Document Controller | Documents only |
+| `messaging@rems.local` | Messaging Officer | Messaging only |
 | `care@rems.local` | Sales Representative with explicit allow-list | Customers only; sensitive fields masked by default |
 
 ---
@@ -327,7 +335,7 @@ financial agreement that binds the two.
 | 11 | Assets | `assets` | `ast` | `/assets` | Implemented |
 | 12 | People / HR | `hr` | `hr` | `/people` | Implemented |
 | 13 | Documents | `documents` | `documents` | `/documents` | Implemented |
-| 14 | Messaging | `messaging` | future | `/messaging` | Planned |
+| 14 | Messaging | `messaging` | `messaging` | `/messaging` | Implemented |
 | 15 | Marketing | `marketing` | future | `/marketing` | Planned |
 | 16 | Workspace | `workspace` | future | `/workspace` | Planned |
 | 17 | Help Desk | `helpdesk` | future | `/helpdesk` | Planned |
@@ -343,9 +351,9 @@ Blazor WebAssembly client
 ASP.NET Core Web API (minimal APIs, JWT)
         │
         ├── Core (identity, access, audit, dispatcher, dashboard)
-        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents)
+        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging)
         ├── Infrastructure (EF Core, Dapper, migrations, seeding, interceptors)
-        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr, documents)
+        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr, documents, messaging)
 ```
 
 - **Vertical slices**: each feature contains its command/query, validator, handler and DTOs.
@@ -897,7 +905,45 @@ with their metadata, and every review decision is recorded on the document.
 | FR-DOC-064 | Permissions are split per sub-area: `documents.documents.*` (read, create, update, submit, approve, reject, archive, download), `documents.versions.*` (read, create) and `documents.dashboard.read`. | Must | Implemented |
 | FR-DOC-065 | E-signature, approval routing beyond a single review decision, retention destruction and external sharing links. | Could | Planned |
 
-### 6.15 Audit and compliance
+### 6.15 Messaging (`messaging`)
+
+Messaging owns reusable message templates, the outbox and the delivery history. It composes and
+tracks email, SMS and WhatsApp messages; live gateway dispatch is deferred, so delivery outcomes
+are recorded by authorised users.
+
+#### 6.15.1 Templates
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-MSG-001 | Create a reusable template with a unique code of at most 40 characters (upper-case letters, digits, `-` and `_`, stored upper case), a name of at most 120 characters, channel (Email, Sms or WhatsApp), subject (required for email, at most 160), body (at most 4000), description (at most 400) and an active flag; new templates are active. | Must | Implemented |
+| FR-MSG-002 | Reject a duplicate template code and invalid code, name, channel, subject, body or description values; the code is immutable after creation. | Must | Implemented |
+| FR-MSG-003 | Activate and deactivate a template from its detail modal; an inactive template cannot be used to compose a message. | Must | Implemented |
+| FR-MSG-004 | List templates with search and channel and active filters showing template (name and code), channel, subject, status and a view action; the detail modal shows metadata and the full body and offers edit and activate/deactivate. | Must | Implemented |
+| FR-MSG-005 | The template options lookup returns active templates with code, name, channel, subject and body for the compose form. | Must | Implemented |
+| FR-MSG-006 | Template versioning, locale variants and per-channel approval of template content. | Could | Planned |
+
+#### 6.15.2 Outbox and delivery tracking
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-MSG-020 | Compose a message with a generated `MSG-YYYY-####` number, channel, recipient name (at most 120), recipient address (at most 200), optional template, subject (required for email, at most 160), body (at most 4000), related-to reference (at most 160) and optional scheduled date; new messages start Queued. | Must | Implemented |
+| FR-MSG-021 | Validate the recipient address for the channel: email format for Email, and 7–15 digits allowing a leading `+`, spaces, dashes and parentheses for Sms and WhatsApp. | Must | Implemented |
+| FR-MSG-022 | Selecting a template on the compose form fills subject and body; on save the template must exist, be active and match the message channel. A blank subject or body falls back to the template value, and `{{name}}`, `{{recipient}}` and `{{reference}}` placeholders are rendered case-insensitively against the recipient name and related-to reference on the final subject and body. | Must | Implemented |
+| FR-MSG-023 | Only a Queued message can be edited. | Must | Implemented |
+| FR-MSG-024 | Mark a Queued message as sent or failed; marking failed requires a reason of at most 300 characters. Retry moves a Failed message back to Queued and clears the failure data; cancel is allowed from Queued or Failed with an optional reason of at most 300 characters. | Must | Implemented |
+| FR-MSG-025 | Every status transition appends an immutable delivery event with status, note and timestamp; the message detail lists the events newest first. | Must | Implemented |
+| FR-MSG-026 | List messages with search and channel and status filters showing message (recipient name, number and address), channel, status, last update and a view action; the detail modal shows status, delivery metadata, reasons, body and delivery history and offers only the actions allowed by the status and permissions. | Must | Implemented |
+| FR-MSG-027 | Live gateway dispatch, delivery receipts/webhooks, bulk sends, inbox threading and attachments. | Could | Planned |
+
+#### 6.15.3 Dashboard and access
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-MSG-040 | Dashboard shows total messages, queued, failed and templates (with total and active counts), a donut/bar/line split by channel, messages by month as a bar/line chart, recent messages and an open queue of queued and failed messages (failed first, then scheduled date, then creation). | Must | Implemented |
+| FR-MSG-041 | The UI has Overview, Templates and Outbox tabs; stat cards sit on one row, dashboard cards use two per row, the filter toolbars stay on one line and tables fit without horizontal scrolling. | Should | Implemented |
+| FR-MSG-042 | Permissions are split per sub-area: `messaging.templates.*` (read, create, update, activate), `messaging.messages.*` (read, create, update, send, fail, retry, cancel) and `messaging.dashboard.read`. | Must | Implemented |
+
+### 6.16 Audit and compliance
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -911,7 +957,7 @@ with their metadata, and every review decision is recorded on the document.
 | FR-AUD-008 | Domain events are written to an outbox in the same transaction as the change. | Should | Implemented |
 | FR-AUD-009 | Audit retention and legal hold policies are configurable. | Could | Planned |
 
-### 6.16 Reporting and analytics
+### 6.17 Reporting and analytics
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -923,22 +969,21 @@ with their metadata, and every review decision is recorded on the document.
 | FR-RPT-006 | Saved report views, scheduling and a KPI library. | Could | Planned |
 | FR-RPT-007 | Collections ageing, cancellation analysis, discount analysis, price realisation and backlog reports. | Should | Planned |
 
-### 6.17 Future modules
+### 6.18 Future modules
 
-The remaining six modules are represented in the catalogue with names, short codes, routes,
+The remaining five modules are represented in the catalogue with names, short codes, routes,
 descriptions and baseline permissions. Selecting one when granted routes to a roadmap screen.
 Each will be delivered as a vertical-slice module with its own schema, contract and audit trail.
 
 | Module | First-release intent (roadmap) |
 |---|---|
-| Messaging | Email/SMS/WhatsApp templates, queues, delivery status |
 | Marketing | Campaigns, audiences, attribution, channel ROI |
 | Workspace | Projects, tasks, snags, site diaries, milestones |
 | Help Desk | Tickets, SLA, knowledge base, CSAT |
 | Reports | KPI library, saved views, scheduled exports, board packs |
 | Settings | Lookups, sequences, custom fields, localisation |
 
-### 6.18 User experience requirements
+### 6.19 User experience requirements
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -1214,6 +1259,40 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 9. Domain error codes are prefixed `documents.document.*` and `documents.version.*` and are
    surfaced to the client through the standard exception mapping.
 
+### 7.13 Messaging rules
+
+1. A message number (`MSG-YYYY-####`) is generated per year from the highest existing number
+   plus one, stored in upper case and never reused while the record exists.
+2. A template code is required, unique, stored in upper case, at most 40 characters and uses
+   only letters, numbers, hyphens or underscores. A template name is at most 120 characters,
+   the body is required and at most 4000, the subject is required for Email and at most 160, the
+   description is at most 400, and the channel must be Email, Sms or WhatsApp.
+3. Only an active template whose channel matches the message channel may be used. When a
+   template is selected, a blank request subject or body falls back to the template's subject or
+   body and the final subject and body have `{{name}}`, `{{recipient}}` and `{{reference}}`
+   placeholders rendered (case-insensitive; name and recipient use the recipient name, reference
+   uses the related-to value or empty text). Without a template the supplied subject and body are
+   trimmed.
+4. A message requires a recipient name of at most 120 characters, a recipient address of at most
+   200, a body of at most 4000, a related reference of at most 160 and a subject of at most 160
+   that is required for Email. Email addresses must look like an email; Sms and WhatsApp addresses
+   must contain 7 to 15 digits and may include a leading `+`, spaces, dashes and parentheses.
+5. A new message is Queued. Only a Queued message can be edited.
+6. Mark sent and mark failed are allowed only from Queued; a failure reason is mandatory and at
+   most 300 characters. Retry is allowed only from Failed, returns the message to Queued and clears
+   the failure data. Cancel is allowed from Queued or Failed with an optional reason of at most
+   300 characters; a blank cancellation reason records "Cancelled by user.".
+7. Every transition appends an immutable delivery event with status, note and timestamp. Default
+   notes are "Queued for delivery." on creation, "Delivered to the gateway." on send, "Requeued
+   after a failed delivery attempt." on retry and the cancellation reason (or the default above)
+   on cancel.
+8. Dashboard totals (total, queued, sent, failed, cancelled and template counts) are derived from
+   messages and templates, never stored. Recent messages are the five most recently updated, and
+   the open queue lists queued and failed messages (failed first, then scheduled date, then
+   creation).
+9. Domain error codes are prefixed `messaging.template.*`, `messaging.message.*` and
+   `messaging.event.*` and are surfaced to the client through the standard exception mapping.
+
 ---
 
 ## 8. Data requirements
@@ -1236,6 +1315,7 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 | `ast` | Assets | Assets and maintenance records |
 | `hr` | People / HR | Departments, employees, leave requests and timesheets |
 | `documents` | Documents | Documents and versioned files |
+| `messaging` | Messaging | Message templates, outbox messages and delivery events |
 
 No module writes another module's tables directly. Cross-module reads use Dapper projections or
 core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
@@ -1370,7 +1450,15 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | `Document` | Number, title, category, description, owner, linked-to reference, confidentiality, status, retention review date, tags, notes, submitted time, decided time, decision note, versions |
 | `DocumentVersion` | Document, version number, file name, content type, size, content (bytes), SHA-256 checksum, notes, uploader, uploaded time |
 
-### 8.15 Numbering
+### 8.15 Messaging entities
+
+| Entity | Key attributes |
+|---|---|
+| `MessageTemplate` | Code, name, channel, subject, body, description, active flag |
+| `Message` | Number, channel, recipient name and address, subject, body, template reference, related-to reference, scheduled date, status, sent/failed/cancelled times, failure reason, cancel reason, delivery events |
+| `MessageDeliveryEvent` | Message, status, note, occurred time |
+
+### 8.16 Numbering
 
 | Record | Format | Generation |
 |---|---|---|
@@ -1396,11 +1484,12 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | Asset | `AST-YYYY-####` | Per purchase year, atomic sequence |
 | Employee | `EMP-####` | Per organisation, next number after the highest existing |
 | Document | `DOC-YYYY-####` | Per year, next number after the highest existing |
+| Message | `MSG-YYYY-####` | Per year, next number after the highest existing |
 | Reservation | Module-defined reference | Per organisation |
 
 Numbers are immutable, unique and never reused, including after cancellation.
 
-### 8.16 Audit and history
+### 8.17 Audit and history
 
 - Every change writes an audit row through a `SaveChangesInterceptor`.
 - Rows include `PrevHash` and `RowHash`; the next row's previous hash must equal the prior row's
@@ -1409,10 +1498,10 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Old and new values are JSON; sensitive fields are masked before writing.
 - Audit rows are append-only; no update or delete path exists in the application.
 - Plot status history, KYC decisions, payment receipts, contract lifecycle timestamps, leave
-  and timesheet decisions, and document versions and review decisions provide business-level
-  history in addition to the audit chain.
+  and timesheet decisions, document versions and review decisions, and message delivery events
+  provide business-level history in addition to the audit chain.
 
-### 8.17 Concurrency and integrity
+### 8.18 Concurrency and integrity
 
 - Aggregate roots carry a row version for optimistic concurrency.
 - Unique filtered indexes prevent a second live contract for the same plot.
@@ -1422,7 +1511,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Transactions cover multi-table writes (contract + lines, plan + instalments, payment +
   receipt).
 
-### 8.18 Sensitive data
+### 8.19 Sensitive data
 
 | Data | At rest | In API | In audit |
 |---|---|---|---|
@@ -1432,7 +1521,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 | Password | ASP.NET Core password hash | Never returned | Never logged |
 | JWT signing key | Configuration/secret store | Never returned | Never logged |
 
-### 8.19 Retention
+### 8.20 Retention
 
 - Business records (contracts, payments, KYC decisions, audit) are retained for the statutory
   period defined by the organisation, with legal hold support planned.
@@ -1588,6 +1677,7 @@ auditable.
 | Budgeting dashboard | Planned revenue, planned expense and capital, actual spend, planned/actual surplus, net variance, planned amount by type, actual spend by month, recent budgets, unfavourable lines |
 | Assets dashboard | Total cost, net book value, accumulated depreciation, open maintenance and due-soon jobs, cost by category, maintenance spend by month, recent additions, upcoming maintenance |
 | Documents dashboard | Total documents and versions, in review, approved, retention due, documents by category, versions uploaded by month, recent documents, retention watch |
+| Messaging dashboard | Total, queued, sent, failed and cancelled messages, template and active-template counts, messages by channel, messages by month, recent messages, open queue |
 
 ### 11.2 KPI definitions (Phase 1)
 
@@ -1820,7 +1910,20 @@ auditable.
 - [x] The Library and Archive tabs fit without horizontal scrolling, keep the filter toolbar on one line and show five key columns.
 - [x] A document controller can use Documents while ledger and HR APIs return 403, and an HR user receives 403 on the documents API.
 
-### 16.11 Non-functional exit criteria
+### 16.11 Messaging
+
+- [x] A template can be created with a unique code, edited, deactivated and activated; duplicate codes and invalid fields are rejected.
+- [x] An inactive or wrong-channel template cannot be used to compose a message.
+- [x] A message receives a generated `MSG-` number; recipient address validation follows the selected channel.
+- [x] Selecting a template fills the compose form, renders `{{name}}`, `{{recipient}}` and `{{reference}}`, and a blank subject or body falls back to the template at save time.
+- [x] Only queued messages can be edited; sent and failed require Queued and failed requires a reason.
+- [x] Retrying a failed message requeues it and clears the failure; queued or failed messages can be cancelled with an optional reason.
+- [x] The delivery history lists every transition with status, note and timestamp.
+- [x] The messaging dashboard shows total/queued/failed/templates, channel and monthly charts, recent messages and the open queue.
+- [x] The Templates and Outbox tabs fit without horizontal scrolling, keep the filter toolbar on one line and show five key columns.
+- [x] A messaging officer can use Messaging while other module APIs return 403; an unassigned user receives 403 and a forbidden page.
+
+### 16.12 Non-functional exit criteria
 
 - [ ] Load test confirms p95 latency targets at the agreed working set.
 - [ ] Penetration test confirms no module or permission bypass.
@@ -1836,10 +1939,10 @@ auditable.
 
 | Phase | Scope | Exit |
 |---|---|---|
-| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, Documents, audit | Implemented and smoke-verified |
-| **Phase 2 - Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, approval routing, retention destruction, notifications, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
+| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, Documents, Messaging, audit | Implemented and smoke-verified |
+| **Phase 2 - Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, approval routing, retention destruction, live notification gateways, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
 | **Phase 3 - Operate** | RFQs and supplier invoices, Workspace, statutory payroll and attendance | Project cost, people and operations integrated |
-| **Phase 4 — Grow** | Marketing, Help Desk, Messaging, Reports, Settings | Full nineteen-module suite |
+| **Phase 4 — Grow** | Marketing, Help Desk, Reports, Settings, campaign management and messaging analytics | Full nineteen-module suite |
 
 Each phase must preserve the access model, audit chain and module boundaries. No phase may
 introduce a repository layer or a monetised runtime dependency.
@@ -1924,6 +2027,7 @@ introduce a repository layer or a monetised runtime dependency.
 | Assets | `GET /api/v1/assets/dashboard`, `GET/POST /assets`, `GET/PUT /assets/{id}`, `POST /assets/{id}/dispose`, `GET /maintenance`, `POST /assets/{id}/maintenance`, `PUT /assets/{id}/maintenance/{recordId}`, `POST /assets/{id}/maintenance/{recordId}/start`, `/complete`, `/cancel` |
 | People / HR | `GET /api/v1/hr/dashboard`, `GET/POST /departments`, `GET /departments/options`, `PUT /departments/{id}`, `GET/POST /employees`, `GET/PUT /employees/{id}`, `POST /employees/{id}/status`, `/exit`, `GET /leave`, `POST /employees/{id}/leave`, `POST /leave/{id}/approve`, `/reject`, `/cancel`, `GET /timesheets`, `POST /employees/{id}/timesheets`, `PUT /timesheets/{id}`, `POST /timesheets/{id}/submit`, `/approve`, `/reject`, `GET /payroll` |
 | Documents | `GET /api/v1/documents/dashboard`, `GET/POST /documents`, `GET/PUT /documents/{id}`, `POST /documents/{id}/submit`, `/approve`, `/reject`, `/archive`, `GET/POST /documents/{id}/versions`, `GET /documents/{id}/versions/{versionId}/download` |
+| Messaging | `GET /api/v1/messaging/dashboard`, `GET/POST /templates`, `GET /templates/options`, `GET/PUT /templates/{id}`, `POST /templates/{id}/status`, `GET/POST /messages`, `GET/PUT /messages/{id}`, `POST /messages/{id}/send`, `/fail`, `/retry`, `/cancel` |
 | Health | `GET /health` |
 | Documentation | `GET /openapi/v1.json`, `GET /scalar/v1` |
 
@@ -2009,6 +2113,13 @@ Document:     Draft → InReview → Approved → Archived
 
 DocumentVersion: v1, v2, ... (next highest + 1, immutable, file bytes + SHA-256)
 
+Message:      Queued → Sent (terminal)
+                     ↘ Failed → Queued (retry)
+              Queued / Failed → Cancelled (terminal)
+              Only Queued is editable; every transition appends a delivery event
+
+Template:     Active ⇄ Inactive
+
 Plot:        Available → Reserved → Sold → HandedOver
                     ↘ Blocked     ↘ Allocated
               Any non-terminal → Withdrawn
@@ -2032,6 +2143,7 @@ Plot:        Available → Reserved → Sold → HandedOver
 | `assets` | assets (read/create/update/dispose); maintenance (read/create/update/start/complete/cancel); dashboard (read) |
 | `hr` | employees (read/create/update/suspend/resume/exit); departments (read/create/update); leave (read/create/approve/cancel); timesheets (read/create/update/submit/approve); payroll (read); dashboard (read) |
 | `documents` | documents (read/create/update/submit/approve/reject/archive/download); versions (read/create); dashboard (read) |
+| `messaging` | templates (read/create/update/activate); messages (read/create/update/send/fail/retry/cancel); dashboard (read) |
 | `investment` | investors (read/create/update); investments (read/create/update); commitments (read/create/withdraw); calls (read/create/issue/settle); distributions (read/create/approve/pay); reports (read); dashboard (read) |
 | Other modules | Baseline read/create/update/delete/export/configure permissions so roles can be composed before implementation |
 
@@ -2055,6 +2167,7 @@ All demo accounts use the password `Admin#12345` unless stated otherwise.
 | `assets@rems.local` | Asset Manager | Assets only |
 | `hr@rems.local` | HR Manager | People / HR only |
 | `documents@rems.local` | Document Controller | Documents only |
+| `messaging@rems.local` | Messaging Officer | Messaging only |
 | `care@rems.local` | Sales Representative, explicit allow-list | Customers only (`Care#12345`) |
 
 Seed data includes:
@@ -2093,6 +2206,10 @@ Seed data includes:
   documents module across all four statuses (three draft, two in review, five approved and two
   archived), all eight categories and all three confidentiality levels. Three documents are on the
   retention watch: `DOC-2026-0008` (past due), `DOC-2026-0004` and `DOC-2026-0003`.
+- Nine message templates (seven active across email, SMS and WhatsApp and two inactive) and
+  seventeen outbox messages (`MSG-2026-0001` to `MSG-2026-0017`: nine sent, four queued including
+  scheduled sends, two failed and two cancelled) for the messaging module, with template-rendered
+  and manually written content spread across June to December 2026.
 
 The seeder is idempotent: it upserts catalogue, roles, profile and demo users, adds missing access
 rows for existing users, and never deletes audit history.
@@ -2117,6 +2234,7 @@ rows for existing users, and never deletes audit history.
 | Assets | `Rems.Modules.Assets` (`AssetsModule`, domain, asset/maintenance/dashboard features, straight-line depreciation), `ast` schema |
 | People / HR | `Rems.Modules.Hr` (`HrModule`, domain, department/employee/leave/timesheet/payroll/dashboard features, working-day and payroll math), `hr` schema |
 | Documents | `Rems.Modules.Documents` (`DocumentsModule`, domain, document/version/dashboard features, file checksum and size rules), `documents` schema |
+| Messaging | `Rems.Modules.Messaging` (`MessagingModule`, domain, template/message/dashboard features, placeholder rendering and template resolution), `messaging` schema |
 | Cross-module safety | `ICustomerProvisioner`, `ISalesInventoryCoordinator`, `SalesDirectory`, Dapper |
 | Client | `Rems.Web` (pages, `ApiClient`, `Models`, design system in `wwwroot/css/app.css`) |
 | Quality | `Rems.UnitTests` (domain invariants), `Rems.ArchitectureTests` (layering and boundaries) |
@@ -2139,6 +2257,7 @@ rows for existing users, and never deletes audit history.
 | OD-10 | Data retention and legal hold schedule | Compliance | Audit and purge policy |
 | OD-11 | Statutory payroll, tax and payslip policy per jurisdiction | CFO / HR | Payroll phase and ledger posting |
 | OD-12 | E-signature provider, approval routing beyond a single review decision, retention destruction and external sharing policy for documents | Document Controller / Legal / Product | Phase 2 documents workflow |
+| OD-13 | Email, SMS and WhatsApp gateway providers, sender identities and delivery-receipt handling | Messaging Officer / IT | Live message dispatch and webhooks |
 
 ---
 

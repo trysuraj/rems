@@ -1,0 +1,1414 @@
+@page "/messaging"
+@attribute [Authorize]
+@using System.Text.RegularExpressions
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Messaging</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Messaging"
+                Subtitle="Message templates, outbox composition and delivery tracking.">
+        <Actions>
+            @if (!_forbidden && State.Can("messaging.messages.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenCreateMessageForm">
+                    <AppIcon Name="plus" Size="16" /> New message
+                </button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Messaging is not enabled for you</h1>
+            <p>Your account has not been assigned the Messaging module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            <button class="tab @(_tab == "templates" ? "active" : "")" @onclick='() => _tab = "templates"'>Templates</button>
+            <button class="tab @(_tab == "outbox" ? "active" : "")" @onclick='() => _tab = "outbox"'>Outbox</button>
+        </div>
+
+        @if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading messaging dashboard…</div>
+            }
+            else
+            {
+                <div class="stat-grid">
+                    <StatCard Label="Messages" Value="@_dashboard.TotalMessages.ToString("N0")"
+                              Icon="chat-dots" Hint="@($"{_dashboard.Sent} sent")" />
+                    <StatCard Label="Queued" Value="@_dashboard.Queued.ToString("N0")"
+                              Icon="clock" Hint="Awaiting dispatch"
+                              Tone="@(_dashboard.Queued > 0 ? "accent" : string.Empty)" />
+                    <StatCard Label="Failed" Value="@_dashboard.Failed.ToString("N0")"
+                              Icon="alert" Hint="Needs attention"
+                              Tone="@(_dashboard.Failed > 0 ? "danger" : "success")" />
+                    <StatCard Label="Templates" Value="@_dashboard.TotalTemplates.ToString("N0")"
+                              Icon="file-text" Hint="@($"{_dashboard.ActiveTemplates} active")" />
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Messages by channel</h2>
+                                <p>Outbox volume across email, SMS and WhatsApp.</p>
+                            </div>
+                            <span class="pill">@_dashboard.TotalMessages messages</span>
+                        </div>
+                        <div class="card-body">
+                            <DonutChart Points="ChannelPoints" CenterLabel="messages"
+                                        AriaLabel="Messages by channel" />
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Messages by month</h2>
+                                <p>Messages created in @_dashboard.AsOf.Year.</p>
+                            </div>
+                            <span class="pill">@_dashboard.TotalMessages messages</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="MonthPoints" InitialMode="line" />
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Recent messages</h2>
+                                <p>The latest queued and delivered activity.</p>
+                            </div>
+                            <span class="pill">@_dashboard.RecentMessages.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.RecentMessages.Count == 0)
+                            {
+                                <p class="muted small">No messages have been composed yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table messaging-mini messaging-mini-list">
+                                    <thead><tr><th>Message</th><th>Status</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var message in _dashboard.RecentMessages)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@message.RecipientName</div>
+                                                    <div class="muted small">@message.Number · @ChannelLabel(message.Channel)</div>
+                                                </td>
+                                                <td><span class="badge @MessageStatusClass(message.Status)">@message.Status</span></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Open queue</h2>
+                                <p>Queued and failed messages awaiting action.</p>
+                            </div>
+                            <span class="pill">@_dashboard.OpenQueue.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.OpenQueue.Count == 0)
+                            {
+                                <p class="muted small">Nothing is waiting in the outbox queue.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table messaging-mini messaging-mini-list">
+                                    <thead><tr><th>Message</th><th>Queue</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var message in _dashboard.OpenQueue)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@message.RecipientName</div>
+                                                    <div class="muted small">@message.Number · @ChannelLabel(message.Channel)</div>
+                                                </td>
+                                                <td class="nowrap">
+                                                    <div><span class="badge @MessageStatusClass(message.Status)">@message.Status</span></div>
+                                                    @if (message.ScheduledFor is not null)
+                                                    {
+                                                        <div class="muted small">@Day(message.ScheduledFor)</div>
+                                                    }
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        }
+        else if (_tab == "templates")
+        {
+            <section class="card">
+                <div class="table-toolbar messaging-toolbar">
+                    <input class="search" type="search" placeholder="Search code, name or subject…"
+                           @bind="_templateSearch" @bind:event="oninput" @onkeyup="OnTemplateSearchKey" />
+                    <select @bind="_templateChannel" @bind:after="ApplyTemplateFiltersAsync"
+                            aria-label="Filter templates by channel">
+                        <option value="">Any channel</option>
+                        @foreach (var channel in Channels)
+                        {
+                            <option value="@channel">@ChannelLabel(channel)</option>
+                        }
+                    </select>
+                    <select @bind="_templateActive" @bind:after="ApplyTemplateFiltersAsync"
+                            aria-label="Filter templates by status">
+                        <option value="">Any status</option>
+                        <option value="true">Active</option>
+                        <option value="false">Inactive</option>
+                    </select>
+                    @if (State.Can("messaging.templates.create"))
+                    {
+                        <button class="btn btn-primary btn-sm messaging-new" aria-label="New template"
+                                title="New template" @onclick="OpenCreateTemplateForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingTemplates)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading templates…</div>
+                }
+                else if (_templates is null || _templates.Items.Count == 0)
+                {
+                    <div class="table-empty">No templates match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table messaging-table">
+                            <thead>
+                                <tr>
+                                    <th>Template</th>
+                                    <th>Channel</th>
+                                    <th>Subject</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var template in _templates.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@template.Name</div>
+                                            <div class="muted small">@template.Code</div>
+                                        </td>
+                                        <td class="small nowrap">@ChannelLabel(template.Channel)</td>
+                                        <td><div class="messaging-clamp small">@OrDash(template.Subject)</div></td>
+                                        <td>
+                                            <span class="badge @(template.IsActive ? "badge-success" : "badge-neutral")">@(template.IsActive ? "Active" : "Inactive")</span>
+                                        </td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenTemplateDetailAsync(template.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_templates.Page" TotalPages="_templates.TotalPages" TotalCount="_templates.TotalCount"
+                           OnChange="LoadTemplates" />
+                }
+            </section>
+        }
+        else if (_tab == "outbox")
+        {
+            <section class="card">
+                <div class="table-toolbar messaging-toolbar">
+                    <input class="search" type="search" placeholder="Search number, recipient, subject or reference…"
+                           @bind="_messageSearch" @bind:event="oninput" @onkeyup="OnMessageSearchKey" />
+                    <select @bind="_messageChannel" @bind:after="ApplyMessageFiltersAsync"
+                            aria-label="Filter messages by channel">
+                        <option value="">Any channel</option>
+                        @foreach (var channel in Channels)
+                        {
+                            <option value="@channel">@ChannelLabel(channel)</option>
+                        }
+                    </select>
+                    <select @bind="_messageStatus" @bind:after="ApplyMessageFiltersAsync"
+                            aria-label="Filter messages by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in MessageStatuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                    @if (State.Can("messaging.messages.create"))
+                    {
+                        <button class="btn btn-primary btn-sm messaging-new" aria-label="New message"
+                                title="New message" @onclick="OpenCreateMessageForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingMessages)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading outbox…</div>
+                }
+                else if (_messages is null || _messages.Items.Count == 0)
+                {
+                    <div class="table-empty">No messages match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table messaging-table">
+                            <thead>
+                                <tr>
+                                    <th>Message</th>
+                                    <th>Channel</th>
+                                    <th>Status</th>
+                                    <th>Updated</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var message in _messages.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@message.RecipientName</div>
+                                            <div class="muted small">@message.Number · @message.RecipientAddress</div>
+                                        </td>
+                                        <td class="small nowrap">@ChannelLabel(message.Channel)</td>
+                                        <td><span class="badge @MessageStatusClass(message.Status)">@message.Status</span></td>
+                                        <td class="small nowrap">@Date(message.ModifiedAt ?? message.CreatedAt)</td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenDetailAsync(message.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_messages.Page" TotalPages="_messages.TotalPages" TotalCount="_messages.TotalCount"
+                           OnChange="LoadMessages" />
+                }
+            </section>
+        }
+    }
+
+    @* ---------- template form ---------- *@
+    @if (_showTemplateForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseTemplateForm">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingTemplateId is null ? "New template" : "Edit template")</h2>
+                        <p>Reusable content for email, SMS and WhatsApp messages.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseTemplateForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Name</span>
+                            <input type="text" @bind="_templateForm.Name" maxlength="120" />
+                        </label>
+                        <label class="field">
+                            <span>Code</span>
+                            <input type="text" @bind="_templateForm.Code" maxlength="40"
+                                   disabled="@(_editingTemplateId is not null)" placeholder="PAYMENT_REMINDER" />
+                        </label>
+                        <label class="field">
+                            <span>Channel</span>
+                            <select @bind="_templateForm.Channel">
+                                @foreach (var channel in Channels)
+                                {
+                                    <option value="@channel">@ChannelLabel(channel)</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field span-2">
+                            <span>Subject</span>
+                            <input type="text" @bind="_templateForm.Subject" maxlength="160"
+                                   placeholder="Required for email templates." />
+                        </label>
+                        <label class="field span-2">
+                            <span>Body</span>
+                            <textarea @bind="_templateForm.Body" maxlength="4000" rows="6"></textarea>
+                            <span class="hint">@("Use {{name}}, {{recipient}} or {{reference}} as placeholders.")</span>
+                        </label>
+                        <label class="field span-2">
+                            <span>Description</span>
+                            <textarea @bind="_templateForm.Description" maxlength="400" rows="2"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseTemplateForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveTemplateAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save template")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- template detail ---------- *@
+    @if (_templateDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseTemplateDetail">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_templateDetail.Name</h2>
+                        <p>@_templateDetail.Code · @ChannelLabel(_templateDetail.Channel)</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseTemplateDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="detail-grid">
+                        <DetailItem Label="Code" Value="@_templateDetail.Code" />
+                        <DetailItem Label="Channel" Value="@ChannelLabel(_templateDetail.Channel)" />
+                        <DetailItem Label="Status" Value="@(_templateDetail.IsActive ? "Active" : "Inactive")" />
+                        <DetailItem Label="Subject" Value="@OrDash(_templateDetail.Subject)" />
+                        <DetailItem Label="Created" Value="@Date(_templateDetail.CreatedAt)" />
+                        <DetailItem Label="Updated" Value="@Date(_templateDetail.ModifiedAt)" />
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_templateDetail.Description))
+                    {
+                        <p class="small" style="margin-top:.9rem;">@_templateDetail.Description</p>
+                    }
+
+                    <div class="subtle-box" style="margin-top:.9rem;">
+                        <div class="muted small" style="margin-bottom:.35rem;">Body</div>
+                        <div class="small messaging-body">@_templateDetail.Body</div>
+                    </div>
+                </div>
+                <div class="modal-foot messaging-modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseTemplateDetail">Close</button>
+                    @if (State.Can("messaging.templates.update"))
+                    {
+                        <button class="btn btn-ghost" @onclick="OpenEditTemplateFromDetail" disabled="@_saving">Edit</button>
+                    }
+                    @if (State.Can("messaging.templates.activate"))
+                    {
+                        <button class="btn @(_templateDetail.IsActive ? "btn-danger" : "btn-primary")"
+                                @onclick="ToggleTemplateActiveAsync" disabled="@_saving">
+                            @(_templateDetail.IsActive ? "Deactivate" : "Activate")
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- message form ---------- *@
+    @if (_showMessageForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseMessageForm">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingMessageId is null ? "New message" : "Edit message")</h2>
+                        <p>@(_editingMessageId is null
+                            ? "Compose an outbox message from a template or write it manually."
+                            : "Only queued messages can be edited.")</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseMessageForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field">
+                            <span>Recipient name</span>
+                            <input type="text" @bind="_messageForm.RecipientName" maxlength="120" />
+                        </label>
+                        <label class="field">
+                            <span>Channel</span>
+                            <select @bind="_messageForm.Channel" @bind:after="OnComposeChannelChanged">
+                                @foreach (var channel in Channels)
+                                {
+                                    <option value="@channel">@ChannelLabel(channel)</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field span-2">
+                            <span>Recipient address</span>
+                            <input type="text" @bind="_messageForm.RecipientAddress" maxlength="200"
+                                   placeholder="@AddressPlaceholder" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Template</span>
+                            <select @bind="_messageForm.TemplateId" @bind:after="ApplyComposeTemplate">
+                                <option value="">No template — write manually</option>
+                                @foreach (var template in ComposeTemplates)
+                                {
+                                    <option value="@template.Id">@template.Name (@template.Code)</option>
+                                }
+                            </select>
+                            <span class="hint">@("Selecting a template fills the subject and body. Placeholders {{name}}, {{recipient}} and {{reference}} are rendered when the message is saved.")</span>
+                        </label>
+                        <label class="field span-2">
+                            <span>Subject</span>
+                            <input type="text" @bind="_messageForm.Subject" maxlength="160"
+                                   placeholder="Required for email messages." />
+                        </label>
+                        <label class="field span-2">
+                            <span>Body</span>
+                            <textarea @bind="_messageForm.Body" maxlength="4000" rows="6"
+                                      placeholder="Leave blank to use the selected template body."></textarea>
+                        </label>
+                        <label class="field">
+                            <span>Related to</span>
+                            <input type="text" @bind="_messageForm.RelatedTo" maxlength="160"
+                                   placeholder="Property, customer or contract…" />
+                        </label>
+                        <label class="field">
+                            <span>Scheduled for</span>
+                            <input type="date" @bind="_messageForm.ScheduledFor" />
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseMessageForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveMessageAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save message")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- message detail ---------- *@
+    @if (_detail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseDetail">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_detail.Number</h2>
+                        <p>@_detail.RecipientName · @ChannelLabel(_detail.Channel) · @_detail.RecipientAddress</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="detail-grid">
+                        <DetailItem Label="Status" Value="@_detail.Status" />
+                        <DetailItem Label="Channel" Value="@ChannelLabel(_detail.Channel)" />
+                        <DetailItem Label="Recipient" Value="@_detail.RecipientName" />
+                        <DetailItem Label="Address" Value="@_detail.RecipientAddress" />
+                        <DetailItem Label="Subject" Value="@OrDash(_detail.Subject)" />
+                        <DetailItem Label="Template" Value="@TemplateName(_detail.TemplateId)" />
+                        <DetailItem Label="Related to" Value="@OrDash(_detail.RelatedTo)" />
+                        <DetailItem Label="Scheduled for" Value="@Day(_detail.ScheduledFor)" />
+                        <DetailItem Label="Sent" Value="@Date(_detail.SentAt)" />
+                        <DetailItem Label="Failed" Value="@Date(_detail.FailedAt)" />
+                        <DetailItem Label="Cancelled" Value="@Date(_detail.CancelledAt)" />
+                        <DetailItem Label="Updated" Value="@Date(_detail.ModifiedAt ?? _detail.CreatedAt)" />
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_detail.FailureReason))
+                    {
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small">Failure reason</div>
+                            <div class="small">@_detail.FailureReason</div>
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_detail.CancelReason))
+                    {
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small">Cancellation reason</div>
+                            <div class="small">@_detail.CancelReason</div>
+                        </div>
+                    }
+
+                    <div class="subtle-box" style="margin-top:.9rem;">
+                        <div class="muted small" style="margin-bottom:.35rem;">Message body</div>
+                        <div class="small messaging-body">@_detail.Body</div>
+                    </div>
+
+                    <div class="card-head" style="margin-top:1.25rem; padding:0 0 .5rem;">
+                        <div>
+                            <h2 style="font-size:.95rem;">Delivery history</h2>
+                            <p>Every status recorded for this message.</p>
+                        </div>
+                        <span class="pill">@_detail.Events.Count events</span>
+                    </div>
+
+                    @if (_detail.Events.Count == 0)
+                    {
+                        <div class="table-empty">No delivery events have been recorded.</div>
+                    }
+                    else
+                    {
+                        <table class="mini-table messaging-mini messaging-events">
+                            <thead><tr><th>Status</th><th>Note</th><th>When</th></tr></thead>
+                            <tbody>
+                                @foreach (var deliveryEvent in _detail.Events)
+                                {
+                                    <tr>
+                                        <td><span class="badge @MessageStatusClass(deliveryEvent.Status)">@deliveryEvent.Status</span></td>
+                                        <td class="small">@OrDash(deliveryEvent.Note)</td>
+                                        <td class="small nowrap">@When(deliveryEvent.OccurredAt)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+
+                    @if (_showFail)
+                    {
+                        <div class="subtle-box" style="margin-top:1rem;">
+                            <h3 class="small" style="font-weight:600; margin-bottom:.5rem;">Mark message as failed</h3>
+                            <label class="field">
+                                <span>Failure reason</span>
+                                <textarea @bind="_failReason" maxlength="300"
+                                          placeholder="Explain why the delivery failed."></textarea>
+                            </label>
+                            <div class="messaging-detail-actions">
+                                <button class="btn btn-ghost btn-sm" @onclick="CloseFail">Cancel</button>
+                                <button class="btn btn-danger btn-sm" @onclick="FailMessageAsync" disabled="@_saving">
+                                    @(_saving ? "Saving…" : "Confirm failure")
+                                </button>
+                            </div>
+                        </div>
+                    }
+
+                    @if (_showCancel)
+                    {
+                        <div class="subtle-box" style="margin-top:1rem;">
+                            <h3 class="small" style="font-weight:600; margin-bottom:.5rem;">Cancel message</h3>
+                            <label class="field">
+                                <span>Cancellation reason (optional)</span>
+                                <textarea @bind="_cancelReason" maxlength="300"
+                                          placeholder="Why is this message being cancelled?"></textarea>
+                            </label>
+                            <div class="messaging-detail-actions">
+                                <button class="btn btn-ghost btn-sm" @onclick="CloseCancel">Keep message</button>
+                                <button class="btn btn-danger btn-sm" @onclick="CancelMessageAsync" disabled="@_saving">
+                                    @(_saving ? "Saving…" : "Confirm cancellation")
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="modal-foot messaging-modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseDetail">Close</button>
+                    @if (_detail.Status == "Queued" && State.Can("messaging.messages.update"))
+                    {
+                        <button class="btn btn-ghost" @onclick="OpenEditMessageFromDetail" disabled="@_saving">Edit</button>
+                    }
+                    @if (_detail.Status == "Queued" && State.Can("messaging.messages.send"))
+                    {
+                        <button class="btn btn-primary" @onclick="SendMessageAsync" disabled="@_saving">Mark sent</button>
+                    }
+                    @if (_detail.Status == "Queued" && State.Can("messaging.messages.fail"))
+                    {
+                        <button class="btn btn-danger" @onclick="OpenFail" disabled="@_saving">Mark failed</button>
+                    }
+                    @if (_detail.Status == "Failed" && State.Can("messaging.messages.retry"))
+                    {
+                        <button class="btn btn-primary" @onclick="RetryMessageAsync" disabled="@_saving">Retry</button>
+                    }
+                    @if ((_detail.Status == "Queued" || _detail.Status == "Failed") && State.Can("messaging.messages.cancel"))
+                    {
+                        <button class="btn btn-danger" @onclick="OpenCancel" disabled="@_saving">Cancel message</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+</div>
+
+@code {
+    private static readonly string[] Channels = ["Email", "Sms", "WhatsApp"];
+    private static readonly string[] MessageStatuses = ["Queued", "Sent", "Failed", "Cancelled"];
+
+    private static readonly Regex PlaceholderPattern = new(
+        @"\{\{\s*(name|recipient|reference)\s*\}\}",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private bool _forbidden;
+    private string? _error;
+    private string _tab = "overview";
+    private bool _saving;
+
+    private MessageDashboardDto? _dashboard;
+
+    private PagedResult<MessageTemplateDto>? _templates;
+    private bool _loadingTemplates;
+    private string _templateSearch = string.Empty;
+    private string _templateChannel = string.Empty;
+    private string _templateActive = string.Empty;
+
+    private IReadOnlyList<MessageTemplateOptionDto> _templateOptions = [];
+
+    private PagedResult<MessageListItemDto>? _messages;
+    private bool _loadingMessages;
+    private string _messageSearch = string.Empty;
+    private string _messageChannel = string.Empty;
+    private string _messageStatus = string.Empty;
+
+    private bool _showTemplateForm;
+    private Guid? _editingTemplateId;
+    private TemplateForm _templateForm = new();
+    private MessageTemplateDto? _templateDetail;
+
+    private bool _showMessageForm;
+    private Guid? _editingMessageId;
+    private MessageForm _messageForm = new();
+
+    private MessageDto? _detail;
+    private bool _showFail;
+    private string _failReason = string.Empty;
+    private bool _showCancel;
+    private string _cancelReason = string.Empty;
+
+    private string? _formError;
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private IReadOnlyList<ChartPoint> ChannelPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.MessagesByChannel.Select(p => new ChartPoint(ChannelLabel(p.Label), (int)p.Value)).ToArray();
+
+    private IReadOnlyList<ChartPoint> MonthPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.MessagesByMonth.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    private IEnumerable<MessageTemplateOptionDto> ComposeTemplates =>
+        _templateOptions.Where(t => t.Channel == _messageForm.Channel);
+
+    private string AddressPlaceholder =>
+        _messageForm.Channel == "Email" ? "name@example.com" : "+255 712 345 678";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        if (!State.HasModule("messaging"))
+        {
+            _forbidden = true;
+            return;
+        }
+
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        var tasks = new List<Task>();
+        if (State.Can("messaging.dashboard.read")) tasks.Add(LoadDashboardAsync());
+        if (State.Can("messaging.templates.read"))
+        {
+            tasks.Add(LoadTemplates(1));
+            tasks.Add(LoadTemplateOptionsAsync());
+        }
+        if (State.Can("messaging.messages.read")) tasks.Add(LoadMessages(1));
+
+        await Task.WhenAll(tasks);
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<MessageDashboardDto>("/api/v1/messaging/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadTemplates(int page)
+    {
+        _loadingTemplates = true;
+        try
+        {
+            var url = $"/api/v1/messaging/templates?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_templateSearch))
+                url += $"&search={Uri.EscapeDataString(_templateSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_templateChannel)) url += $"&channel={_templateChannel}";
+            if (!string.IsNullOrWhiteSpace(_templateActive)) url += $"&active={_templateActive}";
+
+            _templates = await Api.GetAsync<PagedResult<MessageTemplateDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingTemplates = false;
+        }
+    }
+
+    private async Task LoadTemplateOptionsAsync()
+    {
+        try
+        {
+            var options = await Api.GetAsync<List<MessageTemplateOptionDto>>(
+                "/api/v1/messaging/templates/options");
+            _templateOptions = options;
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadMessages(int page)
+    {
+        _loadingMessages = true;
+        try
+        {
+            var url = $"/api/v1/messaging/messages?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_messageSearch))
+                url += $"&search={Uri.EscapeDataString(_messageSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_messageChannel)) url += $"&channel={_messageChannel}";
+            if (!string.IsNullOrWhiteSpace(_messageStatus)) url += $"&status={_messageStatus}";
+
+            _messages = await Api.GetAsync<PagedResult<MessageListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingMessages = false;
+        }
+    }
+
+    private async Task ApplyTemplateFiltersAsync() => await LoadTemplates(1);
+
+    private async Task ApplyMessageFiltersAsync() => await LoadMessages(1);
+
+    private async Task OnTemplateSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadTemplates(1);
+    }
+
+    private async Task OnMessageSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadMessages(1);
+    }
+
+    private async Task RefreshAsync()
+    {
+        var tasks = new List<Task>();
+        if (State.Can("messaging.dashboard.read")) tasks.Add(LoadDashboardAsync());
+        if (State.Can("messaging.templates.read"))
+        {
+            tasks.Add(LoadTemplates(_templates?.Page ?? 1));
+            tasks.Add(LoadTemplateOptionsAsync());
+        }
+        if (State.Can("messaging.messages.read")) tasks.Add(LoadMessages(_messages?.Page ?? 1));
+
+        await Task.WhenAll(tasks);
+    }
+
+    // ----- templates -----------------------------------------------------
+
+    private async Task OpenTemplateDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _templateDetail = await Api.GetAsync<MessageTemplateDto>($"/api/v1/messaging/templates/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseTemplateDetail()
+    {
+        _templateDetail = null;
+        _formError = null;
+    }
+
+    private void OpenCreateTemplateForm()
+    {
+        _editingTemplateId = null;
+        _templateForm = new TemplateForm();
+        _formError = null;
+        _templateDetail = null;
+        _showTemplateForm = true;
+    }
+
+    private void OpenEditTemplateFromDetail()
+    {
+        if (_templateDetail is null) return;
+        _editingTemplateId = _templateDetail.Id;
+        _templateForm = new TemplateForm
+        {
+            Code = _templateDetail.Code,
+            Name = _templateDetail.Name,
+            Channel = _templateDetail.Channel,
+            Subject = _templateDetail.Subject,
+            Body = _templateDetail.Body,
+            Description = _templateDetail.Description
+        };
+        _formError = null;
+        _templateDetail = null;
+        _showTemplateForm = true;
+    }
+
+    private void CloseTemplateForm()
+    {
+        _showTemplateForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveTemplateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_templateForm.Name))
+        {
+            _formError = "Enter a template name.";
+            return;
+        }
+        if (_editingTemplateId is null && string.IsNullOrWhiteSpace(_templateForm.Code))
+        {
+            _formError = "Enter a template code.";
+            return;
+        }
+        if (_templateForm.Channel == "Email" && string.IsNullOrWhiteSpace(_templateForm.Subject))
+        {
+            _formError = "Enter a subject for the email template.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_templateForm.Body))
+        {
+            _formError = "Enter the template body.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            if (_editingTemplateId is null)
+            {
+                var created = await Api.PostAsync<MessageTemplateDto>("/api/v1/messaging/templates", new
+                {
+                    code = _templateForm.Code.Trim(),
+                    name = _templateForm.Name.Trim(),
+                    channel = _templateForm.Channel,
+                    subject = Clean(_templateForm.Subject),
+                    body = _templateForm.Body.Trim(),
+                    description = Clean(_templateForm.Description)
+                });
+                _showTemplateForm = false;
+                _templateDetail = created;
+                Notify($"Template {created.Code} created.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingTemplateId.Value;
+                var updated = await Api.PutAsync<MessageTemplateDto>(
+                    $"/api/v1/messaging/templates/{editingId}", new
+                    {
+                        id = editingId,
+                        name = _templateForm.Name.Trim(),
+                        channel = _templateForm.Channel,
+                        subject = Clean(_templateForm.Subject),
+                        body = _templateForm.Body.Trim(),
+                        description = Clean(_templateForm.Description)
+                    });
+                _showTemplateForm = false;
+                _templateDetail = updated;
+                Notify("Template updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ToggleTemplateActiveAsync()
+    {
+        if (_templateDetail is null) return;
+
+        var id = _templateDetail.Id;
+        var target = !_templateDetail.IsActive;
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _templateDetail = await Api.PostAsync<MessageTemplateDto>(
+                $"/api/v1/messaging/templates/{id}/status", new { isActive = target });
+            Notify(target ? "Template activated." : "Template deactivated.",
+                target ? "toast-success" : "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- outbox --------------------------------------------------------
+
+    private async Task OpenDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            ResetWorkflowBoxes();
+            _detail = await Api.GetAsync<MessageDto>($"/api/v1/messaging/messages/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseDetail()
+    {
+        _detail = null;
+        _formError = null;
+        ResetWorkflowBoxes();
+    }
+
+    private void ResetWorkflowBoxes()
+    {
+        _showFail = false;
+        _failReason = string.Empty;
+        _showCancel = false;
+        _cancelReason = string.Empty;
+    }
+
+    private void OpenCreateMessageForm()
+    {
+        _editingMessageId = null;
+        _messageForm = new MessageForm();
+        _formError = null;
+        _detail = null;
+        _showMessageForm = true;
+    }
+
+    private void OpenEditMessageFromDetail()
+    {
+        if (_detail is null) return;
+
+        string? templateId = null;
+        if (_detail.TemplateId is not null
+            && _templateOptions.Any(t => t.Id == _detail.TemplateId.Value && t.Channel == _detail.Channel))
+        {
+            templateId = _detail.TemplateId.Value.ToString();
+        }
+
+        _editingMessageId = _detail.Id;
+        _messageForm = new MessageForm
+        {
+            RecipientName = _detail.RecipientName,
+            Channel = _detail.Channel,
+            RecipientAddress = _detail.RecipientAddress,
+            TemplateId = templateId,
+            Subject = _detail.Subject,
+            Body = _detail.Body,
+            RelatedTo = _detail.RelatedTo,
+            ScheduledFor = _detail.ScheduledFor
+        };
+        _formError = null;
+        _detail = null;
+        _showMessageForm = true;
+    }
+
+    private void CloseMessageForm()
+    {
+        _showMessageForm = false;
+        _formError = null;
+    }
+
+    private void OnComposeChannelChanged()
+    {
+        if (!string.IsNullOrEmpty(_messageForm.TemplateId))
+        {
+            var selected = _templateOptions.FirstOrDefault(t => t.Id.ToString() == _messageForm.TemplateId);
+            if (selected is null || selected.Channel != _messageForm.Channel)
+                _messageForm.TemplateId = null;
+        }
+
+        if (_messageForm.Channel != "Email")
+            _messageForm.Subject = string.Empty;
+    }
+
+    private void ApplyComposeTemplate()
+    {
+        var template = _templateOptions.FirstOrDefault(t => t.Id.ToString() == _messageForm.TemplateId);
+        if (template is null) return;
+
+        _messageForm.Subject = template.Subject is null
+            ? string.Empty
+            : RenderTemplate(template.Subject, _messageForm.RecipientName, _messageForm.RelatedTo);
+        _messageForm.Body = RenderTemplate(template.Body, _messageForm.RecipientName, _messageForm.RelatedTo);
+    }
+
+    private async Task SaveMessageAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_messageForm.RecipientName))
+        {
+            _formError = "Enter the recipient name.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_messageForm.RecipientAddress))
+        {
+            _formError = "Enter the recipient address.";
+            return;
+        }
+
+        var templateId = ParseId(_messageForm.TemplateId);
+        if (templateId is null && string.IsNullOrWhiteSpace(_messageForm.Body))
+        {
+            _formError = "Enter a message body or select a template.";
+            return;
+        }
+        if (_messageForm.Channel == "Email" && templateId is null && string.IsNullOrWhiteSpace(_messageForm.Subject))
+        {
+            _formError = "Enter a subject for the email message.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            if (_editingMessageId is null)
+            {
+                var created = await Api.PostAsync<MessageDto>("/api/v1/messaging/messages", new
+                {
+                    channel = _messageForm.Channel,
+                    recipientName = _messageForm.RecipientName.Trim(),
+                    recipientAddress = _messageForm.RecipientAddress.Trim(),
+                    subject = Clean(_messageForm.Subject),
+                    body = Clean(_messageForm.Body),
+                    templateId,
+                    relatedTo = Clean(_messageForm.RelatedTo),
+                    scheduledFor = _messageForm.ScheduledFor?.ToString("yyyy-MM-dd")
+                });
+                _showMessageForm = false;
+                _detail = created;
+                Notify($"Message {created.Number} queued.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingMessageId.Value;
+                var updated = await Api.PutAsync<MessageDto>(
+                    $"/api/v1/messaging/messages/{editingId}", new
+                    {
+                        id = editingId,
+                        channel = _messageForm.Channel,
+                        recipientName = _messageForm.RecipientName.Trim(),
+                        recipientAddress = _messageForm.RecipientAddress.Trim(),
+                        subject = Clean(_messageForm.Subject),
+                        body = Clean(_messageForm.Body),
+                        templateId,
+                        relatedTo = Clean(_messageForm.RelatedTo),
+                        scheduledFor = _messageForm.ScheduledFor?.ToString("yyyy-MM-dd")
+                    });
+                _showMessageForm = false;
+                _detail = updated;
+                Notify("Message updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- workflow ------------------------------------------------------
+
+    private async Task SendMessageAsync()
+    {
+        if (_detail is null) return;
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _detail = await Api.PostAsync<MessageDto>(
+                $"/api/v1/messaging/messages/{_detail.Id}/send", new { });
+            Notify("Message marked as sent.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenFail()
+    {
+        _showFail = true;
+        _failReason = string.Empty;
+        _showCancel = false;
+        _cancelReason = string.Empty;
+        _formError = null;
+    }
+
+    private void CloseFail()
+    {
+        _showFail = false;
+        _failReason = string.Empty;
+        _formError = null;
+    }
+
+    private async Task FailMessageAsync()
+    {
+        if (_detail is null) return;
+        if (string.IsNullOrWhiteSpace(_failReason))
+        {
+            _formError = "Enter a failure reason.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _detail = await Api.PostAsync<MessageDto>(
+                $"/api/v1/messaging/messages/{_detail.Id}/fail", new { reason = _failReason.Trim() });
+            _showFail = false;
+            _failReason = string.Empty;
+            Notify("Message marked as failed.", "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RetryMessageAsync()
+    {
+        if (_detail is null) return;
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _detail = await Api.PostAsync<MessageDto>(
+                $"/api/v1/messaging/messages/{_detail.Id}/retry", new { });
+            Notify("Message requeued for delivery.", "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenCancel()
+    {
+        _showCancel = true;
+        _cancelReason = string.Empty;
+        _showFail = false;
+        _failReason = string.Empty;
+        _formError = null;
+    }
+
+    private void CloseCancel()
+    {
+        _showCancel = false;
+        _cancelReason = string.Empty;
+        _formError = null;
+    }
+
+    private async Task CancelMessageAsync()
+    {
+        if (_detail is null) return;
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _detail = await Api.PostAsync<MessageDto>(
+                $"/api/v1/messaging/messages/{_detail.Id}/cancel", new { reason = Clean(_cancelReason) });
+            _showCancel = false;
+            _cancelReason = string.Empty;
+            Notify("Message cancelled.", "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- helpers -------------------------------------------------------
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string OrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value!;
+
+    private static string ChannelLabel(string channel) => channel == "Sms" ? "SMS" : channel;
+
+    private static string MessageStatusClass(string status) => status switch
+    {
+        "Sent" => "badge-success",
+        "Queued" => "badge-warning",
+        "Failed" => "badge-danger",
+        _ => "badge-neutral"
+    };
+
+    private static string Date(DateTimeOffset? value) =>
+        value is null ? "—" : value.Value.ToString("dd MMM yyyy");
+
+    private static string When(DateTimeOffset value) => value.ToString("dd MMM yyyy HH:mm");
+
+    private static string Day(DateOnly? value) =>
+        value is null ? "Not scheduled" : value.Value.ToString("dd MMM yyyy");
+
+    private static Guid? ParseId(string? value) =>
+        Guid.TryParse(value, out var id) && id != Guid.Empty ? id : null;
+
+    private static string RenderTemplate(string text, string? recipientName, string? relatedTo)
+    {
+        var recipient = string.IsNullOrWhiteSpace(recipientName) ? string.Empty : recipientName.Trim();
+        var reference = string.IsNullOrWhiteSpace(relatedTo) ? string.Empty : relatedTo.Trim();
+
+        return PlaceholderPattern.Replace(text, match =>
+            match.Groups[1].Value.Equals("reference", StringComparison.OrdinalIgnoreCase)
+                ? reference
+                : recipient);
+    }
+
+    private string TemplateName(Guid? templateId)
+    {
+        if (templateId is null) return "Not used";
+        var option = _templateOptions.FirstOrDefault(t => t.Id == templateId.Value);
+        if (option is not null) return $"{option.Name} ({option.Code})";
+        var template = _templates?.Items.FirstOrDefault(t => t.Id == templateId.Value);
+        return template is null ? "—" : $"{template.Name} ({template.Code})";
+    }
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class TemplateForm
+    {
+        public string Code { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Channel { get; set; } = "Email";
+        public string? Subject { get; set; }
+        public string Body { get; set; } = string.Empty;
+        public string? Description { get; set; }
+    }
+
+    private sealed class MessageForm
+    {
+        public string RecipientName { get; set; } = string.Empty;
+        public string Channel { get; set; } = "Email";
+        public string RecipientAddress { get; set; } = string.Empty;
+        public string? TemplateId { get; set; }
+        public string? Subject { get; set; }
+        public string? Body { get; set; }
+        public string? RelatedTo { get; set; }
+        public DateOnly? ScheduledFor { get; set; }
+    }
+}

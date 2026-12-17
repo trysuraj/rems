@@ -11,6 +11,7 @@ using Rems.Modules.Customers.Domain;
 using Rems.Modules.Documents.Domain;
 using Rems.Modules.Inventory.Domain;
 using Rems.Modules.Investment.Domain;
+using Rems.Modules.Messaging.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -107,6 +108,10 @@ public sealed class RemsDbContext(
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<DocumentVersion> DocumentVersions => Set<DocumentVersion>();
 
+    public DbSet<MessageTemplate> MessageTemplates => Set<MessageTemplate>();
+    public DbSet<Message> Messages => Set<Message>();
+    public DbSet<MessageDeliveryEvent> MessageDeliveryEvents => Set<MessageDeliveryEvent>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -126,6 +131,7 @@ public sealed class RemsDbContext(
         ConfigureAssets(modelBuilder);
         ConfigureHr(modelBuilder);
         ConfigureDocuments(modelBuilder);
+        ConfigureMessaging(modelBuilder);
 
         ApplySoftDeleteAndConcurrency(modelBuilder);
     }
@@ -1351,6 +1357,57 @@ public sealed class RemsDbContext(
             e.Property(x => x.UploadedBy).HasMaxLength(120).IsRequired();
             e.HasIndex(x => new { x.DocumentId, x.VersionNumber }).IsUnique();
             e.HasIndex(x => x.UploadedAt);
+        });
+    }
+
+    private static void ConfigureMessaging(ModelBuilder b)
+    {
+        b.Entity<MessageTemplate>(e =>
+        {
+            e.ToTable("Templates", "messaging");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Channel).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.Subject).HasMaxLength(160);
+            e.Property(x => x.Body).HasMaxLength(4000).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(400);
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasIndex(x => x.Channel);
+            e.HasIndex(x => x.IsActive);
+        });
+
+        b.Entity<Message>(e =>
+        {
+            e.ToTable("Messages", "messaging");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(24).IsRequired();
+            e.Property(x => x.Channel).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.RecipientName).HasMaxLength(120).IsRequired();
+            e.Property(x => x.RecipientAddress).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Subject).HasMaxLength(160);
+            e.Property(x => x.Body).HasMaxLength(4000).IsRequired();
+            e.Property(x => x.RelatedTo).HasMaxLength(160);
+            e.Property(x => x.ScheduledFor).HasColumnType("date");
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.FailureReason).HasMaxLength(300);
+            e.Property(x => x.CancelReason).HasMaxLength(300);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Channel);
+            e.HasIndex(x => x.TemplateId);
+            e.HasIndex(x => x.ScheduledFor);
+            e.HasMany(x => x.Events).WithOne(ev => ev.Message!)
+                .HasForeignKey(ev => ev.MessageId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<MessageDeliveryEvent>(e =>
+        {
+            e.ToTable("MessageEvents", "messaging");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.Note).HasMaxLength(400);
+            e.HasIndex(x => new { x.MessageId, x.OccurredAt });
         });
     }
 

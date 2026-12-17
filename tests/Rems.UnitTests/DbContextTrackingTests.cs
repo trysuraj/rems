@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Rems.Infrastructure.Persistence;
 using Rems.Infrastructure.Security;
+using Rems.Modules.Messaging.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.SharedKernel.Abstractions;
 
@@ -96,5 +97,30 @@ public class DbContextTrackingTests
         Assert.Equal(now.AddHours(48), extension.NewExpiry);
         Assert.NotEqual(default, extension.CreatedAt);
         Assert.Equal(userId, extension.CreatedBy);
+    }
+
+    [Fact]
+    public async Task New_message_delivery_event_child_is_inserted_not_updated()
+    {
+        var userId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+
+        await using var db = NewContext(userId);
+
+        var message = Message.Create("MSG-2026-9001", MessageChannel.Email, "Test Recipient",
+            "recipient@rems.local", "Subject", "Body", null, null, null, now);
+        db.Messages.Add(message);
+        await db.SaveChangesAsync();
+
+        message.MarkSent(now.AddMinutes(5));
+        await db.SaveChangesAsync();
+
+        var stored = await db.Messages.Include(m => m.Events).SingleAsync(m => m.Id == message.Id);
+
+        Assert.Equal(MessageStatus.Sent, stored.Status);
+        Assert.Equal(2, stored.Events.Count);
+        var sent = stored.Events.Single(e => e.Status == MessageStatus.Sent);
+        Assert.NotEqual(default, sent.CreatedAt);
+        Assert.Equal(userId, sent.CreatedBy);
     }
 }

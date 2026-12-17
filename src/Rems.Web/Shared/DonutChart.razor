@@ -138,6 +138,8 @@
     private static string Label(string label)
     {
         if (string.IsNullOrWhiteSpace(label)) return label;
+        if (label.Equals("WhatsApp", StringComparison.OrdinalIgnoreCase)) return label;
+        if (label.Equals("SMS", StringComparison.OrdinalIgnoreCase)) return label;
         return System.Text.RegularExpressions.Regex.Replace(label, "(\\B[A-Z])", " $1");
     }
 }

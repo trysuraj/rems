@@ -9,6 +9,7 @@ using Rems.Modules.Documents;
 using Rems.Modules.Hr;
 using Rems.Modules.Inventory;
 using Rems.Modules.Investment;
+using Rems.Modules.Messaging;
 using Rems.Modules.Procurement;
 using Rems.Modules.Properties;
 using Rems.Modules.Sales;
@@ -32,16 +33,17 @@ public class LayeringTests
     private static readonly Assembly Assets = typeof(AssetsModule).Assembly;
     private static readonly Assembly Hr = typeof(HrModule).Assembly;
     private static readonly Assembly Documents = typeof(DocumentsModule).Assembly;
+    private static readonly Assembly Messaging = typeof(MessagingModule).Assembly;
 
     private static readonly Assembly[] BusinessModules =
-        [Properties, Crm, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, Hr, Documents];
+        [Properties, Crm, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, Hr, Documents, Messaging];
 
     private static readonly string[] ModuleNames =
     [
         "Rems.Modules.Properties", "Rems.Modules.Crm", "Rems.Modules.Customers",
         "Rems.Modules.Sales", "Rems.Modules.Accounting", "Rems.Modules.Procurement",
         "Rems.Modules.Inventory", "Rems.Modules.Investment", "Rems.Modules.Budgeting",
-        "Rems.Modules.Assets", "Rems.Modules.Hr", "Rems.Modules.Documents"
+        "Rems.Modules.Assets", "Rems.Modules.Hr", "Rems.Modules.Documents", "Rems.Modules.Messaging"
     ];
 
     private static string[] References(Assembly assembly) =>
@@ -121,7 +123,7 @@ public class LayeringTests
             .Where(t => t.Name.EndsWith("Module", StringComparison.Ordinal) && t.IsAbstract && t.IsSealed)
             .ToArray();
 
-        Assert.Equal(12, moduleTypes.Length);
+        Assert.Equal(13, moduleTypes.Length);
         Assert.All(moduleTypes, t => Assert.Contains(t.GetMethods(BindingFlags.Public | BindingFlags.Static),
             m => m.Name.EndsWith("Endpoints", StringComparison.Ordinal)));
     }

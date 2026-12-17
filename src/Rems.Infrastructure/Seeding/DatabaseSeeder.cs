@@ -14,6 +14,7 @@ using Rems.Modules.Hr.Domain;
 using Rems.Modules.Customers.Domain;
 using Rems.Modules.Inventory.Domain;
 using Rems.Modules.Investment.Domain;
+using Rems.Modules.Messaging.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -155,6 +156,9 @@ public sealed class DatabaseSeeder(
             new RoleDefinition("DOCUMENT_CONTROLLER", "Document Controller",
                 "Document library, version control, review decisions and retention.",
                 ["documents.*"], ["documents"]),
+            new RoleDefinition("MESSAGING_OFFICER", "Messaging Officer",
+                "Message templates, outbox composition and delivery status tracking.",
+                ["messaging.*"], ["messaging"]),
             new RoleDefinition("AUDITOR", "Auditor",
                 "Read-only across every module plus audit evidence.",
                 [.. readPermissions, "core.audit.*"], ["*"]),
@@ -249,6 +253,9 @@ public sealed class DatabaseSeeder(
 
         await EnsureUserAsync("documents@rems.local", "Salma Mkwawa", "Document Controller",
             "DOCUMENT_CONTROLLER", isSystemAdmin: false, modules: ["documents"], denies: [], roles, ct);
+
+        await EnsureUserAsync("messaging@rems.local", "Josephine Massawe", "Messaging Officer",
+            "MESSAGING_OFFICER", isSystemAdmin: false, modules: ["messaging"], denies: [], roles, ct);
 
         await EnsureUserAsync("auditor@rems.local", "Amina Hassan", "Internal Auditor",
             "AUDITOR", isSystemAdmin: false, modules: ["*"], denies: [], roles, ct);
@@ -434,6 +441,11 @@ public sealed class DatabaseSeeder(
         if (!await db.Documents.AnyAsync(ct))
         {
             await SeedDocumentsAsync(ct);
+        }
+
+        if (!await db.Messages.AnyAsync(ct))
+        {
+            await SeedMessagingAsync(ct);
         }
     }
 
@@ -2189,6 +2201,286 @@ public sealed class DatabaseSeeder(
         Upload(handover, anchor.AddMonths(-3).AddDays(-1), "handover-pack-template-v1.md");
         Upload(handover, anchor.AddDays(-6), "handover-pack-template-v2.md",
             "Added the utilities transfer checklist.");
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedMessagingAsync(CancellationToken ct)
+    {
+        var today = clock.Today;
+        var year = today.Year;
+        var anchor = today;
+
+        DateTimeOffset At(DateOnly date, int hour = 9) =>
+            new(date.ToDateTime(new TimeOnly(hour, 0)), TimeSpan.Zero);
+
+        MessageTemplate NewTemplate(
+            string code,
+            string name,
+            MessageChannel channel,
+            string? subject,
+            string body,
+            string? description,
+            bool active = true)
+        {
+            var template = MessageTemplate.Create(code, name, channel, subject, body, description);
+            if (!active) template.SetActive(false);
+            db.MessageTemplates.Add(template);
+            return template;
+        }
+
+        var welcomeEmail = NewTemplate(
+            "WELCOME_EMAIL", "Welcome email", MessageChannel.Email,
+            "Welcome to {{reference}}",
+            """
+            Dear {{name}},
+
+            Thank you for choosing {{reference}}. Our customer care team will be in touch shortly to complete your onboarding.
+
+            Kind regards,
+            Customer Care
+            """,
+            "Sent when a new customer is onboarded.");
+
+        var paymentReminder = NewTemplate(
+            "PAYMENT_REMINDER", "Instalment payment reminder", MessageChannel.Email,
+            "Payment reminder for {{reference}}",
+            """
+            Dear {{name}},
+
+            This is a friendly reminder that your next instalment for {{reference}} is due. Please contact us if you have any questions.
+
+            Kind regards,
+            Finance Team
+            """,
+            "Reminder sent before an instalment due date.");
+
+        var handoverInvite = NewTemplate(
+            "HANDOVER_INVITE", "Handover invitation", MessageChannel.Email,
+            "Handover appointment for {{reference}}",
+            """
+            Dear {{name}},
+
+            We are pleased to invite you to the handover of your property at {{reference}}. Please bring your identification and signed acceptance form.
+
+            Kind regards,
+            Estate Team
+            """,
+            "Invitation to a property handover appointment.");
+
+        var paymentDueSms = NewTemplate(
+            "PAYMENT_DUE_SMS", "Instalment due SMS", MessageChannel.Sms,
+            null,
+            "Hi {{name}}, your instalment for {{reference}} is due this week. Call 0800 123 456 for assistance.",
+            "Short reminder sent two days before the due date.");
+
+        var handoverReminderSms = NewTemplate(
+            "HANDOVER_REMINDER_SMS", "Handover reminder SMS", MessageChannel.Sms,
+            null,
+            "Reminder: {{name}}, your handover for {{reference}} is scheduled tomorrow at 10:00. Reply STOP to opt out.",
+            "Day-before handover reminder.");
+
+        var viewingConfirmation = NewTemplate(
+            "VIEWING_CONFIRMATION_WA", "Viewing confirmation", MessageChannel.WhatsApp,
+            null,
+            "Hello {{name}}, your site viewing for {{reference}} is confirmed. Our agent will meet you at the sales office.",
+            "Confirmation of a scheduled site visit.");
+
+        var maintenanceAlert = NewTemplate(
+            "MAINTENANCE_ALERT_WA", "Maintenance alert", MessageChannel.WhatsApp,
+            null,
+            "Hello {{name}}, scheduled maintenance at {{reference}} starts at 08:00 tomorrow. Water supply will pause for two hours.",
+            "Notification of planned estate maintenance.");
+
+        NewTemplate(
+            "LEGACY_BULK_OFFER", "Legacy bulk offer", MessageChannel.Email,
+            "Special offer for {{reference}}",
+            """
+            Dear {{name}},
+
+            Our limited-period offer for {{reference}} has ended. Please contact sales for current pricing.
+
+            Kind regards,
+            Sales Team
+            """,
+            "Retired campaign template kept for reference.",
+            active: false);
+
+        NewTemplate(
+            "SURVEY_FOLLOWUP_SMS", "Handover survey follow-up", MessageChannel.Sms,
+            null,
+            "Thank you for choosing {{reference}}, {{name}}. Share your handover experience using the link in your email.",
+            "Follow-up survey retired pending a new short link.",
+            active: false);
+
+        var sequence = 0;
+        string NextNumber() => $"MSG-{year:0000}-{++sequence:0000}";
+
+        Message NewMessage(
+            MessageChannel channel,
+            string recipientName,
+            string recipientAddress,
+            string? subject,
+            string body,
+            MessageTemplate? template,
+            string? relatedTo,
+            DateOnly? scheduledFor,
+            DateOnly createdOn)
+        {
+            var created = At(createdOn);
+            var message = Message.Create(NextNumber(), channel, recipientName, recipientAddress,
+                subject, body, template?.Id, relatedTo, scheduledFor, created);
+            message.CreatedAt = created;
+            db.Messages.Add(message);
+            return message;
+        }
+
+        Message FromTemplate(
+            MessageTemplate template,
+            string recipientName,
+            string recipientAddress,
+            string? relatedTo,
+            DateOnly createdOn,
+            DateOnly? scheduledFor = null) =>
+            NewMessage(
+                template.Channel,
+                recipientName,
+                recipientAddress,
+                template.Subject is null
+                    ? null
+                    : MessageTemplateRenderer.Render(template.Subject, recipientName, relatedTo),
+                MessageTemplateRenderer.Render(template.Body, recipientName, relatedTo),
+                template,
+                relatedTo,
+                scheduledFor,
+                createdOn);
+
+        // 1 — Welcome email sent six months ago.
+        var welcomeDate = anchor.AddMonths(-6).AddDays(3);
+        var m1 = FromTemplate(welcomeEmail, "Neema Mushi", "neema.mushi@example.com",
+            "Palm Grove Estate", welcomeDate);
+        m1.MarkSent(At(welcomeDate, 10));
+
+        // 2 — Instalment reminder sent five months ago.
+        var reminderDate = anchor.AddMonths(-5).AddDays(4);
+        var m2 = FromTemplate(paymentReminder, "Baraka Lyimo", "baraka.lyimo@example.com",
+            "Palm Grove Estate", reminderDate);
+        m2.MarkSent(At(reminderDate, 11));
+
+        // 3 — Instalment due SMS four months ago.
+        var smsDate = anchor.AddMonths(-4);
+        var m3 = FromTemplate(paymentDueSms, "Amina Juma", "+255 712 345 678",
+            "Palm Grove Estate", smsDate);
+        m3.MarkSent(At(smsDate, 10));
+
+        // 4 — Handover invitation email.
+        var inviteDate = anchor.AddMonths(-4).AddDays(8);
+        var m4 = FromTemplate(handoverInvite, "Joseph Mwita", "joseph.mwita@example.com",
+            "Riverside Business Park", inviteDate);
+        m4.MarkSent(At(inviteDate, 9));
+
+        // 5 — Viewing confirmation on WhatsApp.
+        var viewingDate = anchor.AddMonths(-3).AddDays(2);
+        var m5 = FromTemplate(viewingConfirmation, "Salma Abdallah", "+255 754 880 221",
+            "Riverside Business Park", viewingDate);
+        m5.MarkSent(At(viewingDate, 14));
+
+        // 6 — Failed email still waiting in the open queue.
+        var failedDate = anchor.AddMonths(-3).AddDays(5);
+        var m6 = FromTemplate(paymentReminder, "Peter Mwakalinga", "peter.mwakalinga@example.com",
+            "Palm Grove Estate", failedDate);
+        m6.MarkFailed(At(failedDate, 10), "Recipient mail server rejected the message (550).");
+
+        // 7 — SMS that failed at the gateway, was retried and then sent.
+        var retryDate = anchor.AddMonths(-2).AddDays(2);
+        var m7 = FromTemplate(handoverReminderSms, "Neema Mushi", "+255 713 220 118",
+            "Palm Grove Estate", retryDate);
+        m7.MarkFailed(At(retryDate, 10), "Gateway timeout while submitting the SMS.");
+        m7.Retry(At(retryDate.AddDays(1), 8));
+        m7.MarkSent(At(retryDate.AddDays(1), 9));
+
+        // 8 — Maintenance alert on WhatsApp.
+        var alertDate = anchor.AddMonths(-2).AddDays(10);
+        var m8 = FromTemplate(maintenanceAlert, "Baraka Lyimo", "+255 762 410 907",
+            "Riverside Business Park", alertDate);
+        m8.MarkSent(At(alertDate, 8));
+
+        // 9 — Manual welcome email without a template.
+        var manualDate = anchor.AddMonths(-1).AddDays(4);
+        var m9 = NewMessage(
+            MessageChannel.Email,
+            "Grace Kimaro",
+            "grace.kimaro@example.com",
+            "Welcome to Riverside Business Park",
+            """
+            Dear Grace,
+
+            Welcome to the Riverside Business Park community. Your access card is ready for collection at the estate office.
+
+            Kind regards,
+            Estate Team
+            """,
+            null,
+            "Riverside Business Park",
+            null,
+            manualDate);
+        m9.MarkSent(At(manualDate, 12));
+
+        // 10 — Manual notice email about festive office hours.
+        var noticeDate = anchor.AddMonths(-1).AddDays(12);
+        var m10 = NewMessage(
+            MessageChannel.Email,
+            "Peter Mwakalinga",
+            "peter.mwakalinga@example.com",
+            "Festive season office hours",
+            """
+            Dear Peter,
+
+            Please note that the sales office will close at 13:00 on 24 December and reopen on 2 January. Our emergency line remains available throughout.
+
+            Kind regards,
+            Customer Care
+            """,
+            null,
+            "Palm Grove Estate",
+            null,
+            noticeDate);
+        m10.MarkSent(At(noticeDate, 15));
+
+        // 11 — Queued instalment SMS scheduled in two days.
+        FromTemplate(paymentDueSms, "Joseph Mwita", "+255 786 554 120",
+            "Palm Grove Estate", anchor.AddDays(-6), today.AddDays(2));
+
+        // 12 — Failed handover invitation email.
+        var fullDate = anchor.AddDays(-20);
+        var m12 = FromTemplate(handoverInvite, "Salma Abdallah", "salma.abdallah@example.com",
+            "Palm Grove Estate", fullDate);
+        m12.MarkFailed(At(fullDate, 9), "Recipient mailbox is full.");
+
+        // 13 — Queued handover reminder SMS scheduled for tomorrow.
+        FromTemplate(handoverReminderSms, "Joseph Mwita", "+255 786 554 120",
+            "Riverside Business Park", anchor.AddDays(-14), today.AddDays(1));
+
+        // 14 — Cancelled WhatsApp viewing confirmation.
+        var cancelledDate = anchor.AddDays(-10);
+        var m14 = FromTemplate(viewingConfirmation, "Neema Mushi", "+255 713 220 118",
+            "Palm Grove Estate", cancelledDate);
+        m14.Cancel(At(cancelledDate.AddDays(1), 12), "Customer asked to reschedule the viewing.");
+
+        // 15 — Queued payment reminder email awaiting dispatch.
+        FromTemplate(paymentReminder, "Amina Juma", "amina.juma@example.com",
+            "Palm Grove Estate", anchor.AddDays(-6));
+
+        // 16 — Maintenance alert that failed and was later cancelled.
+        var m16Date = anchor.AddDays(-3);
+        var m16 = FromTemplate(maintenanceAlert, "Peter Mwakalinga", "+255 769 331 408",
+            "Palm Grove Estate", m16Date);
+        m16.MarkFailed(At(m16Date, 9), "WhatsApp number is not registered.");
+        m16.Cancel(At(m16Date.AddDays(1), 15), "Duplicate of the estate notice.");
+
+        // 17 — Queued SMS scheduled later this week.
+        FromTemplate(paymentDueSms, "Grace Kimaro", "+255 715 908 332",
+            "Riverside Business Park", anchor.AddDays(-1), today.AddDays(3));
 
         await db.SaveChangesAsync(ct);
     }

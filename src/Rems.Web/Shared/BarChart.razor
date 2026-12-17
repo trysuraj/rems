@@ -231,6 +231,8 @@
     private static string Label(string label)
     {
         if (string.IsNullOrWhiteSpace(label)) return label;
+        if (label.Equals("WhatsApp", StringComparison.OrdinalIgnoreCase)) return label;
+        if (label.Equals("SMS", StringComparison.OrdinalIgnoreCase)) return label;
         var spaced = System.Text.RegularExpressions.Regex.Replace(label, "(\\B[A-Z])", " $1");
         return spaced.Length > 14 ? spaced[..13] + "…" : spaced;
     }
