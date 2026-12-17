@@ -132,6 +132,11 @@ public static class PermissionCatalog
         Add("hr", "payroll", "read");
         Add("hr", "dashboard", "read");
 
+        // Documents (DOC)
+        Add("documents", "documents", "read", "create", "update", "submit", "approve", "reject", "archive", "download");
+        Add("documents", "versions", "read", "create");
+        Add("documents", "dashboard", "read");
+
         // Every other shipped module gets a read + manage baseline so role composition works
         // before the module is implemented.
         foreach (var module in ModuleCatalog.All.Where(m => !m.IsCore))
@@ -149,7 +154,7 @@ public static class PermissionCatalog
                 "budgeting" => null,
                 "assets" => null,
                 "hr" => null,
-                "documents" => "documents",
+                "documents" => null,
                 "settings" => "lookups",
                 _ => module.Code + "-records"
             };

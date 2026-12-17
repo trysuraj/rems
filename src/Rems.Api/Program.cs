@@ -19,6 +19,7 @@ using Rems.Modules.Inventory;
 using Rems.Modules.Investment;
 using Rems.Modules.Budgeting;
 using Rems.Modules.Assets;
+using Rems.Modules.Documents;
 using Rems.Modules.Hr;
 using Rems.Modules.Procurement;
 using Rems.Modules.Properties;
@@ -48,6 +49,7 @@ builder.Services.AddInvestmentModule();
 builder.Services.AddBudgetingModule();
 builder.Services.AddAssetsModule();
 builder.Services.AddHrModule();
+builder.Services.AddDocumentsModule();
 builder.Services.AddCore(
     typeof(PropertiesModule).Assembly,
     typeof(CrmModule).Assembly,
@@ -59,7 +61,8 @@ builder.Services.AddCore(
     typeof(InvestmentModule).Assembly,
     typeof(BudgetingModule).Assembly,
     typeof(AssetsModule).Assembly,
-    typeof(HrModule).Assembly);
+    typeof(HrModule).Assembly,
+    typeof(DocumentsModule).Assembly);
 
 builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -120,6 +123,7 @@ app.MapInvestmentEndpoints();
 app.MapBudgetingEndpoints();
 app.MapAssetsEndpoints();
 app.MapHrEndpoints();
+app.MapDocumentsEndpoints();
 
 await using (var scope = app.Services.CreateAsyncScope())
 {

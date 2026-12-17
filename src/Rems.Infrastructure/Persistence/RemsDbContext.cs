@@ -8,6 +8,7 @@ using Rems.Modules.Assets.Domain;
 using Rems.Modules.Hr.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Customers.Domain;
+using Rems.Modules.Documents.Domain;
 using Rems.Modules.Inventory.Domain;
 using Rems.Modules.Investment.Domain;
 using Rems.Modules.Procurement.Domain;
@@ -103,6 +104,9 @@ public sealed class RemsDbContext(
     public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
     public DbSet<Timesheet> Timesheets => Set<Timesheet>();
 
+    public DbSet<Document> Documents => Set<Document>();
+    public DbSet<DocumentVersion> DocumentVersions => Set<DocumentVersion>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -121,6 +125,7 @@ public sealed class RemsDbContext(
         ConfigureBudgeting(modelBuilder);
         ConfigureAssets(modelBuilder);
         ConfigureHr(modelBuilder);
+        ConfigureDocuments(modelBuilder);
 
         ApplySoftDeleteAndConcurrency(modelBuilder);
     }
@@ -1303,6 +1308,49 @@ public sealed class RemsDbContext(
             e.HasIndex(x => x.EmployeeId);
             e.HasIndex(x => x.Status);
             e.HasIndex(x => x.PeriodStart);
+        });
+    }
+
+    private static void ConfigureDocuments(ModelBuilder b)
+    {
+        b.Entity<Document>(e =>
+        {
+            e.ToTable("Documents", "documents");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(24).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Category).HasConversion<string>().HasMaxLength(24);
+            e.Property(x => x.Description).HasMaxLength(800);
+            e.Property(x => x.Owner).HasMaxLength(120).IsRequired();
+            e.Property(x => x.LinkedTo).HasMaxLength(160);
+            e.Property(x => x.Confidentiality).HasConversion<string>().HasMaxLength(24);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24);
+            e.Property(x => x.RetentionDate).HasColumnType("date");
+            e.Property(x => x.Tags).HasMaxLength(300);
+            e.Property(x => x.Notes).HasMaxLength(800);
+            e.Property(x => x.DecisionNote).HasMaxLength(300);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Category);
+            e.HasIndex(x => x.Confidentiality);
+            e.HasIndex(x => x.RetentionDate);
+            e.HasIndex(x => x.Owner);
+            e.HasMany(x => x.Versions).WithOne(v => v.Document!)
+                .HasForeignKey(v => v.DocumentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<DocumentVersion>(e =>
+        {
+            e.ToTable("DocumentVersions", "documents");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.FileName).HasMaxLength(260).IsRequired();
+            e.Property(x => x.ContentType).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Content).HasColumnType("varbinary(max)").IsRequired();
+            e.Property(x => x.Checksum).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(300);
+            e.Property(x => x.UploadedBy).HasMaxLength(120).IsRequired();
+            e.HasIndex(x => new { x.DocumentId, x.VersionNumber }).IsUnique();
+            e.HasIndex(x => x.UploadedAt);
         });
     }
 

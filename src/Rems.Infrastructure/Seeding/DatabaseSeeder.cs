@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -7,6 +8,7 @@ using Rems.Infrastructure.Persistence;
 using Rems.Modules.Accounting.Domain;
 using Rems.Modules.Budgeting.Domain;
 using Rems.Modules.Assets.Domain;
+using Rems.Modules.Documents.Domain;
 using Rems.Modules.Crm.Domain;
 using Rems.Modules.Hr.Domain;
 using Rems.Modules.Customers.Domain;
@@ -150,6 +152,9 @@ public sealed class DatabaseSeeder(
             new RoleDefinition("HR_MANAGER", "HR Manager",
                 "Employee records, departments, leave decisions, timesheets and payroll preparation.",
                 ["hr.*"], ["hr"]),
+            new RoleDefinition("DOCUMENT_CONTROLLER", "Document Controller",
+                "Document library, version control, review decisions and retention.",
+                ["documents.*"], ["documents"]),
             new RoleDefinition("AUDITOR", "Auditor",
                 "Read-only across every module plus audit evidence.",
                 [.. readPermissions, "core.audit.*"], ["*"]),
@@ -241,6 +246,9 @@ public sealed class DatabaseSeeder(
 
         await EnsureUserAsync("hr@rems.local", "Amina Msuya", "HR Manager",
             "HR_MANAGER", isSystemAdmin: false, modules: ["hr"], denies: [], roles, ct);
+
+        await EnsureUserAsync("documents@rems.local", "Salma Mkwawa", "Document Controller",
+            "DOCUMENT_CONTROLLER", isSystemAdmin: false, modules: ["documents"], denies: [], roles, ct);
 
         await EnsureUserAsync("auditor@rems.local", "Amina Hassan", "Internal Auditor",
             "AUDITOR", isSystemAdmin: false, modules: ["*"], denies: [], roles, ct);
@@ -421,6 +429,11 @@ public sealed class DatabaseSeeder(
         if (!await db.Employees.AnyAsync(ct))
         {
             await SeedHrAsync(ct);
+        }
+
+        if (!await db.Documents.AnyAsync(ct))
+        {
+            await SeedDocumentsAsync(ct);
         }
     }
 
@@ -1985,6 +1998,197 @@ public sealed class DatabaseSeeder(
             168m, 2m, "Two evenings of after-hours support.");
 
         glory.Exit(new DateOnly(2026, 11, 30), "End of fixed-term contract.");
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedDocumentsAsync(CancellationToken ct)
+    {
+        var today = clock.Today;
+        var year = today.Year;
+
+        DateTimeOffset At(DateOnly date) =>
+            new(date.ToDateTime(new TimeOnly(9, 0)), TimeSpan.Zero);
+
+        var anchor = today;
+        var sequence = 0;
+
+        string NextNumber() => $"DOC-{year:0000}-{++sequence:0000}";
+
+        Document NewDocument(
+            string title,
+            DocumentCategory category,
+            string owner,
+            string? linkedTo,
+            Confidentiality confidentiality,
+            DateOnly? retentionDate,
+            string? tags,
+            string? description = null,
+            string? notes = null)
+        {
+            var document = Document.Create(NextNumber(), title, category, description, owner,
+                linkedTo, confidentiality, retentionDate, tags, notes);
+            db.Documents.Add(document);
+            return document;
+        }
+
+        void Upload(Document document, DateOnly on, string fileName, string? notes = null)
+        {
+            var body = Encoding.UTF8.GetBytes(
+                $"# {document.Title}\n\nDocument: {document.Number}\nVersion file: {fileName}\n");
+            document.AddVersion(fileName, "text/markdown", body, notes, document.Owner, At(on));
+        }
+
+        void Approve(Document document, DateOnly submitted, DateOnly approved, string? note = null)
+        {
+            document.SubmitForReview(At(submitted));
+            document.Approve(At(approved), note);
+        }
+
+        // 1 — Approved contract with two versions.
+        var msa = NewDocument(
+            "Master Service Agreement - Palm Grove Facilities", DocumentCategory.Contract,
+            "Sarah Mwakalinga", "Palm Grove Estate", Confidentiality.Restricted, today.AddDays(420),
+            "contract, facilities",
+            "Facilities management agreement covering the common areas and clubhouse.",
+            "Annual review aligned to the budget cycle.");
+        Upload(msa, anchor.AddMonths(-4).AddDays(-2), "master-service-agreement-v1.md",
+            "Initial draft agreed with the vendor.");
+        Upload(msa, anchor.AddMonths(-2).AddDays(-4), "master-service-agreement-v2.md",
+            "Schedule of rates updated for the coming year.");
+        Approve(msa, anchor.AddMonths(-2), anchor.AddMonths(-2).AddDays(3),
+            "Approved by finance and legal.");
+
+        // 2 — Confidential drawing set at revision C.
+        var drawings = NewDocument(
+            "Riverside Business Park - Structural Drawings Rev C", DocumentCategory.Drawing,
+            "Christopher Mwita", "Riverside Business Park", Confidentiality.Confidential,
+            today.AddDays(700), "drawing, structural",
+            "Structural package for blocks A and B including shear wall revisions.",
+            "Controlled copy issued to the contractor.");
+        Upload(drawings, anchor.AddMonths(-3), "riverside-structural-rev-b.md",
+            "Issued for consultant review.");
+        Upload(drawings, anchor.AddMonths(-1).AddDays(-3), "riverside-structural-rev-c.md",
+            "Revised shear wall and foundation details.");
+        Approve(drawings, anchor.AddMonths(-1), anchor.AddMonths(-1).AddDays(4),
+            "Reviewed by the project engineer.");
+
+        // 3 — Policy awaiting a decision, retention review due within 90 days.
+        var policy = NewDocument(
+            "Data Protection Policy", DocumentCategory.Policy,
+            "Henry Mwaikambo", "Group Policy", Confidentiality.Internal, today.AddDays(55),
+            "policy, data",
+            "Personal data handling, retention and breach notification standard.",
+            "Retention review falls due this quarter.");
+        Upload(policy, anchor.AddMonths(-2).AddDays(-6), "data-protection-policy-v1.md",
+            "First draft for legal review.");
+        Upload(policy, anchor.AddMonths(-1).AddDays(-2), "data-protection-policy-v2.md",
+            "Incorporates the revised retention schedule.");
+        policy.SubmitForReview(At(today.AddDays(-5)));
+
+        // 4 — Permit approaching its retention review date.
+        var permit = NewDocument(
+            "NCC Building Permit - Palm Grove Phase 2", DocumentCategory.Permit,
+            "Christopher Mwita", "Palm Grove Estate", Confidentiality.Restricted, today.AddDays(18),
+            "permit, phase 2",
+            "Council approval for the phase 2 residential blocks.",
+            "Display a copy on the site notice board.");
+        Upload(permit, anchor.AddMonths(-3).AddDays(-2), "ncc-permit-phase-2.md",
+            "Permit issued by the council.");
+        Upload(permit, anchor.AddMonths(-2).AddDays(-3), "ncc-permit-phase-2-amendment.md",
+            "Amended parking bay count.");
+        Approve(permit, anchor.AddMonths(-2).AddDays(1), anchor.AddMonths(-2).AddDays(3),
+            "Approved for site display.");
+
+        // 5 — Quarterly report with a draft and a final revision.
+        var salesReport = NewDocument(
+            "Q3 Sales Performance Report", DocumentCategory.Report,
+            "Rehema Mwansasu", "Sales", Confidentiality.Internal, today.AddDays(365),
+            "sales, quarterly",
+            "Contracted value, reservations and handovers for the third quarter.",
+            "Shared with the board reporting pack.");
+        Upload(salesReport, anchor.AddMonths(-2).AddDays(-4), "q3-sales-performance-draft.md",
+            "Draft using the closing September numbers.");
+        Upload(salesReport, anchor.AddMonths(-2), "q3-sales-performance-final.md",
+            "Final figures reconciled to the sales ledger.");
+        Approve(salesReport, anchor.AddMonths(-2).AddDays(2), anchor.AddMonths(-2).AddDays(5),
+            "No changes required.");
+
+        // 6 — Draft template with one version.
+        var checklist = NewDocument(
+            "Vendor Onboarding Checklist", DocumentCategory.Template,
+            "Peter Mushi", "Procurement", Confidentiality.Internal, null,
+            "template, vendors",
+            "Compliance, tax and bank verification steps for new suppliers.");
+        Upload(checklist, anchor.AddMonths(-1).AddDays(-8), "vendor-onboarding-checklist-v1.md",
+            "Simplified the tax clearance step.");
+
+        // 7 — Confidential correspondence awaiting decision.
+        var titleSearch = NewDocument(
+            "Land Title Search - Block B Plot 14", DocumentCategory.Correspondence,
+            "Zawadi Mushi", "Palm Grove Estate Block B", Confidentiality.Confidential,
+            today.AddDays(220), "land, title",
+            "Registry search confirming the title and encumbrances on plot 14.");
+        Upload(titleSearch, anchor.AddMonths(-2).AddDays(1), "land-title-search-block-b-plot-14.md",
+            "Search results from the lands registry.");
+        titleSearch.SubmitForReview(At(today.AddDays(-8)));
+
+        // 8 — Approved permit whose retention review date has passed.
+        var occupancy = NewDocument(
+            "Occupancy Certificate - Phase 1", DocumentCategory.Permit,
+            "Emmanuel Kessy", "Palm Grove Estate Phase 1", Confidentiality.Internal,
+            today.AddDays(-12), "permit, occupancy",
+            "Occupancy certificate covering the first eighteen completed units.");
+        Upload(occupancy, anchor.AddMonths(-4), "occupancy-certificate-phase-1.md",
+            "Certificate issued for 18 units.");
+        Approve(occupancy, anchor.AddMonths(-4).AddDays(2), anchor.AddMonths(-4).AddDays(4),
+            "Filed in the handover pack.");
+
+        // 9 — Archived agency contract with two versions.
+        var agency = NewDocument(
+            "Agency Agreement - Coastal Lettings", DocumentCategory.Contract,
+            "Baraka Lyimo", "Coastal Lettings", Confidentiality.Restricted, today.AddDays(150),
+            "contract, agency",
+            "Lettings agency mandate for the coastal apartment inventory.");
+        Upload(agency, anchor.AddMonths(-4).AddDays(3), "agency-agreement-coastal-lettings-v1.md",
+            "Initial agreement.");
+        Upload(agency, anchor.AddMonths(-3).AddDays(4), "agency-agreement-coastal-lettings-v2.md",
+            "Commission schedule updated.");
+        Approve(agency, anchor.AddMonths(-3).AddDays(8), anchor.AddMonths(-3).AddDays(10),
+            "Signed counterpart returned.");
+        agency.Archive();
+
+        // 10 — Draft template with no uploaded file yet.
+        NewDocument(
+            "Supplier Evaluation Template", DocumentCategory.Template,
+            "Fatuma Abdallah", "Procurement", Confidentiality.Internal, null,
+            "template, procurement",
+            "Scoring sheet for annual supplier performance reviews.",
+            "No file has been attached yet.");
+
+        // 11 — Archived inspection report with two versions.
+        var fireReport = NewDocument(
+            "Fire Safety Inspection Report", DocumentCategory.Report,
+            "Emmanuel Kessy", "Palm Grove Estate", Confidentiality.Internal, today.AddDays(260),
+            "safety, inspection",
+            "Annual fire safety audit of the estate common areas and pump room.");
+        Upload(fireReport, anchor.AddMonths(-3).AddDays(2), "fire-safety-inspection-report-v1.md",
+            "Initial inspection findings.");
+        Upload(fireReport, anchor.AddMonths(-2).AddDays(1), "fire-safety-inspection-report-v2.md",
+            "Extinguisher servicing evidence attached.");
+        Approve(fireReport, anchor.AddMonths(-2).AddDays(5), anchor.AddMonths(-2).AddDays(7),
+            "Closed with no outstanding actions.");
+        fireReport.Archive();
+
+        // 12 — Active draft template with two revisions.
+        var handover = NewDocument(
+            "Customer Handover Pack Template", DocumentCategory.Template,
+            "Amani Kileo", "Sales", Confidentiality.Internal, null,
+            "template, handover",
+            "Standard pack issued to a customer on the day of handover.");
+        Upload(handover, anchor.AddMonths(-3).AddDays(-1), "handover-pack-template-v1.md");
+        Upload(handover, anchor.AddDays(-6), "handover-pack-template-v2.md",
+            "Added the utilities transfer checklist.");
 
         await db.SaveChangesAsync(ct);
     }

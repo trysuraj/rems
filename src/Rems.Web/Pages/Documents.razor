@@ -1,0 +1,1162 @@
+@page "/documents"
+@attribute [Authorize]
+@using Microsoft.AspNetCore.Components.Forms
+@inject AppState State
+@inject ApiClient Api
+@inject IJSRuntime JS
+
+<PageTitle>Documents</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Documents"
+                Subtitle="Controlled document library, version history and review workflow.">
+        <Actions>
+            @if (State.Can("documents.documents.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenCreateForm">
+                    <AppIcon Name="plus" Size="16" /> New document
+                </button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Documents is not enabled for you</h1>
+            <p>Your account has not been assigned the Documents module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            <button class="tab @(_tab == "library" ? "active" : "")" @onclick='() => _tab = "library"'>Library</button>
+            <button class="tab @(_tab == "archive" ? "active" : "")" @onclick='() => _tab = "archive"'>Archive</button>
+        </div>
+
+        @if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading documents dashboard…</div>
+            }
+            else
+            {
+                <div class="stat-grid">
+                    <StatCard Label="Documents" Value="@_dashboard.TotalDocuments.ToString("N0")"
+                              Icon="folder2-open" Hint="@($"{_dashboard.TotalVersions} versions")" />
+                    <StatCard Label="In review" Value="@_dashboard.InReview.ToString("N0")"
+                              Icon="clock" Hint="@($"{_dashboard.Draft} drafts")"
+                              Tone="@(_dashboard.InReview > 0 ? "accent" : string.Empty)" />
+                    <StatCard Label="Approved" Value="@_dashboard.Approved.ToString("N0")"
+                              Icon="check" Hint="@($"{_dashboard.Archived} archived")" Tone="success" />
+                    <StatCard Label="Retention due" Value="@_dashboard.RetentionDue.ToString("N0")"
+                              Icon="alert" Hint="Within 90 days"
+                              Tone="@(_dashboard.RetentionDue > 0 ? "warning" : "success")" />
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Documents by category</h2>
+                                <p>The library split by document type.</p>
+                            </div>
+                            <span class="pill">@_dashboard.TotalDocuments documents</span>
+                        </div>
+                        <div class="card-body">
+                            <DonutChart Points="CategoryPoints" CenterLabel="documents"
+                                        AriaLabel="Documents by category" />
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Versions uploaded by month</h2>
+                                <p>File revisions captured in @_dashboard.AsOf.Year.</p>
+                            </div>
+                            <span class="pill">@_dashboard.TotalVersions versions</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="VersionPoints" InitialMode="line" />
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Recent documents</h2>
+                                <p>The latest additions and revisions.</p>
+                            </div>
+                            <span class="pill">@_dashboard.RecentDocuments.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.RecentDocuments.Count == 0)
+                            {
+                                <p class="muted small">No documents have been registered yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table documents-mini documents-mini-list">
+                                    <thead><tr><th>Document</th><th>Status</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var document in _dashboard.RecentDocuments)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@document.Title</div>
+                                                    <div class="muted small">@document.Number · @document.Category</div>
+                                                </td>
+                                                <td><StatusBadge Status="@document.Status" Label="@StatusLabel(document.Status)" /></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Retention watch</h2>
+                                <p>Review dates within the next 90 days or past due.</p>
+                            </div>
+                            <span class="pill">@_dashboard.RetentionWatch.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.RetentionWatch.Count == 0)
+                            {
+                                <p class="muted small">No documents are approaching their retention review.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table documents-mini documents-mini-list">
+                                    <thead><tr><th>Document</th><th>Retention</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var document in _dashboard.RetentionWatch)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@document.Title</div>
+                                                    <div class="muted small">@document.Number · @document.Owner</div>
+                                                </td>
+                                                <td class="nowrap">
+                                                    <div class="small">@Retention(document.RetentionDate)</div>
+                                                    <div><StatusBadge Status="@document.Status" Label="@StatusLabel(document.Status)" /></div>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        }
+        else if (_tab == "library")
+        {
+            <section class="card">
+                <div class="table-toolbar documents-toolbar">
+                    <input class="search" type="search" placeholder="Search number, title, owner or tag…"
+                           @bind="_librarySearch" @bind:event="oninput" @onkeyup="OnLibrarySearchKey" />
+                    <select @bind="_libraryCategory" @bind:after="ApplyLibraryFiltersAsync"
+                            aria-label="Filter documents by category">
+                        <option value="">Any category</option>
+                        @foreach (var category in Categories)
+                        {
+                            <option value="@category">@category</option>
+                        }
+                    </select>
+                    <select @bind="_libraryStatus" @bind:after="ApplyLibraryFiltersAsync"
+                            aria-label="Filter documents by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in DocumentStatuses)
+                        {
+                            <option value="@status">@StatusLabel(status)</option>
+                        }
+                    </select>
+                    <select @bind="_libraryConfidentiality" @bind:after="ApplyLibraryFiltersAsync"
+                            aria-label="Filter documents by confidentiality">
+                        <option value="">Any classification</option>
+                        @foreach (var level in ConfidentialityLevels)
+                        {
+                            <option value="@level">@level</option>
+                        }
+                    </select>
+                    @if (State.Can("documents.documents.create"))
+                    {
+                        <button class="btn btn-primary btn-sm documents-new" aria-label="New document"
+                                title="New document" @onclick="OpenCreateForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingLibrary)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading documents…</div>
+                }
+                else if (_library is null || _library.Items.Count == 0)
+                {
+                    <div class="table-empty">No documents match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table documents-table">
+                            <thead>
+                                <tr>
+                                    <th>Document</th>
+                                    <th>Category</th>
+                                    <th>Status</th>
+                                    <th>Versions</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var document in _library.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@document.Title</div>
+                                            <div class="muted small">@document.Number · @document.Owner</div>
+                                        </td>
+                                        <td>
+                                            <div class="small nowrap">@document.Category</div>
+                                            <div><span class="badge @ConfidentialityClass(document.Confidentiality)">@document.Confidentiality</span></div>
+                                        </td>
+                                        <td><StatusBadge Status="@document.Status" Label="@StatusLabel(document.Status)" /></td>
+                                        <td class="nowrap">@document.VersionCount</td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenDetailAsync(document.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_library.Page" TotalPages="_library.TotalPages" TotalCount="_library.TotalCount"
+                           OnChange="LoadLibrary" />
+                }
+            </section>
+        }
+        else if (_tab == "archive")
+        {
+            <section class="card">
+                <div class="table-toolbar documents-toolbar">
+                    <input class="search" type="search" placeholder="Search archived number, title, owner or tag…"
+                           @bind="_archiveSearch" @bind:event="oninput" @onkeyup="OnArchiveSearchKey" />
+                    <select @bind="_archiveCategory" @bind:after="ApplyArchiveFiltersAsync"
+                            aria-label="Filter archived documents by category">
+                        <option value="">Any category</option>
+                        @foreach (var category in Categories)
+                        {
+                            <option value="@category">@category</option>
+                        }
+                    </select>
+                </div>
+
+                @if (_loadingArchive)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading archived documents…</div>
+                }
+                else if (_archive is null || _archive.Items.Count == 0)
+                {
+                    <div class="table-empty">No archived documents match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table documents-table">
+                            <thead>
+                                <tr>
+                                    <th>Document</th>
+                                    <th>Category</th>
+                                    <th>Retention</th>
+                                    <th>Versions</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var document in _archive.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@document.Title</div>
+                                            <div class="muted small">@document.Number · @document.Owner</div>
+                                        </td>
+                                        <td class="small nowrap">@document.Category</td>
+                                        <td class="small nowrap">@Retention(document.RetentionDate)</td>
+                                        <td class="nowrap">@document.VersionCount</td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenDetailAsync(document.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_archive.Page" TotalPages="_archive.TotalPages" TotalCount="_archive.TotalCount"
+                           OnChange="LoadArchive" />
+                }
+            </section>
+        }
+    }
+
+    @* ---------- document form ---------- *@
+    @if (_showDocumentForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseDocumentForm">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingDocumentId is null ? "New document" : "Edit document")</h2>
+                        <p>Register the document before uploading its first file version.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseDocumentForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Title</span>
+                            <input type="text" @bind="_documentForm.Title" maxlength="160" />
+                        </label>
+                        <label class="field">
+                            <span>Category</span>
+                            <select @bind="_documentForm.Category">
+                                @foreach (var category in Categories)
+                                {
+                                    <option value="@category">@category</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Confidentiality</span>
+                            <select @bind="_documentForm.Confidentiality">
+                                @foreach (var level in ConfidentialityLevels)
+                                {
+                                    <option value="@level">@level</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Owner</span>
+                            <input type="text" @bind="_documentForm.Owner" maxlength="120" />
+                        </label>
+                        <label class="field">
+                            <span>Linked to</span>
+                            <input type="text" @bind="_documentForm.LinkedTo" maxlength="160"
+                                   placeholder="Property, employee, project or contract…" />
+                        </label>
+                        <label class="field">
+                            <span>Retention review date</span>
+                            <input type="date" @bind="_documentForm.RetentionDate" />
+                        </label>
+                        <label class="field">
+                            <span>Tags</span>
+                            <input type="text" @bind="_documentForm.Tags" maxlength="300"
+                                   placeholder="contract, legal" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Description</span>
+                            <textarea @bind="_documentForm.Description" maxlength="800"></textarea>
+                        </label>
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_documentForm.Notes" maxlength="800"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseDocumentForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveDocumentAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save document")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- document detail ---------- *@
+    @if (_detail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseDetail">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_detail.Title</h2>
+                        <p>@_detail.Number · @_detail.Category · @_detail.Owner</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="detail-grid">
+                        <DetailItem Label="Status" Value="@StatusLabel(_detail.Status)" />
+                        <DetailItem Label="Classification" Value="@_detail.Confidentiality" />
+                        <DetailItem Label="Category" Value="@_detail.Category" />
+                        <DetailItem Label="Owner" Value="@_detail.Owner" />
+                        <DetailItem Label="Linked to" Value="@OrDash(_detail.LinkedTo)" />
+                        <DetailItem Label="Retention review" Value="@Retention(_detail.RetentionDate)" />
+                        <DetailItem Label="Versions" Value="@_detail.Versions.Count.ToString()" />
+                        <DetailItem Label="Updated" Value="@Date(_detail.ModifiedAt ?? _detail.CreatedAt)" />
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_detail.Description))
+                    {
+                        <p class="small" style="margin-top:.9rem;">@_detail.Description</p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_detail.Tags))
+                    {
+                        <p class="muted small" style="margin-top:.35rem;">Tags: @_detail.Tags</p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_detail.Notes))
+                    {
+                        <p class="muted small" style="margin-top:.35rem;">@_detail.Notes</p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_detail.DecisionNote))
+                    {
+                        <div class="subtle-box" style="margin-top:.85rem;">
+                            <div class="muted small">
+                                @(_detail.Status == "Draft" && _detail.SubmittedAt is null ? "Last decision note" : "Decision note")
+                                @if (_detail.DecidedAt is not null)
+                                {
+                                    <span> · @Date(_detail.DecidedAt)</span>
+                                }
+                            </div>
+                            <div class="small">@_detail.DecisionNote</div>
+                        </div>
+                    }
+
+                    <div class="card-head" style="margin-top:1.25rem; padding:0 0 .5rem;">
+                        <div>
+                            <h2 style="font-size:.95rem;">Versions</h2>
+                            <p>Every uploaded file revision in order.</p>
+                        </div>
+                        <span class="pill">@_detail.Versions.Count files</span>
+                    </div>
+
+                    @if (_detail.Versions.Count == 0)
+                    {
+                        <div class="table-empty">No files have been uploaded for this document.</div>
+                    }
+                    else
+                    {
+                        <table class="mini-table documents-mini documents-versions">
+                            <thead><tr><th>Version</th><th>File</th><th>Size</th><th>Uploaded</th><th class="actions-cell"></th></tr></thead>
+                            <tbody>
+                                @foreach (var version in _detail.Versions)
+                                {
+                                    <tr>
+                                        <td class="nowrap"><span class="badge badge-brand">v@(version.VersionNumber)</span></td>
+                                        <td>
+                                            <div class="primary-cell">@version.FileName</div>
+                                            <div class="muted small">
+                                                @version.UploadedBy
+                                                @if (!string.IsNullOrWhiteSpace(version.Notes))
+                                                {
+                                                    <span> · @version.Notes</span>
+                                                }
+                                            </div>
+                                        </td>
+                                        <td class="small nowrap">@FileSize(version.SizeBytes)</td>
+                                        <td class="small nowrap">@Date(version.UploadedAt)</td>
+                                        <td class="actions-cell">
+                                            @if (State.Can("documents.documents.download"))
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => DownloadAsync(version)"
+                                                        title="Download @version.FileName" aria-label="Download @version.FileName">
+                                                    <AppIcon Name="download" Size="14" /> Download
+                                                </button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+
+                    @if (_detail.Status != "Archived" && State.Can("documents.versions.create"))
+                    {
+                        <div class="subtle-box" style="margin-top:1rem;">
+                            <h3 class="small" style="font-weight:600; margin-bottom:.6rem;">Upload a new version</h3>
+                            @if (_uploadError is not null)
+                            {
+                                <div class="alert alert-danger" style="margin-bottom:.75rem;">@_uploadError</div>
+                            }
+                            <div class="documents-upload">
+                                <div class="documents-upload-file">
+                                    <InputFile @key="_uploadInputKey" OnChange="OnUploadFileChanged"
+                                               accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg" />
+                                    <div class="muted small" style="margin-top:.35rem;">
+                                        @(_uploadFileName ?? "Files must be 2 MB or smaller.")
+                                    </div>
+                                </div>
+                                <input type="text" @bind="_uploadNotes" maxlength="300"
+                                       placeholder="Version notes (optional)" aria-label="Version notes" />
+                                <button class="btn btn-primary btn-sm" @onclick="UploadVersionAsync"
+                                        disabled="@(_saving || _uploadBytes is null)">
+                                    @(_saving ? "Uploading…" : "Upload")
+                                </button>
+                            </div>
+                        </div>
+                    }
+
+                    @if (_showReject)
+                    {
+                        <div class="subtle-box" style="margin-top:1rem;">
+                            <h3 class="small" style="font-weight:600; margin-bottom:.5rem;">Reject document</h3>
+                            <label class="field">
+                                <span>Reason for rejection</span>
+                                <textarea @bind="_rejectNote" maxlength="300"
+                                          placeholder="Explain what the owner needs to correct."></textarea>
+                            </label>
+                            <div style="display:flex; justify-content:flex-end; gap:.6rem;">
+                                <button class="btn btn-ghost btn-sm" @onclick="CloseReject">Cancel</button>
+                                <button class="btn btn-danger btn-sm" @onclick="RejectAsync" disabled="@_saving">
+                                    @(_saving ? "Saving…" : "Reject")
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseDetail">Close</button>
+                    @if (_detail.Status == "Draft" && State.Can("documents.documents.update"))
+                    {
+                        <button class="btn btn-ghost" @onclick="OpenEditFromDetail" disabled="@_saving">Edit</button>
+                    }
+                    @if (_detail.Status == "Draft" && State.Can("documents.documents.submit"))
+                    {
+                        <button class="btn btn-primary" @onclick="SubmitAsync" disabled="@(_saving || _detail.Versions.Count == 0)"
+                                title="@(_detail.Versions.Count == 0 ? "Upload a version before submitting" : null)">
+                            Submit for review
+                        </button>
+                    }
+                    @if (_detail.Status == "InReview" && State.Can("documents.documents.approve"))
+                    {
+                        <button class="btn btn-primary" @onclick="ApproveAsync" disabled="@_saving">Approve</button>
+                    }
+                    @if (_detail.Status == "InReview" && State.Can("documents.documents.reject"))
+                    {
+                        <button class="btn btn-danger" @onclick="OpenReject" disabled="@_saving">Reject</button>
+                    }
+                    @if (_detail.Status == "Approved" && State.Can("documents.documents.archive"))
+                    {
+                        <button class="btn btn-danger" @onclick="ArchiveAsync" disabled="@_saving">Archive</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+</div>
+
+@code {
+    private const long MaxFileSize = 2 * 1024 * 1024;
+
+    private static readonly string[] Categories =
+        ["Contract", "Policy", "Drawing", "Permit", "Report", "Correspondence", "Template", "Other"];
+    private static readonly string[] DocumentStatuses = ["Draft", "InReview", "Approved", "Archived"];
+    private static readonly string[] ConfidentialityLevels = ["Internal", "Restricted", "Confidential"];
+
+    private bool _forbidden;
+    private string? _error;
+    private string _tab = "overview";
+    private bool _saving;
+
+    private DocumentDashboardDto? _dashboard;
+
+    private PagedResult<DocumentListItemDto>? _library;
+    private bool _loadingLibrary;
+    private string _librarySearch = string.Empty;
+    private string _libraryCategory = string.Empty;
+    private string _libraryStatus = string.Empty;
+    private string _libraryConfidentiality = string.Empty;
+
+    private PagedResult<DocumentListItemDto>? _archive;
+    private bool _loadingArchive;
+    private string _archiveSearch = string.Empty;
+    private string _archiveCategory = string.Empty;
+
+    private bool _showDocumentForm;
+    private Guid? _editingDocumentId;
+    private DocumentForm _documentForm = new();
+
+    private DocumentDto? _detail;
+    private bool _showReject;
+    private string _rejectNote = string.Empty;
+
+    private InputFileChangeEventArgs? _uploadArgs;
+    private byte[]? _uploadBytes;
+    private string? _uploadFileName;
+    private string _uploadNotes = string.Empty;
+    private string? _uploadError;
+    private int _uploadInputKey;
+
+    private string? _formError;
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private IReadOnlyList<ChartPoint> CategoryPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.DocumentsByCategory.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    private IReadOnlyList<ChartPoint> VersionPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.VersionsByMonth.Select(p => new ChartPoint(p.Label, (int)p.Value)).ToArray();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        try
+        {
+            var tasks = new List<Task>();
+            if (State.Can("documents.dashboard.read")) tasks.Add(LoadDashboardAsync());
+            if (State.Can("documents.documents.read"))
+            {
+                tasks.Add(LoadLibrary(1));
+                tasks.Add(LoadArchive(1));
+            }
+
+            await Task.WhenAll(tasks);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<DocumentDashboardDto>("/api/v1/documents/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadLibrary(int page)
+    {
+        _loadingLibrary = true;
+        try
+        {
+            var url = $"/api/v1/documents?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_librarySearch))
+                url += $"&search={Uri.EscapeDataString(_librarySearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_libraryCategory)) url += $"&category={_libraryCategory}";
+            if (!string.IsNullOrWhiteSpace(_libraryStatus)) url += $"&status={_libraryStatus}";
+            if (!string.IsNullOrWhiteSpace(_libraryConfidentiality))
+                url += $"&confidentiality={_libraryConfidentiality}";
+
+            _library = await Api.GetAsync<PagedResult<DocumentListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingLibrary = false;
+        }
+    }
+
+    private async Task LoadArchive(int page)
+    {
+        _loadingArchive = true;
+        try
+        {
+            var url = $"/api/v1/documents?page={page}&pageSize=20&status=Archived";
+            if (!string.IsNullOrWhiteSpace(_archiveSearch))
+                url += $"&search={Uri.EscapeDataString(_archiveSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_archiveCategory)) url += $"&category={_archiveCategory}";
+
+            _archive = await Api.GetAsync<PagedResult<DocumentListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingArchive = false;
+        }
+    }
+
+    private async Task ApplyLibraryFiltersAsync() => await LoadLibrary(1);
+
+    private async Task ApplyArchiveFiltersAsync() => await LoadArchive(1);
+
+    private async Task OnLibrarySearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadLibrary(1);
+    }
+
+    private async Task OnArchiveSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadArchive(1);
+    }
+
+    private async Task RefreshAsync()
+    {
+        var tasks = new List<Task>();
+        if (State.Can("documents.dashboard.read")) tasks.Add(LoadDashboardAsync());
+        if (State.Can("documents.documents.read"))
+        {
+            tasks.Add(LoadLibrary(_library?.Page ?? 1));
+            tasks.Add(LoadArchive(_archive?.Page ?? 1));
+        }
+
+        await Task.WhenAll(tasks);
+    }
+
+    // ----- detail --------------------------------------------------------
+
+    private async Task OpenDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _uploadError = null;
+            _showReject = false;
+            _rejectNote = string.Empty;
+            ResetUpload();
+            _detail = await Api.GetAsync<DocumentDto>($"/api/v1/documents/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseDetail()
+    {
+        _detail = null;
+        _formError = null;
+        _uploadError = null;
+        _showReject = false;
+        _rejectNote = string.Empty;
+        ResetUpload();
+    }
+
+    private void ResetUpload()
+    {
+        _uploadArgs = null;
+        _uploadBytes = null;
+        _uploadFileName = null;
+        _uploadNotes = string.Empty;
+        _uploadError = null;
+        _uploadInputKey++;
+    }
+
+    // ----- document form -------------------------------------------------
+
+    private void OpenCreateForm()
+    {
+        _editingDocumentId = null;
+        _documentForm = new DocumentForm
+        {
+            Owner = State.Me?.DisplayName ?? string.Empty,
+            RetentionDate = DateOnly.FromDateTime(DateTime.Today).AddYears(1)
+        };
+        _formError = null;
+        _showDocumentForm = true;
+    }
+
+    private void OpenEditFromDetail()
+    {
+        if (_detail is null) return;
+        _editingDocumentId = _detail.Id;
+        _documentForm = new DocumentForm
+        {
+            Title = _detail.Title,
+            Category = _detail.Category,
+            Description = _detail.Description,
+            Owner = _detail.Owner,
+            LinkedTo = _detail.LinkedTo,
+            Confidentiality = _detail.Confidentiality,
+            RetentionDate = _detail.RetentionDate,
+            Tags = _detail.Tags,
+            Notes = _detail.Notes
+        };
+        _formError = null;
+        _showDocumentForm = true;
+    }
+
+    private void CloseDocumentForm()
+    {
+        _showDocumentForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveDocumentAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_documentForm.Title))
+        {
+            _formError = "Enter a document title.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_documentForm.Owner))
+        {
+            _formError = "Enter the document owner.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var body = new
+            {
+                title = _documentForm.Title.Trim(),
+                category = _documentForm.Category,
+                description = Clean(_documentForm.Description),
+                owner = _documentForm.Owner.Trim(),
+                linkedTo = Clean(_documentForm.LinkedTo),
+                confidentiality = _documentForm.Confidentiality,
+                retentionDate = _documentForm.RetentionDate?.ToString("yyyy-MM-dd"),
+                tags = Clean(_documentForm.Tags),
+                notes = Clean(_documentForm.Notes)
+            };
+
+            if (_editingDocumentId is null)
+            {
+                var created = await Api.PostAsync<DocumentDto>("/api/v1/documents", body);
+                _showDocumentForm = false;
+                Notify($"Document {created.Number} registered.");
+                await RefreshAsync();
+                _detail = created;
+            }
+            else
+            {
+                var editingId = _editingDocumentId.Value;
+                var updated = await Api.PutAsync<DocumentDto>($"/api/v1/documents/{editingId}", new
+                {
+                    id = editingId,
+                    title = _documentForm.Title.Trim(),
+                    category = _documentForm.Category,
+                    description = Clean(_documentForm.Description),
+                    owner = _documentForm.Owner.Trim(),
+                    linkedTo = Clean(_documentForm.LinkedTo),
+                    confidentiality = _documentForm.Confidentiality,
+                    retentionDate = _documentForm.RetentionDate?.ToString("yyyy-MM-dd"),
+                    tags = Clean(_documentForm.Tags),
+                    notes = Clean(_documentForm.Notes)
+                });
+                _showDocumentForm = false;
+                _detail = updated;
+                Notify("Document updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- upload and download -------------------------------------------
+
+    private async Task OnUploadFileChanged(InputFileChangeEventArgs args)
+    {
+        _uploadError = null;
+        _uploadBytes = null;
+        _uploadFileName = args.File.Name;
+        _uploadArgs = args;
+
+        if (args.File.Size > MaxFileSize)
+        {
+            _uploadError = "Files must be 2 MB or smaller.";
+            return;
+        }
+
+        try
+        {
+            await using var stream = args.File.OpenReadStream(MaxFileSize);
+            using var memory = new MemoryStream();
+            await stream.CopyToAsync(memory);
+            _uploadBytes = memory.ToArray();
+            if (_uploadBytes.Length == 0)
+            {
+                _uploadBytes = null;
+                _uploadError = "The selected file is empty.";
+            }
+        }
+        catch (Exception)
+        {
+            _uploadBytes = null;
+            _uploadError = "The selected file could not be read.";
+        }
+    }
+
+    private async Task UploadVersionAsync()
+    {
+        if (_detail is null || _uploadBytes is null || string.IsNullOrWhiteSpace(_uploadFileName)) return;
+
+        _saving = true;
+        _uploadError = null;
+        _formError = null;
+        try
+        {
+            var contentType = string.IsNullOrWhiteSpace(_uploadArgs?.File.ContentType)
+                ? "application/octet-stream"
+                : _uploadArgs.File.ContentType;
+            var notes = Clean(_uploadNotes);
+            var updated = await Api.UploadAsync<DocumentDto>(
+                $"/api/v1/documents/{_detail.Id}/versions",
+                _uploadBytes, _uploadFileName, contentType, notes);
+
+            _uploadArgs = null;
+            _uploadBytes = null;
+            _uploadFileName = null;
+            _uploadNotes = string.Empty;
+            _uploadInputKey++;
+            _detail = updated;
+            Notify($"Version {updated.Versions.Max(v => v.VersionNumber)} uploaded.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _uploadError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task DownloadAsync(DocumentVersionDto version)
+    {
+        if (_detail is null) return;
+        try
+        {
+            var file = await Api.DownloadAsync(
+                $"/api/v1/documents/{_detail.Id}/versions/{version.Id}/download");
+            var base64 = Convert.ToBase64String(file.Content);
+            await JS.InvokeVoidAsync("remsDownload", file.FileName, file.ContentType, base64);
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    // ----- workflow ------------------------------------------------------
+
+    private async Task SubmitAsync()
+    {
+        if (_detail is null) return;
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _detail = await Api.PostAsync<DocumentDto>($"/api/v1/documents/{_detail.Id}/submit", new { });
+            Notify("Document submitted for review.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ApproveAsync()
+    {
+        if (_detail is null) return;
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _detail = await Api.PostAsync<DocumentDto>(
+                $"/api/v1/documents/{_detail.Id}/approve", new { note = (string?)null });
+            Notify("Document approved.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenReject()
+    {
+        _showReject = true;
+        _rejectNote = string.Empty;
+        _formError = null;
+    }
+
+    private void CloseReject()
+    {
+        _showReject = false;
+        _rejectNote = string.Empty;
+        _formError = null;
+    }
+
+    private async Task RejectAsync()
+    {
+        if (_detail is null) return;
+        if (string.IsNullOrWhiteSpace(_rejectNote))
+        {
+            _formError = "Enter a reason for rejection.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _detail = await Api.PostAsync<DocumentDto>(
+                $"/api/v1/documents/{_detail.Id}/reject", new { note = _rejectNote.Trim() });
+            _showReject = false;
+            _rejectNote = string.Empty;
+            Notify("Document returned to draft.", "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ArchiveAsync()
+    {
+        if (_detail is null) return;
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _detail = await Api.PostAsync<DocumentDto>($"/api/v1/documents/{_detail.Id}/archive", new { });
+            Notify("Document archived.", "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- helpers -------------------------------------------------------
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string OrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    private static string Retention(DateOnly? value) =>
+        value is null ? "Not set" : value.Value.ToString("dd MMM yyyy");
+
+    private static string Date(DateTimeOffset value) => value.ToString("dd MMM yyyy");
+
+    private static string Date(DateTimeOffset? value) =>
+        value is null ? "—" : value.Value.ToString("dd MMM yyyy");
+
+    private static string FileSize(long bytes)
+    {
+        if (bytes >= 1024 * 1024) return (bytes / (1024d * 1024d)).ToString("0.##") + " MB";
+        if (bytes >= 1024) return (bytes / 1024d).ToString("0.#") + " KB";
+        return bytes + " B";
+    }
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "InReview" => "In review",
+        _ => status
+    };
+
+    private static string ConfidentialityClass(string value) => value switch
+    {
+        "Restricted" => "badge-warning",
+        "Confidential" => "badge-danger",
+        _ => "badge-neutral"
+    };
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class DocumentForm
+    {
+        public string Title { get; set; } = string.Empty;
+        public string Category { get; set; } = "Other";
+        public string? Description { get; set; }
+        public string Owner { get; set; } = string.Empty;
+        public string? LinkedTo { get; set; }
+        public string Confidentiality { get; set; } = "Internal";
+        public DateOnly? RetentionDate { get; set; }
+        public string? Tags { get; set; }
+        public string? Notes { get; set; }
+    }
+}

@@ -4,12 +4,12 @@ A working, modular real-estate platform built with **ASP.NET Core Web API (.NET 
 standalone **Blazor WebAssembly** client. The product name, theme, roles, permissions and
 per-user module access are configuration, not code.
 
-The repository currently implements eleven full business modules — **Properties**, **CRM**,
+The repository currently implements twelve full business modules — **Properties**, **CRM**,
 **Customers**, **Sales / Revenue Operations**, **Accounting**, **Procurement**, **Inventory**,
-**Investment**, **Budgeting**, **Assets** and **People / HR** — plus the **Administration** core
-(users, roles, permissions, branding, audit). The remaining seven modules exist in the module
-catalogue, permission catalogue and navigation, and are routed to a roadmap screen until they are
-built.
+**Investment**, **Budgeting**, **Assets**, **People / HR** and **Documents** — plus the
+**Administration** core (users, roles, permissions, branding, audit). The remaining six modules
+exist in the module catalogue, permission catalogue and navigation, and are routed to a roadmap
+screen until they are built.
 
 The full business requirements document is in [`docs/BRD.md`](docs/BRD.md).
 
@@ -36,7 +36,7 @@ dotnet run --launch-profile http
 
 On first start the API applies EF Core migrations and seeds the module catalogue, permissions,
 roles, branding, demo users and demo estate, CRM, customer, sales, accounting, procurement,
-inventory, investment, budgeting, asset and people data. The seeder is idempotent.
+inventory, investment, budgeting, asset, people and document data. The seeder is idempotent.
 
 ### Run the client
 
@@ -67,6 +67,7 @@ Demo accounts use the password **`Admin#12345`** unless the table states otherwi
 | `budget@rems.local` | Budget Manager | `budgeting` |
 | `assets@rems.local` | Asset Manager | `assets` |
 | `hr@rems.local` | HR Manager | `hr` |
+| `documents@rems.local` | Document Controller | `documents` |
 | `care@rems.local` | Sales Representative (module-scoped) | `customers` only — password **`Care#12345`** |
 
 Sign in as `sales@rems.local` to see the revenue desk: Properties, CRM and Sales appear, while
@@ -91,6 +92,10 @@ manager can run the register and maintenance schedule while ledger and sales API
 `hr@rems.local` is the people desk: only People / HR appears in navigation, so the HR manager can
 maintain employee records, decide leave, review timesheets and prepare monthly payroll while
 ledger, procurement and sales APIs return **403**.
+
+`documents@rems.local` is the document control desk: only Documents appears in navigation, so the
+document controller can register documents, upload versions, run review decisions, archive records
+and download files while ledger, HR and other module APIs return **403**.
 
 The seeder also creates six demo customers (individuals and a company), KYC documents,
 interactions, a linked reservation and a converted CRM lead so the 360° view has real data.
@@ -124,6 +129,7 @@ rems/
 │  ├─ Rems.Modules.Budgeting/     # budgets by GL account, approvals, actuals and variance
 │  ├─ Rems.Modules.Assets/        # fixed-asset register, depreciation, maintenance and disposal
 │  ├─ Rems.Modules.Hr/            # departments, employees, leave, timesheets, payroll preparation
+│  ├─ Rems.Modules.Documents/     # document library, file versions, review workflow, retention watch
 │  ├─ Rems.Api/                   # minimal API host, JWT, CORS, OpenAPI/Scalar, exception mapping
 │  └─ Rems.Web/                   # Blazor WASM UI, design system, pages, API client
 └─ tests/
@@ -134,7 +140,7 @@ rems/
 ### Dependency direction
 
 ```
-SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR)
+SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents)
                      ↑
                 Infrastructure
                      ↑
@@ -438,12 +444,36 @@ module-assignment policy. The client applies the colours at runtime through CSS 
   `hr.timesheets.*` (read, create, update, submit, approve), `hr.payroll.read` and
   `hr.dashboard.read`
 
+### Documents (`/documents`, schema `documents`)
+
+- Controlled document library (`DOC-YYYY-####`) with title, category (`Contract`, `Policy`,
+  `Drawing`, `Permit`, `Report`, `Correspondence`, `Template`, `Other`), description, owner,
+  linked-to reference, classification (`Internal`, `Restricted`, `Confidential`), retention
+  review date, tags and notes
+- File revisions are child `DocumentVersion` records: every upload stores the real file bytes in
+  the database (`varbinary(max)`, 2 MB maximum), together with file name, content type, size, a
+  SHA-256 checksum, notes, uploader and timestamp; uploads use multipart form data, downloads
+  stream the stored bytes back as an attachment
+- Lifecycle `Draft → InReview → Approved → Archived`; rejection requires a note and returns the
+  document to Draft, editing is draft-only, submission requires at least one uploaded version,
+  archiving is only allowed from Approved, and a new version on an approved or in-review document
+  returns it to Draft while archived documents reject new versions
+- Dashboard with total documents, in review, approved and retention due (within 90 days), a
+  donut/bar/line split by category, versions uploaded by month as a bar/line chart, recent
+  documents and a retention watch list
+- Tabbed UI: Overview, Library and Archive, with search and category/status/classification
+  filters, create/edit, a detail modal with the version history, file upload and download,
+  submit/approve/reject/archive actions
+- Permissions are split per sub-area: `documents.documents.*` (read, create, update, submit,
+  approve, reject, archive, download), `documents.versions.*` (read, create) and
+  `documents.dashboard.read`
+
 ### Module catalogue
 
 `core`, `properties`, `crm`, `customers`, `sales`, `accounting`, `procurement`, `inventory`,
 `investment`, `budgeting`, `assets`, `hr`, `documents`, `messaging`, `marketing`, `workspace`,
-`helpdesk`, `reports`, `settings` — 19 modules in total. Eleven business modules plus the core are
-implemented; the other seven are visible only when granted and lead to a roadmap screen.
+`helpdesk`, `reports`, `settings` — 19 modules in total. Twelve business modules plus the core
+are implemented; the other six are visible only when granted and lead to a roadmap screen.
 
 ---
 
@@ -469,6 +499,7 @@ implemented; the other seven are visible only when granted and lead to a roadmap
 | Budgeting | `/api/v1/budgeting/dashboard`, `/accounts/options`, `/budgets`, `/budgets/{id}`, `/budgets/{id}/lines`, `/budgets/{id}/lines/{lineId}`, `/budgets/{id}/approve`, `/budgets/{id}/activate`, `/budgets/{id}/close`, `/budgets/{id}/cancel` |
 | Assets | `/api/v1/assets/dashboard`, `/assets`, `/assets/{id}`, `/assets/{id}/dispose`, `/maintenance`, `/assets/{id}/maintenance`, `/assets/{id}/maintenance/{recordId}`, `/assets/{id}/maintenance/{recordId}/start`, `/complete`, `/cancel` |
 | People / HR | `/api/v1/hr/dashboard`, `/departments`, `/departments/options`, `/departments/{id}`, `/employees`, `/employees/{id}`, `/employees/{id}/status`, `/employees/{id}/exit`, `/leave`, `/employees/{id}/leave`, `/leave/{id}/approve`, `/leave/{id}/reject`, `/leave/{id}/cancel`, `/timesheets`, `/employees/{id}/timesheets`, `/timesheets/{id}`, `/timesheets/{id}/submit`, `/timesheets/{id}/approve`, `/timesheets/{id}/reject`, `/payroll` |
+| Documents | `/api/v1/documents/dashboard`, `/documents`, `/documents/{id}`, `/documents/{id}/submit`, `/approve`, `/reject`, `/archive`, `/documents/{id}/versions`, `/documents/{id}/versions/{versionId}/download` |
 
 All list endpoints are paginated (`page`, `pageSize`, `search`, module-specific filters).
 
@@ -497,7 +528,9 @@ guards, approval requires a line, draft-only editing), assets register/maintenan
 people department/employee/leave/timesheet invariants (profile validation, suspend/resume/exit
 guards, Monday-to-Friday leave days and overlap clipping, approval/rejection/cancellation
 guards, draft-only editing, submit-before-decision, payroll proration and capping),
-and
+document aggregate/lifecycle and version invariants (field validation, draft-only editing,
+submit-before-decision, rejection notes, archive guards, version numbering, checksum, 2 MB cap,
+new versions returning approved documents to draft), and
 EF Core aggregate-child tracking (new status-history, reservation-extension, KYC, instalment,
 purchase-order-line and receipt-line rows are inserted, never updated). The architecture tests enforce:
 
@@ -551,7 +584,7 @@ current key is committed only so the demo runs out of the box.
 - **Multitenancy is out of scope** for this phase; the data model is single-organisation.
 - One shared `RemsDbContext` is used; module schemas keep boundaries enforceable and a split
   into per-module contexts remains possible without changing handlers.
-- Seven catalogue modules are planned, not built. They are navigable to a roadmap page and
+- Six catalogue modules are planned, not built. They are navigable to a roadmap page and
   their permissions can already be granted.
 - Automated instalment invoicing from sales contracts, revenue-recognition schedules, the
   configurable approval engine, contract amendments, cancellations/refunds, document
@@ -574,6 +607,9 @@ current key is committed only so the demo runs out of the box.
   recruitment/appraisal workflows and roster/shift scheduling are deliberately deferred; the
   department and employee masters, leave and timesheet decisions and monthly payroll preparation
   are complete.
+- E-signature, document approval routing beyond a single review decision, retention destruction
+  and external sharing links are deliberately deferred; document registration, versioned file
+  storage, review decisions, archiving and retention watch are complete.
 - No git history is included; the repository is a plain working tree.
 
 ---

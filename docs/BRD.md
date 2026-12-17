@@ -6,9 +6,9 @@
 |---|---|
 | **Document ID** | REMS-BRD-001 |
 | **Title** | Business Requirements Document — Real Estate Management System |
-| **Version** | 1.5 |
+| **Version** | 1.7 |
 | **Status** | Baseline |
-| **Date** | 15 December 2026 |
+| **Date** | 17 December 2026 |
 | **Product owner** | Product & Platform Office |
 | **Audience** | Executive sponsor, product owner, engineering, QA, operations, audit, implementation partners |
 | **Classification** | Internal |
@@ -28,6 +28,7 @@
 | 1.4 | 15 Dec 2026 | Product Office | Budgeting delivered; scope, module map, requirements, data model, seed and API surface updated |
 | 1.5 | 15 Dec 2026 | Product Office | Assets delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 | 1.6 | 16 Dec 2026 | Product Office | People / HR delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
+| 1.7 | 17 Dec 2026 | Product Office | Documents delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 
 ### Approval
 
@@ -80,15 +81,17 @@ manager and an auditor see different applications built from the same product.
     disposal, with a facilities dashboard.
 12. **People / HR** — department and employee records, employee lifecycle, leave requests,
     timesheets, monthly payroll preparation and a people dashboard.
+13. **Documents** — controlled document library, versioned file storage, review workflow,
+    archiving, retention watch and a documents dashboard.
 
-The remaining seven catalogue modules — Documents, Messaging, Marketing, Workspace, Help Desk,
-Reports and Settings — are registered in the module and permission catalogues and are
-deliberately routed to a roadmap screen until they are built. Their permissions can already be
-composed into roles.
+The remaining six catalogue modules — Messaging, Marketing, Workspace, Help Desk, Reports and
+Settings — are registered in the module and permission catalogues and are deliberately routed to
+a roadmap screen until they are built. Their permissions can already be composed into roles.
 
 The business outcome is a single source of truth in which **every plot, quotation, contract,
 instalment, stock movement, capital movement, asset and maintenance change, leave and timesheet
-decision, customer interaction and access change is attributable, permissioned and audited**.
+decision, document version and review decision, customer interaction and access change is
+attributable, permissioned and audited**.
 
 ---
 
@@ -171,6 +174,7 @@ slow approvals, failed audits and no executive visibility.
 | Budgeting | Fiscal-year budgets, planning lines by GL account, approval and activation, posted-actual variance, planning dashboard |
 | Assets | Fixed-asset register, straight-line depreciation, maintenance scheduling and lifecycle, disposal, facilities dashboard |
 | People / HR | Departments, employee master and lifecycle, leave requests and decisions, timesheets and decisions, monthly payroll preparation, people dashboard |
+| Documents | Controlled document library, versioned file storage, review workflow, archiving, retention watch, documents dashboard |
 | Security | Server-side module and permission enforcement, deny precedence, sensitive-field masking |
 | Audit | Hash-chained audit rows for every material change, with filters and verification |
 | UX | Responsive Blazor client, custom design system, white sidebar and card surfaces, teal/amber brand |
@@ -192,7 +196,8 @@ They are documented as roadmap items, not delivered behaviour.
 - Payment plan templates and custom (explicit-date) schedules.
 - Late fees, waiver workflow and dunning.
 - Customer statements and a customer self-service portal.
-- Document generation, PDF templates, storage and e-signature.
+- Document generation, PDF templates, e-signature, approval routing beyond a single review
+  decision, retention destruction and external sharing links.
 - Email/SMS/WhatsApp notifications.
 - Payment gateway and bank reconciliation.
 - Multi-currency exchange-rate capture at activation.
@@ -234,6 +239,7 @@ They are documented as roadmap items, not delivered behaviour.
 | Accounting is a separate vertical-slice module | Keeps the ledger, receivables and journals isolated behind a narrow contract; contract-to-invoice automation can follow without coupling Sales to ledger internals |
 | Procurement is a separate vertical-slice module | Owns vendors, orders and receipts behind a narrow contract; supplier invoicing and three-way matching can attach later without coupling Accounting to procurement internals |
 | People / HR is a separate vertical-slice module | Owns the employee record, leave and time evidence and payroll preparation behind a narrow contract; statutory payroll and general-ledger posting can attach later without coupling the ledger to HR internals |
+| Documents is a separate vertical-slice module | Owns the document library, stored file revisions and review evidence behind a narrow contract; e-signature, approval routing and retention destruction can attach later without coupling other modules to document internals |
 
 ---
 
@@ -269,6 +275,7 @@ They are documented as roadmap items, not delivered behaviour.
 | **Budget Manager** | Budgeting | Prepare fiscal-year budgets, submit for approval and monitor variance |
 | **Asset Manager** | Assets | Maintain the fixed-asset register, track depreciation, schedule and close maintenance, and record disposals |
 | **HR Manager** | People / HR | Maintain department and employee records, decide leave, review timesheets and prepare monthly payroll |
+| **Document Controller** | Documents | Register controlled documents, upload versions, submit for review, record approval decisions, archive records and monitor retention |
 | **Auditor** | Core (read) | Trace every change; verify hash chain; review access |
 | **System Administrator** | Core | Create users, compose roles, assign modules, configure branding |
 
@@ -284,6 +291,7 @@ They are documented as roadmap items, not delivered behaviour.
 | `budget@rems.local` | Budget Manager | Budgeting only |
 | `assets@rems.local` | Asset Manager | Assets only |
 | `hr@rems.local` | HR Manager | People / HR only |
+| `documents@rems.local` | Document Controller | Documents only |
 | `care@rems.local` | Sales Representative with explicit allow-list | Customers only; sensitive fields masked by default |
 
 ---
@@ -318,7 +326,7 @@ financial agreement that binds the two.
 | 10 | Budgeting | `budgeting` | `bud` | `/budgeting` | Implemented |
 | 11 | Assets | `assets` | `ast` | `/assets` | Implemented |
 | 12 | People / HR | `hr` | `hr` | `/people` | Implemented |
-| 13 | Documents | `documents` | future | `/documents` | Planned |
+| 13 | Documents | `documents` | `documents` | `/documents` | Implemented |
 | 14 | Messaging | `messaging` | future | `/messaging` | Planned |
 | 15 | Marketing | `marketing` | future | `/marketing` | Planned |
 | 16 | Workspace | `workspace` | future | `/workspace` | Planned |
@@ -335,9 +343,9 @@ Blazor WebAssembly client
 ASP.NET Core Web API (minimal APIs, JWT)
         │
         ├── Core (identity, access, audit, dispatcher, dashboard)
-        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR)
+        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents)
         ├── Infrastructure (EF Core, Dapper, migrations, seeding, interceptors)
-        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr)
+        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr, documents)
 ```
 
 - **Vertical slices**: each feature contains its command/query, validator, handler and DTOs.
@@ -839,7 +847,57 @@ approved leave, never stored as editable balances.
 | FR-HR-066 | Statutory payroll filing, payslips, payment instructions, tax and statutory deductions, and general-ledger posting of payroll. | Should | Planned |
 | FR-HR-067 | Roster, shift and attendance-device integration with overtime rules. | Could | Planned |
 
-### 6.14 Audit and compliance
+### 6.14 Documents (`documents`)
+
+Documents owns the controlled document library: what documents exist, which revisions were
+uploaded, who reviewed them and how long they must be kept. Files are stored in the database
+with their metadata, and every review decision is recorded on the document.
+
+#### 6.14.1 Library
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-DOC-001 | Register a controlled document with a generated `DOC-YYYY-####` number, title, category (Contract, Policy, Drawing, Permit, Report, Correspondence, Template, Other), description, owner, linked-to reference, confidentiality (Internal, Restricted, Confidential), retention review date, tags and notes. | Must | Implemented |
+| FR-DOC-002 | Reject a missing title or owner, a title over 160 characters, an owner over 120, description or notes over 800, a linked reference over 160, tags over 300 and an invalid category or confidentiality. | Must | Implemented |
+| FR-DOC-003 | Only a draft document can be edited; title, category, description, owner, linked reference, confidentiality, retention review date, tags and notes stay editable while draft. | Must | Implemented |
+| FR-DOC-004 | List documents with search and category, status and confidentiality filters, showing document (title, number and owner), category with classification badge, status, version count and a view action. | Must | Implemented |
+| FR-DOC-005 | Document detail shows status, classification, category, owner, linked reference, retention review date, version count, last update, latest decision note when present, and the version history. | Must | Implemented |
+| FR-DOC-006 | Configurable approval routing beyond a single review decision and e-signature integration. | Could | Planned |
+
+#### 6.14.2 Review workflow and archive
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-DOC-020 | Submit a draft document for review; submission requires at least one uploaded version and records the submitted time. | Must | Implemented |
+| FR-DOC-021 | Approve an in-review document with an optional decision note; approval records the decision time and note. | Must | Implemented |
+| FR-DOC-022 | Reject an in-review document with a mandatory reason of at most 300 characters; rejection returns the document to Draft, clears the submitted time and records the decision time and note. | Must | Implemented |
+| FR-DOC-023 | Archive an approved document; an archived document cannot be edited, submitted, approved, rejected or archived again. | Must | Implemented |
+| FR-DOC-024 | The detail modal offers only the actions allowed by the document's state and the user's permissions, and asks for confirmation before archiving. | Must | Implemented |
+| FR-DOC-025 | The Archive tab lists archived documents with search and category filters, showing document, category, retention review date, version count and a view action. | Must | Implemented |
+
+#### 6.14.3 Versions and files
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-DOC-040 | Upload a file revision using multipart form data with optional notes; store the real file bytes in the database together with file name, content type, size, a SHA-256 checksum, uploader and timestamp. | Must | Implemented |
+| FR-DOC-041 | Number versions from the highest existing version plus one, reject an empty file or a file over 2 MB, and limit version notes to 300 characters. | Must | Implemented |
+| FR-DOC-042 | Download a stored version as an attachment with its original file name and content type. | Must | Implemented |
+| FR-DOC-043 | Block new versions on archived documents; adding a version to an approved or in-review document returns it to Draft and clears the previous submission and decision data. | Must | Implemented |
+| FR-DOC-044 | Version history lists version number, file name, uploader, notes, size, upload date and a download action, newest first. | Must | Implemented |
+| FR-DOC-045 | Configurable storage size cap, virus scanning and external object storage. | Could | Planned |
+
+#### 6.14.4 Dashboard and access
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-DOC-060 | Dashboard shows total documents with total versions, in review, approved and retention due, where retention due counts non-archived documents whose retention review date falls within 90 days of today (including past dates). | Must | Implemented |
+| FR-DOC-061 | Dashboard shows documents by category as a donut/bar/line chart and versions uploaded by month as a bar/line chart. | Should | Implemented |
+| FR-DOC-062 | Dashboard shows recent documents and a retention watch list of up to five documents ordered by retention review date. | Should | Implemented |
+| FR-DOC-063 | The UI has Overview, Library and Archive tabs; stat cards sit on one row, dashboard cards use two per row, the filter toolbar stays on one line and tables fit without horizontal scrolling. | Should | Implemented |
+| FR-DOC-064 | Permissions are split per sub-area: `documents.documents.*` (read, create, update, submit, approve, reject, archive, download), `documents.versions.*` (read, create) and `documents.dashboard.read`. | Must | Implemented |
+| FR-DOC-065 | E-signature, approval routing beyond a single review decision, retention destruction and external sharing links. | Could | Planned |
+
+### 6.15 Audit and compliance
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -853,7 +911,7 @@ approved leave, never stored as editable balances.
 | FR-AUD-008 | Domain events are written to an outbox in the same transaction as the change. | Should | Implemented |
 | FR-AUD-009 | Audit retention and legal hold policies are configurable. | Could | Planned |
 
-### 6.15 Reporting and analytics
+### 6.16 Reporting and analytics
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -865,15 +923,14 @@ approved leave, never stored as editable balances.
 | FR-RPT-006 | Saved report views, scheduling and a KPI library. | Could | Planned |
 | FR-RPT-007 | Collections ageing, cancellation analysis, discount analysis, price realisation and backlog reports. | Should | Planned |
 
-### 6.16 Future modules
+### 6.17 Future modules
 
-The remaining seven modules are represented in the catalogue with names, short codes, routes,
+The remaining six modules are represented in the catalogue with names, short codes, routes,
 descriptions and baseline permissions. Selecting one when granted routes to a roadmap screen.
 Each will be delivered as a vertical-slice module with its own schema, contract and audit trail.
 
 | Module | First-release intent (roadmap) |
 |---|---|
-| Documents | Library, versions, templates, retention, e-signature |
 | Messaging | Email/SMS/WhatsApp templates, queues, delivery status |
 | Marketing | Campaigns, audiences, attribution, channel ROI |
 | Workspace | Projects, tasks, snags, site diaries, milestones |
@@ -881,7 +938,7 @@ Each will be delivered as a vertical-slice module with its own schema, contract 
 | Reports | KPI library, saved views, scheduled exports, board packs |
 | Settings | Lookups, sequences, custom fields, localisation |
 
-### 6.17 User experience requirements
+### 6.18 User experience requirements
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -1130,6 +1187,33 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 10. Payroll, dashboard and detail totals are always derived from the employee record, approved
     leave and timesheets, never stored as editable balances.
 
+### 7.12 Documents rules
+
+1. A document number (`DOC-YYYY-####`) is generated per year from the highest existing number
+   plus one, stored in upper case and never reused while the record exists.
+2. A document must have a title of at most 160 characters and an owner of at most 120;
+   description and notes are at most 800 characters, the linked reference 160, tags 300, and the
+   category and confidentiality must be valid values. The retention review date is optional and,
+   when supplied, must be a valid date.
+3. A document is created as Draft. Only a Draft document can be edited; in-review, approved and
+   archived documents are locked until returned to Draft by rejection or by a new version.
+4. Submission for review requires at least one uploaded version. Approval and rejection are only
+   allowed from InReview and record the decision time; the decision note is optional on approval.
+   Rejection requires a reason of at most 300 characters and returns the document to Draft.
+5. Archiving is allowed only from Approved. Archived is terminal for the library: no edits,
+   submissions, decisions or new versions.
+6. Every uploaded file becomes the next version number (highest existing plus one). The file
+   must be non-empty, 2 MB or smaller, have a file name of at most 260 characters and notes of at
+   most 300 characters. The stored checksum is the lower-case hex SHA-256 of the bytes and the
+   real bytes are stored in `varbinary(max)`.
+7. A new version on an Approved or InReview document returns the document to Draft and clears
+   the previous submission and decision data; an Archived document rejects new versions.
+8. Dashboard totals (total, draft, in review, approved, archived and versions) are derived from
+   documents and versions, never stored. Retention due counts non-archived documents with a
+   retention review date on or before today plus 90 days.
+9. Domain error codes are prefixed `documents.document.*` and `documents.version.*` and are
+   surfaced to the client through the standard exception mapping.
+
 ---
 
 ## 8. Data requirements
@@ -1151,6 +1235,7 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 | `bud` | Budgeting | Budgets and budget lines |
 | `ast` | Assets | Assets and maintenance records |
 | `hr` | People / HR | Departments, employees, leave requests and timesheets |
+| `documents` | Documents | Documents and versioned files |
 
 No module writes another module's tables directly. Cross-module reads use Dapper projections or
 core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
@@ -1278,7 +1363,14 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | `LeaveRequest` | Employee, type, start/end date, working days, reason, status, decided time, decision note |
 | `Timesheet` | Employee, period start/end, regular hours, overtime hours, notes, status, submitted time, decided time, decision note |
 
-### 8.14 Numbering
+### 8.14 Documents entities
+
+| Entity | Key attributes |
+|---|---|
+| `Document` | Number, title, category, description, owner, linked-to reference, confidentiality, status, retention review date, tags, notes, submitted time, decided time, decision note, versions |
+| `DocumentVersion` | Document, version number, file name, content type, size, content (bytes), SHA-256 checksum, notes, uploader, uploaded time |
+
+### 8.15 Numbering
 
 | Record | Format | Generation |
 |---|---|---|
@@ -1303,11 +1395,12 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | Budget | `BUD-YYYY-####` | Per year, atomic sequence |
 | Asset | `AST-YYYY-####` | Per purchase year, atomic sequence |
 | Employee | `EMP-####` | Per organisation, next number after the highest existing |
+| Document | `DOC-YYYY-####` | Per year, next number after the highest existing |
 | Reservation | Module-defined reference | Per organisation |
 
 Numbers are immutable, unique and never reused, including after cancellation.
 
-### 8.15 Audit and history
+### 8.16 Audit and history
 
 - Every change writes an audit row through a `SaveChangesInterceptor`.
 - Rows include `PrevHash` and `RowHash`; the next row's previous hash must equal the prior row's
@@ -1315,10 +1408,11 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Verification walks the chain in order and reports the first mismatch.
 - Old and new values are JSON; sensitive fields are masked before writing.
 - Audit rows are append-only; no update or delete path exists in the application.
-- Plot status history, KYC decisions, payment receipts, contract lifecycle timestamps, and leave
-  and timesheet decisions provide business-level history in addition to the audit chain.
+- Plot status history, KYC decisions, payment receipts, contract lifecycle timestamps, leave
+  and timesheet decisions, and document versions and review decisions provide business-level
+  history in addition to the audit chain.
 
-### 8.16 Concurrency and integrity
+### 8.17 Concurrency and integrity
 
 - Aggregate roots carry a row version for optimistic concurrency.
 - Unique filtered indexes prevent a second live contract for the same plot.
@@ -1328,7 +1422,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Transactions cover multi-table writes (contract + lines, plan + instalments, payment +
   receipt).
 
-### 8.17 Sensitive data
+### 8.18 Sensitive data
 
 | Data | At rest | In API | In audit |
 |---|---|---|---|
@@ -1338,7 +1432,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 | Password | ASP.NET Core password hash | Never returned | Never logged |
 | JWT signing key | Configuration/secret store | Never returned | Never logged |
 
-### 8.18 Retention
+### 8.19 Retention
 
 - Business records (contracts, payments, KYC decisions, audit) are retained for the statutory
   period defined by the organisation, with legal hold support planned.
@@ -1457,7 +1551,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 |---|---|---|
 | Payment gateway / bank feed | Inbound receipts and reconciliation | Phase 2 |
 | Email / SMS / WhatsApp | Outbound notifications and reminders | Phase 2 |
-| Document storage and e-signature | Contract and KYC evidence | Phase 2 |
+| Document e-signature and external sharing | Contract, policy and KYC evidence signing | Phase 2 |
 | External ledger / ERP export | Outbound journals and balances | Phase 2 |
 | Mapping tiles | Development and plot maps | Phase 2 (permissive provider) |
 | Identity provider (OIDC/SAML) | Enterprise single sign-on | Phase 3 |
@@ -1493,6 +1587,7 @@ auditable.
 | Investment dashboard | Committed capital, capital called, distributions paid, active investors, committed capital by vehicle, calls by month, recent calls, recent distributions |
 | Budgeting dashboard | Planned revenue, planned expense and capital, actual spend, planned/actual surplus, net variance, planned amount by type, actual spend by month, recent budgets, unfavourable lines |
 | Assets dashboard | Total cost, net book value, accumulated depreciation, open maintenance and due-soon jobs, cost by category, maintenance spend by month, recent additions, upcoming maintenance |
+| Documents dashboard | Total documents and versions, in review, approved, retention due, documents by category, versions uploaded by month, recent documents, retention watch |
 
 ### 11.2 KPI definitions (Phase 1)
 
@@ -1520,6 +1615,7 @@ auditable.
 | Open maintenance | Jobs in Scheduled or In progress status across the register |
 | Due-soon maintenance | Open jobs scheduled within the next 30 days |
 | Maintenance spend | Sum of completed maintenance cost for the current calendar year |
+| Retention due (documents) | Non-archived documents whose retention review date is on or before today plus 90 days |
 
 ### 11.3 Planned reports
 
@@ -1713,7 +1809,18 @@ auditable.
 - [x] The people dashboard shows headcount, monthly payroll, leave today and open timesheets with bar/line charts.
 - [x] An HR manager can use People while ledger, procurement and sales APIs return 403.
 
-### 16.10 Non-functional exit criteria
+### 16.10 Documents
+
+- [x] A document can be registered and receives a generated `DOC-` number; draft fields validate and only drafts can be edited.
+- [x] A file version can be uploaded through multipart form data, stores the real bytes with a SHA-256 checksum and downloads back byte-for-byte.
+- [x] Submission requires at least one version; rejection requires a reason and returns the document to Draft with the decision note recorded.
+- [x] Approval allows only archiving; an archived document hides the upload box and a new version is rejected.
+- [x] Uploading a new version on an approved or in-review document returns it to Draft and increments the version number.
+- [x] The documents dashboard shows totals, in-review, approved and retention-due counts (non-archived within 90 days, including past dates), category and monthly upload charts, recent documents and retention watch.
+- [x] The Library and Archive tabs fit without horizontal scrolling, keep the filter toolbar on one line and show five key columns.
+- [x] A document controller can use Documents while ledger and HR APIs return 403, and an HR user receives 403 on the documents API.
+
+### 16.11 Non-functional exit criteria
 
 - [ ] Load test confirms p95 latency targets at the agreed working set.
 - [ ] Penetration test confirms no module or permission bypass.
@@ -1729,8 +1836,8 @@ auditable.
 
 | Phase | Scope | Exit |
 |---|---|---|
-| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, audit | Implemented and smoke-verified |
-| **Phase 2 - Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, notifications, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
+| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, Documents, audit | Implemented and smoke-verified |
+| **Phase 2 - Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, approval routing, retention destruction, notifications, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
 | **Phase 3 - Operate** | RFQs and supplier invoices, Workspace, statutory payroll and attendance | Project cost, people and operations integrated |
 | **Phase 4 — Grow** | Marketing, Help Desk, Messaging, Reports, Settings | Full nineteen-module suite |
 
@@ -1816,6 +1923,7 @@ introduce a repository layer or a monetised runtime dependency.
 | Budgeting | `GET /api/v1/budgeting/dashboard`, `GET /accounts/options`, `GET/POST /budgets`, `GET/PUT /budgets/{id}`, `POST /budgets/{id}/lines`, `PUT/DELETE /budgets/{id}/lines/{lineId}`, `POST /budgets/{id}/approve`, `/activate`, `/close`, `/cancel` |
 | Assets | `GET /api/v1/assets/dashboard`, `GET/POST /assets`, `GET/PUT /assets/{id}`, `POST /assets/{id}/dispose`, `GET /maintenance`, `POST /assets/{id}/maintenance`, `PUT /assets/{id}/maintenance/{recordId}`, `POST /assets/{id}/maintenance/{recordId}/start`, `/complete`, `/cancel` |
 | People / HR | `GET /api/v1/hr/dashboard`, `GET/POST /departments`, `GET /departments/options`, `PUT /departments/{id}`, `GET/POST /employees`, `GET/PUT /employees/{id}`, `POST /employees/{id}/status`, `/exit`, `GET /leave`, `POST /employees/{id}/leave`, `POST /leave/{id}/approve`, `/reject`, `/cancel`, `GET /timesheets`, `POST /employees/{id}/timesheets`, `PUT /timesheets/{id}`, `POST /timesheets/{id}/submit`, `/approve`, `/reject`, `GET /payroll` |
+| Documents | `GET /api/v1/documents/dashboard`, `GET/POST /documents`, `GET/PUT /documents/{id}`, `POST /documents/{id}/submit`, `/approve`, `/reject`, `/archive`, `GET/POST /documents/{id}/versions`, `GET /documents/{id}/versions/{versionId}/download` |
 | Health | `GET /health` |
 | Documentation | `GET /openapi/v1.json`, `GET /scalar/v1` |
 
@@ -1894,6 +2002,13 @@ LeaveRequest: Pending → Approved / Rejected
 
 Timesheet:    Draft → Submitted → Approved / Rejected
 
+Document:     Draft → InReview → Approved → Archived
+                      ↘ Draft (rejected, with mandatory note)
+              Any non-Archived + new version → Draft (previous decision cleared)
+              Archived: terminal (no new versions)
+
+DocumentVersion: v1, v2, ... (next highest + 1, immutable, file bytes + SHA-256)
+
 Plot:        Available → Reserved → Sold → HandedOver
                     ↘ Blocked     ↘ Allocated
               Any non-terminal → Withdrawn
@@ -1916,6 +2031,7 @@ Plot:        Available → Reserved → Sold → HandedOver
 | `budgeting` | budgets (read/create/update/approve/activate/close/cancel); reports (read); dashboard (read) |
 | `assets` | assets (read/create/update/dispose); maintenance (read/create/update/start/complete/cancel); dashboard (read) |
 | `hr` | employees (read/create/update/suspend/resume/exit); departments (read/create/update); leave (read/create/approve/cancel); timesheets (read/create/update/submit/approve); payroll (read); dashboard (read) |
+| `documents` | documents (read/create/update/submit/approve/reject/archive/download); versions (read/create); dashboard (read) |
 | `investment` | investors (read/create/update); investments (read/create/update); commitments (read/create/withdraw); calls (read/create/issue/settle); distributions (read/create/approve/pay); reports (read); dashboard (read) |
 | Other modules | Baseline read/create/update/delete/export/configure permissions so roles can be composed before implementation |
 
@@ -1938,6 +2054,7 @@ All demo accounts use the password `Admin#12345` unless stated otherwise.
 | `budget@rems.local` | Budget Manager | Budgeting only |
 | `assets@rems.local` | Asset Manager | Assets only |
 | `hr@rems.local` | HR Manager | People / HR only |
+| `documents@rems.local` | Document Controller | Documents only |
 | `care@rems.local` | Sales Representative, explicit allow-list | Customers only (`Care#12345`) |
 
 Seed data includes:
@@ -1972,6 +2089,10 @@ Seed data includes:
   cancelled) and nine timesheets (two draft, two submitted, four approved and one rejected) give
   the leave and approval queues real work. December 2026 payroll reports 23 working days, five
   unpaid days, a 678.26 deduction and 43,871.74 net payable.
+- Twelve documents (`DOC-2026-0001` to `DOC-2026-0012`) and nineteen file versions for the
+  documents module across all four statuses (three draft, two in review, five approved and two
+  archived), all eight categories and all three confidentiality levels. Three documents are on the
+  retention watch: `DOC-2026-0008` (past due), `DOC-2026-0004` and `DOC-2026-0003`.
 
 The seeder is idempotent: it upserts catalogue, roles, profile and demo users, adds missing access
 rows for existing users, and never deletes audit history.
@@ -1995,6 +2116,7 @@ rows for existing users, and never deletes audit history.
 | Budgeting | `Rems.Modules.Budgeting` (`BudgetingModule`, domain, budget/line/dashboard features, Dapper actuals directory), `bud` schema |
 | Assets | `Rems.Modules.Assets` (`AssetsModule`, domain, asset/maintenance/dashboard features, straight-line depreciation), `ast` schema |
 | People / HR | `Rems.Modules.Hr` (`HrModule`, domain, department/employee/leave/timesheet/payroll/dashboard features, working-day and payroll math), `hr` schema |
+| Documents | `Rems.Modules.Documents` (`DocumentsModule`, domain, document/version/dashboard features, file checksum and size rules), `documents` schema |
 | Cross-module safety | `ICustomerProvisioner`, `ISalesInventoryCoordinator`, `SalesDirectory`, Dapper |
 | Client | `Rems.Web` (pages, `ApiClient`, `Models`, design system in `wwwroot/css/app.css`) |
 | Quality | `Rems.UnitTests` (domain invariants), `Rems.ArchitectureTests` (layering and boundaries) |
@@ -2016,6 +2138,7 @@ rows for existing users, and never deletes audit history.
 | OD-09 | Commission rules and clawback window | Sales Director / Finance | Marketer module |
 | OD-10 | Data retention and legal hold schedule | Compliance | Audit and purge policy |
 | OD-11 | Statutory payroll, tax and payslip policy per jurisdiction | CFO / HR | Payroll phase and ledger posting |
+| OD-12 | E-signature provider, approval routing beyond a single review decision, retention destruction and external sharing policy for documents | Document Controller / Legal / Product | Phase 2 documents workflow |
 
 ---
 

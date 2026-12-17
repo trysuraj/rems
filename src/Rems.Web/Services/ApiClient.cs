@@ -48,6 +48,8 @@ public sealed class TokenStore(IJSRuntime js)
     }
 }
 
+public sealed record DownloadedFile(string FileName, string ContentType, byte[] Content);
+
 public sealed class ApiClient(HttpClient http, TokenStore tokens)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -65,21 +67,79 @@ public sealed class ApiClient(HttpClient http, TokenStore tokens)
         await SendAsync<object?>(HttpMethod.Post, url, body);
     }
 
+    public async Task<T> UploadAsync<T>(
+        string url,
+        byte[] content,
+        string fileName,
+        string contentType,
+        string? notes = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url);
+        await AddAuthorizationAsync(request);
+
+        var form = new MultipartFormDataContent();
+        var fileContent = new ByteArrayContent(content);
+        if (MediaTypeHeaderValue.TryParse(contentType, out var mediaType))
+        {
+            fileContent.Headers.ContentType = mediaType;
+        }
+        form.Add(fileContent, "file", fileName);
+        if (!string.IsNullOrWhiteSpace(notes))
+        {
+            form.Add(new StringContent(notes.Trim()), "notes");
+        }
+        request.Content = form;
+
+        return await SendCoreAsync<T>(request);
+    }
+
+    public async Task<DownloadedFile> DownloadAsync(string url)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        await AddAuthorizationAsync(request);
+        using var response = await http.SendAsync(request);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var problem = await ReadProblemAsync(response);
+            throw new ApiException(response.StatusCode,
+                problem?.Detail ?? problem?.Title ?? $"Request failed ({(int)response.StatusCode}).",
+                problem?.Errors);
+        }
+
+        var bytes = await response.Content.ReadAsByteArrayAsync();
+        var disposition = response.Content.Headers.ContentDisposition;
+        var fileName = disposition?.FileNameStar ?? disposition?.FileName;
+        if (!string.IsNullOrWhiteSpace(fileName)) fileName = fileName.Trim('"');
+        if (string.IsNullOrWhiteSpace(fileName)) fileName = "download";
+        var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+        return new DownloadedFile(fileName, contentType, bytes);
+    }
+
     private async Task<T> SendAsync<T>(HttpMethod method, string url, object? body = null)
     {
         using var request = new HttpRequestMessage(method, url);
-
-        var token = await tokens.GetAsync();
-        if (!string.IsNullOrWhiteSpace(token))
-        {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        }
+        await AddAuthorizationAsync(request);
 
         if (body is not null)
         {
             request.Content = JsonContent.Create(body, options: Json);
         }
 
+        return await SendCoreAsync<T>(request);
+    }
+
+    private async Task AddAuthorizationAsync(HttpRequestMessage request)
+    {
+        var token = await tokens.GetAsync();
+        if (!string.IsNullOrWhiteSpace(token))
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+    }
+
+    private async Task<T> SendCoreAsync<T>(HttpRequestMessage request)
+    {
         using var response = await http.SendAsync(request);
 
         if (!response.IsSuccessStatusCode)
