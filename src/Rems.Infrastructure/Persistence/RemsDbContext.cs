@@ -12,6 +12,7 @@ using Rems.Modules.Documents.Domain;
 using Rems.Modules.Inventory.Domain;
 using Rems.Modules.Investment.Domain;
 using Rems.Modules.Messaging.Domain;
+using Rems.Modules.Marketing.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -112,6 +113,9 @@ public sealed class RemsDbContext(
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<MessageDeliveryEvent> MessageDeliveryEvents => Set<MessageDeliveryEvent>();
 
+    public DbSet<MarketingAudience> MarketingAudiences => Set<MarketingAudience>();
+    public DbSet<Campaign> Campaigns => Set<Campaign>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -132,6 +136,7 @@ public sealed class RemsDbContext(
         ConfigureHr(modelBuilder);
         ConfigureDocuments(modelBuilder);
         ConfigureMessaging(modelBuilder);
+        ConfigureMarketing(modelBuilder);
 
         ApplySoftDeleteAndConcurrency(modelBuilder);
     }
@@ -1408,6 +1413,47 @@ public sealed class RemsDbContext(
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
             e.Property(x => x.Note).HasMaxLength(400);
             e.HasIndex(x => new { x.MessageId, x.OccurredAt });
+        });
+    }
+
+    private static void ConfigureMarketing(ModelBuilder b)
+    {
+        b.Entity<MarketingAudience>(e =>
+        {
+            e.ToTable("Audiences", "marketing");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Segment).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(400);
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasIndex(x => x.Segment);
+            e.HasIndex(x => x.IsActive);
+        });
+
+        b.Entity<Campaign>(e =>
+        {
+            e.ToTable("Campaigns", "marketing");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(24).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(140).IsRequired();
+            e.Property(x => x.Channel).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.Objective).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.Owner).HasMaxLength(120);
+            e.Property(x => x.StartDate).HasColumnType("date");
+            e.Property(x => x.EndDate).HasColumnType("date");
+            e.Property(x => x.Budget).HasPrecision(18, 2);
+            e.Property(x => x.ActualSpend).HasPrecision(18, 2);
+            e.Property(x => x.AttributedRevenue).HasPrecision(18, 2);
+            e.Property(x => x.Description).HasMaxLength(600);
+            e.Property(x => x.Notes).HasMaxLength(600);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.CancelReason).HasMaxLength(300);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Channel);
+            e.HasIndex(x => x.AudienceId);
+            e.HasIndex(x => x.StartDate);
         });
     }
 

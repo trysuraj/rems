@@ -15,6 +15,7 @@ using Rems.Modules.Customers.Domain;
 using Rems.Modules.Inventory.Domain;
 using Rems.Modules.Investment.Domain;
 using Rems.Modules.Messaging.Domain;
+using Rems.Modules.Marketing.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -159,6 +160,9 @@ public sealed class DatabaseSeeder(
             new RoleDefinition("MESSAGING_OFFICER", "Messaging Officer",
                 "Message templates, outbox composition and delivery status tracking.",
                 ["messaging.*"], ["messaging"]),
+            new RoleDefinition("MARKETING_OFFICER", "Marketing Officer",
+                "Campaign planning, audience management, attribution and marketing performance.",
+                ["marketing.*"], ["marketing"]),
             new RoleDefinition("AUDITOR", "Auditor",
                 "Read-only across every module plus audit evidence.",
                 [.. readPermissions, "core.audit.*"], ["*"]),
@@ -256,6 +260,9 @@ public sealed class DatabaseSeeder(
 
         await EnsureUserAsync("messaging@rems.local", "Josephine Massawe", "Messaging Officer",
             "MESSAGING_OFFICER", isSystemAdmin: false, modules: ["messaging"], denies: [], roles, ct);
+
+        await EnsureUserAsync("marketing@rems.local", "Zawadi Mwakyusa", "Marketing Officer",
+            "MARKETING_OFFICER", isSystemAdmin: false, modules: ["marketing"], denies: [], roles, ct);
 
         await EnsureUserAsync("auditor@rems.local", "Amina Hassan", "Internal Auditor",
             "AUDITOR", isSystemAdmin: false, modules: ["*"], denies: [], roles, ct);
@@ -446,6 +453,11 @@ public sealed class DatabaseSeeder(
         if (!await db.Messages.AnyAsync(ct))
         {
             await SeedMessagingAsync(ct);
+        }
+
+        if (!await db.MarketingAudiences.AnyAsync(ct))
+        {
+            await SeedMarketingAsync(ct);
         }
     }
 
@@ -2481,6 +2493,219 @@ public sealed class DatabaseSeeder(
         // 17 — Queued SMS scheduled later this week.
         FromTemplate(paymentDueSms, "Grace Kimaro", "+255 715 908 332",
             "Riverside Business Park", anchor.AddDays(-1), today.AddDays(3));
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedMarketingAsync(CancellationToken ct)
+    {
+        var anchor = clock.Today;
+
+        DateTimeOffset At(DateOnly date, int hour = 9) =>
+            new(date.ToDateTime(new TimeOnly(hour, 0)), TimeSpan.Zero);
+
+        DateOnly DayIn(int monthsOffset, int day)
+        {
+            var month = anchor.AddMonths(monthsOffset);
+            return new DateOnly(month.Year, month.Month,
+                Math.Min(day, DateTime.DaysInMonth(month.Year, month.Month)));
+        }
+
+        MarketingAudience AddAudience(
+            string code,
+            string name,
+            AudienceSegment segment,
+            string? description,
+            int estimatedSize,
+            bool active,
+            int monthsAgo)
+        {
+            var audience = MarketingAudience.Create(code, name, segment, description, estimatedSize);
+            if (!active) audience.SetActive(false);
+            var created = At(DayIn(-monthsAgo, 4));
+            audience.CreatedAt = created;
+            audience.ModifiedAt = created.AddDays(2);
+            db.MarketingAudiences.Add(audience);
+            return audience;
+        }
+
+        var homebuyers = AddAudience("AUD-0001", "Active homebuyers", AudienceSegment.Customers,
+            "Verified customers with a signed sale agreement or active payment plan.",
+            1240, active: true, monthsAgo: 8);
+        var palmLeads = AddAudience("AUD-0002", "Open leads — Palm Grove", AudienceSegment.Leads,
+            "Unconverted enquiries and site-visit bookings for Palm Grove Estate.",
+            860, active: true, monthsAgo: 7);
+        var investors = AddAudience("AUD-0003", "Qualified investors", AudienceSegment.Investors,
+            "Investors registered with the fund and invited to capital-raising briefings.",
+            180, active: true, monthsAgo: 7);
+        var plotOwners = AddAudience("AUD-0004", "Riverside plot owners", AudienceSegment.Owners,
+            "Owners of completed plots at Riverside Business Park.",
+            210, active: true, monthsAgo: 6);
+        var legacyList = AddAudience("AUD-0005", "Legacy newsletter list", AudienceSegment.Mixed,
+            "Historic newsletter subscriptions collected before consent records were centralised.",
+            3400, active: false, monthsAgo: 9);
+
+        Campaign AddCampaign(
+            string number,
+            string name,
+            CampaignChannel channel,
+            CampaignObjective objective,
+            Guid? audienceId,
+            string owner,
+            DateOnly startDate,
+            DateOnly endDate,
+            decimal budget,
+            string? description,
+            string? notes,
+            DateTimeOffset createdAt)
+        {
+            var campaign = Campaign.Create(number, name, channel, objective, audienceId, owner,
+                startDate, endDate, budget, description, notes);
+            campaign.CreatedAt = createdAt;
+            db.Campaigns.Add(campaign);
+            return campaign;
+        }
+
+        var year = anchor.Year;
+        string Number(int sequence) => $"CMP-{year:0000}-{sequence:0000}";
+
+        // 1 — Completed: Palm Grove launch open day.
+        var c1Start = DayIn(-10, 10);
+        var c1End = DayIn(-10, 12);
+        var c1 = AddCampaign(Number(1), "Palm Grove launch open day",
+            CampaignChannel.Event, CampaignObjective.LeadGeneration, palmLeads.Id, "Zawadi Mwakyusa",
+            c1Start, c1End, 18_000_000m,
+            "Two-day launch event with guided site tours, model-plot showcases and on-site financing desks.",
+            "Partnered with two mortgage providers; 320 qualified site registrations collected.",
+            At(c1Start.AddDays(-14)));
+        c1.Schedule(At(c1Start.AddDays(-10)));
+        c1.Start(At(c1Start));
+        c1.RecordResults(320, 48, 186_000_000m, 16_400_000m);
+        c1.Complete(At(c1End.AddDays(1)));
+        c1.ModifiedAt = c1.CompletedAt;
+
+        // 2 — Completed: social lead-generation burst.
+        var c2Start = DayIn(-9, 1);
+        var c2End = DayIn(-9, 28);
+        var c2 = AddCampaign(Number(2), "Riverside social lead burst",
+            CampaignChannel.Social, CampaignObjective.LeadGeneration, palmLeads.Id, "Zawadi Mwakyusa",
+            c2Start, c2End, 9_500_000m,
+            "Paid social campaign promoting serviced commercial plots with a book-a-visit call to action.",
+            "Targeted Dar es Salaam and Arusha business owners; creative refreshed halfway through.",
+            At(c2Start.AddDays(-12)));
+        c2.Schedule(At(c2Start.AddDays(-9)));
+        c2.Start(At(c2Start));
+        c2.RecordResults(210, 26, 94_000_000m, 8_900_000m);
+        c2.Complete(At(c2End.AddDays(2)));
+        c2.ModifiedAt = c2.CompletedAt;
+
+        // 3 — Completed: homebuyer nurture email series.
+        var c3Start = DayIn(-8, 5);
+        var c3End = DayIn(-7, 20);
+        var c3 = AddCampaign(Number(3), "Homebuyer nurture series",
+            CampaignChannel.Email, CampaignObjective.Nurture, homebuyers.Id, "Rehema Salum",
+            c3Start, c3End, 3_200_000m,
+            "Six-part email journey covering payment milestones, construction updates and handover readiness.",
+            "Highest engagement from owners in the final construction phase.",
+            At(c3Start.AddDays(-10)));
+        c3.Schedule(At(c3Start.AddDays(-7)));
+        c3.Start(At(c3Start));
+        c3.RecordResults(145, 31, 142_500_000m, 2_950_000m);
+        c3.Complete(At(c3End.AddDays(2)));
+        c3.ModifiedAt = c3.CompletedAt;
+
+        // 4 — Completed: investor briefing evening.
+        var c4Start = DayIn(-7, 12);
+        var c4End = DayIn(-7, 13);
+        var c4 = AddCampaign(Number(4), "Investor briefing evening",
+            CampaignChannel.Event, CampaignObjective.Awareness, investors.Id, "Zawadi Mwakyusa",
+            c4Start, c4End, 12_000_000m,
+            "Evening briefing on the next investment vehicle, yield performance and capital-call schedule.",
+            "Eight investor commitments converted within two weeks of the event.",
+            At(c4Start.AddDays(-18)));
+        c4.Schedule(At(c4Start.AddDays(-14)));
+        c4.Start(At(c4Start));
+        c4.RecordResults(90, 8, 410_000_000m, 11_300_000m);
+        c4.Complete(At(c4End.AddDays(2)));
+        c4.ModifiedAt = c4.CompletedAt;
+
+        // 5 — Completed: plot-owner retention WhatsApp campaign.
+        var c5Start = DayIn(-6, 10);
+        var c5End = DayIn(-6, 30);
+        var c5 = AddCampaign(Number(5), "Plot owners retention check-in",
+            CampaignChannel.WhatsApp, CampaignObjective.Retention, plotOwners.Id, "Rehema Salum",
+            c5Start, c5End, 2_100_000m,
+            "WhatsApp check-in with Riverside plot owners offering handover support and referral vouchers.",
+            "Referral vouchers drove 22 plot transfers and add-on service sales.",
+            At(c5Start.AddDays(-9)));
+        c5.Schedule(At(c5Start.AddDays(-6)));
+        c5.Start(At(c5Start));
+        c5.RecordResults(60, 22, 58_000_000m, 1_850_000m);
+        c5.Complete(At(c5End.AddDays(1)));
+        c5.ModifiedAt = c5.CompletedAt;
+
+        // 6 — Active: social launch campaign for the next phase.
+        var c6Start = DayIn(-3, 1);
+        var c6End = DayIn(0, 31);
+        var c6 = AddCampaign(Number(6), "Palm Grove phase two launch",
+            CampaignChannel.Social, CampaignObjective.Launch, palmLeads.Id, "Zawadi Mwakyusa",
+            c6Start, c6End, 14_000_000m,
+            "Multi-platform launch of the phase-two plots with drone footage and early-bird pricing.",
+            "Creative running on three social platforms; weekly spend review with the agency.",
+            At(c6Start.AddDays(-16)));
+        c6.Schedule(At(c6Start.AddDays(-12)));
+        c6.Start(At(c6Start));
+        c6.RecordResults(128, 11, 42_000_000m, 8_400_000m);
+        c6.ModifiedAt = At(anchor.AddDays(-2));
+
+        // 7 — Active: customer referral programme.
+        var c7Start = DayIn(-2, 15);
+        var c7End = DayIn(0, 20);
+        var c7 = AddCampaign(Number(7), "Homeowner referral rewards",
+            CampaignChannel.Referral, CampaignObjective.LeadGeneration, homebuyers.Id, "Rehema Salum",
+            c7Start, c7End, 4_800_000m,
+            "Referral reward programme inviting existing homeowners to introduce new buyers.",
+            "Reward tiers communicated by email and personal calls from the sales team.",
+            At(c7Start.AddDays(-11)));
+        c7.Schedule(At(c7Start.AddDays(-8)));
+        c7.Start(At(c7Start));
+        c7.RecordResults(74, 9, 33_500_000m, 2_350_000m);
+        c7.ModifiedAt = At(anchor.AddDays(-1));
+
+        // 8 — Scheduled: investor launch event next month.
+        var c8Start = DayIn(1, 10);
+        var c8End = c8Start.AddDays(2);
+        var c8 = AddCampaign(Number(8), "Investor launch showcase",
+            CampaignChannel.Event, CampaignObjective.Launch, investors.Id, "Zawadi Mwakyusa",
+            c8Start, c8End, 20_000_000m,
+            "Invitation-only showcase for the new investment vehicle with site walk-through and Q&A.",
+            "Venue and catering confirmed; invitations to be issued after approval.",
+            At(anchor.AddDays(-6)));
+        c8.Schedule(At(anchor.AddDays(-3)));
+        c8.ModifiedAt = c8.ScheduledAt;
+
+        // 9 — Draft: nurture email for the next intake.
+        var c9Start = DayIn(1, 22);
+        var c9End = c9Start.AddDays(14);
+        var c9 = AddCampaign(Number(9), "New year handover ready series",
+            CampaignChannel.Email, CampaignObjective.Nurture, homebuyers.Id, "Rehema Salum",
+            c9Start, c9End, 2_600_000m,
+            "Email series helping owners prepare documents and utilities for the new-year handover window.",
+            "Draft copy awaiting review by customer care.",
+            At(anchor.AddDays(-3)));
+        c9.ModifiedAt = At(anchor.AddDays(-1));
+
+        // 10 — Cancelled: legacy SMS awareness campaign on a retired list.
+        var c10Start = DayIn(-1, 18);
+        var c10End = DayIn(-1, 25);
+        var c10 = AddCampaign(Number(10), "Legacy newsletter SMS blast",
+            CampaignChannel.Sms, CampaignObjective.Awareness, legacyList.Id, "Zawadi Mwakyusa",
+            c10Start, c10End, 1_500_000m,
+            "Planned SMS announcement for the legacy newsletter list pending a consent refresh.",
+            "Cancelled before scheduling because the audience is inactive.",
+            At(c10Start.AddDays(-10)));
+        c10.Cancel(At(c10Start.AddDays(-4)), "Legacy list has no active consent records.");
+        c10.ModifiedAt = c10.CancelledAt;
 
         await db.SaveChangesAsync(ct);
     }

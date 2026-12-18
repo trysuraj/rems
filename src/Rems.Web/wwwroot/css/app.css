@@ -2120,3 +2120,71 @@ select {
 @media (max-width: 760px) {
     .detail-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ----- Marketing --------------------------------------------------------- */
+.marketing-toolbar > select {
+    flex: 1 1 88px;
+    min-width: 0;
+    max-width: 122px;
+}
+
+.marketing-toolbar .search {
+    flex: 1 1 130px;
+    min-width: 88px;
+}
+
+.marketing-toolbar .marketing-new {
+    margin-left: auto;
+}
+
+.marketing-table thead th,
+.marketing-table tbody td {
+    padding-top: .55rem;
+    padding-bottom: .55rem;
+    padding-left: .45rem;
+    padding-right: .45rem;
+}
+
+.marketing-table .actions-cell .btn {
+    padding-left: .4rem;
+    padding-right: .4rem;
+}
+
+.marketing-table th:first-child,
+.marketing-table td:first-child {
+    min-width: 140px;
+}
+
+.marketing-table td:first-child > div {
+    max-width: 215px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.marketing-table td:first-child .muted.small {
+    max-width: 215px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.marketing-table td.actions-cell { white-space: nowrap; }
+
+.marketing-mini-list { table-layout: fixed; }
+.marketing-mini-list th,
+.marketing-mini-list td { padding-left: .3rem; padding-right: .3rem; }
+.marketing-mini-list th:last-child,
+.marketing-mini-list td:last-child { width: 96px; }
+.marketing-mini-list .primary-cell { white-space: nowrap; }
+.marketing-mini-list td:first-child > div {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.marketing-mini td { vertical-align: top; }
+.marketing-mini .badge { white-space: nowrap; }
+
+.marketing-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.marketing-detail-actions { display: flex; justify-content: flex-end; gap: .6rem; }
+.marketing-modal-foot { flex-wrap: wrap; }

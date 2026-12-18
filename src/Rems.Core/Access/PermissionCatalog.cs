@@ -142,6 +142,11 @@ public static class PermissionCatalog
         Add("messaging", "messages", "read", "create", "update", "send", "fail", "retry", "cancel");
         Add("messaging", "dashboard", "read");
 
+        // Marketing (MKT)
+        Add("marketing", "audiences", "read", "create", "update", "activate");
+        Add("marketing", "campaigns", "read", "create", "update", "schedule", "start", "complete", "cancel", "results");
+        Add("marketing", "dashboard", "read");
+
         // Every other shipped module gets a read + manage baseline so role composition works
         // before the module is implemented.
         foreach (var module in ModuleCatalog.All.Where(m => !m.IsCore))
@@ -161,6 +166,7 @@ public static class PermissionCatalog
                 "hr" => null,
                 "documents" => null,
                 "messaging" => null,
+                "marketing" => null,
                 "settings" => "lookups",
                 _ => module.Code + "-records"
             };

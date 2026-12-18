@@ -1,0 +1,1365 @@
+@page "/marketing"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Marketing</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Marketing"
+                Subtitle="Campaigns, audiences and attribution.">
+        <Actions>
+            @if (!_forbidden && State.Can("marketing.campaigns.create"))
+            {
+                <button class="btn btn-primary" @onclick="OpenCreateCampaignForm">
+                    <AppIcon Name="plus" Size="16" /> New campaign
+                </button>
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Marketing is not enabled for you</h1>
+            <p>Your account has not been assigned the Marketing module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            <button class="tab @(_tab == "campaigns" ? "active" : "")" @onclick='() => _tab = "campaigns"'>Campaigns</button>
+            <button class="tab @(_tab == "audiences" ? "active" : "")" @onclick='() => _tab = "audiences"'>Audiences</button>
+        </div>
+
+        @if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading marketing dashboard…</div>
+            }
+            else
+            {
+                <div class="stat-grid">
+                    <StatCard Label="Campaigns" Value="@_dashboard.TotalCampaigns.ToString("N0")"
+                              Icon="megaphone" Hint="@($"{_dashboard.CompletedCampaigns} completed")" />
+                    <StatCard Label="Active" Value="@_dashboard.ActiveCampaigns.ToString("N0")"
+                              Icon="target" Hint="@($"{_dashboard.ActiveAudiences} active audiences")"
+                              Tone="@(_dashboard.ActiveCampaigns > 0 ? "accent" : string.Empty)" />
+                    <StatCard Label="Attributed revenue" Value="@MoneyCompact(_dashboard.AttributedRevenue)"
+                              Icon="graph-up-arrow" Hint="@($"{_dashboard.Conversions} conversions")"
+                              Tone="success" />
+                    <StatCard Label="Budget" Value="@MoneyCompact(_dashboard.TotalBudget)"
+                              Icon="wallet2" Hint="@($"{MoneyCompact(_dashboard.TotalSpend)} spent")"
+                              Tone="info" />
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Campaigns by channel</h2>
+                                <p>Campaign count across every marketing channel.</p>
+                            </div>
+                            <span class="pill">@_dashboard.TotalCampaigns campaigns</span>
+                        </div>
+                        <div class="card-body">
+                            <DonutChart Points="ChannelPoints" CenterLabel="campaigns"
+                                        AriaLabel="Campaigns by channel" />
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Spend by month</h2>
+                                <p>Actual campaign spend in @_dashboard.AsOf.Year.</p>
+                            </div>
+                            <span class="pill">@MoneyCompact(_dashboard.TotalSpend)</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="MonthPoints" InitialMode="line" />
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Recent campaigns</h2>
+                                <p>The latest campaign activity.</p>
+                            </div>
+                            <span class="pill">@_dashboard.RecentCampaigns.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.RecentCampaigns.Count == 0)
+                            {
+                                <p class="muted small">No campaigns have been created yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table marketing-mini marketing-mini-list">
+                                    <thead><tr><th>Campaign</th><th>Status</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var campaign in _dashboard.RecentCampaigns)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@campaign.Name</div>
+                                                    <div class="muted small">@campaign.Number · @ChannelLabel(campaign.Channel)</div>
+                                                </td>
+                                                <td><span class="badge @CampaignStatusClass(campaign.Status)">@campaign.Status</span></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Top campaigns</h2>
+                                <p>Highest attributed revenue campaigns.</p>
+                            </div>
+                            <span class="pill">@_dashboard.TopCampaigns.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.TopCampaigns.Count == 0)
+                            {
+                                <p class="muted small">No attributed revenue has been recorded yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table marketing-mini marketing-mini-list">
+                                    <thead><tr><th>Campaign</th><th>Revenue</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var campaign in _dashboard.TopCampaigns)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@campaign.Name</div>
+                                                    <div class="muted small">@campaign.Number · @ChannelLabel(campaign.Channel)</div>
+                                                </td>
+                                                <td class="small nowrap">@MoneyCompact(campaign.AttributedRevenue)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        }
+        else if (_tab == "campaigns")
+        {
+            <section class="card">
+                <div class="table-toolbar marketing-toolbar">
+                    <input class="search" type="search" placeholder="Search number, name, owner or notes…"
+                           @bind="_campaignSearch" @bind:event="oninput" @onkeyup="OnCampaignSearchKey" />
+                    <select @bind="_campaignChannel" @bind:after="ApplyCampaignFiltersAsync"
+                            aria-label="Filter campaigns by channel">
+                        <option value="">Any channel</option>
+                        @foreach (var channel in Channels)
+                        {
+                            <option value="@channel">@ChannelLabel(channel)</option>
+                        }
+                    </select>
+                    <select @bind="_campaignStatus" @bind:after="ApplyCampaignFiltersAsync"
+                            aria-label="Filter campaigns by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in CampaignStatuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                    @if (State.Can("marketing.campaigns.create"))
+                    {
+                        <button class="btn btn-primary btn-sm marketing-new" aria-label="New campaign"
+                                title="New campaign" @onclick="OpenCreateCampaignForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingCampaigns)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading campaigns…</div>
+                }
+                else if (_campaigns is null || _campaigns.Items.Count == 0)
+                {
+                    <div class="table-empty">No campaigns match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table marketing-table">
+                            <thead>
+                                <tr>
+                                    <th>Campaign</th>
+                                    <th>Channel</th>
+                                    <th>Status</th>
+                                    <th>Revenue</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var campaign in _campaigns.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@campaign.Name</div>
+                                            <div class="muted small">@campaign.Number</div>
+                                        </td>
+                                        <td class="small nowrap">
+                                            <div>@ChannelLabel(campaign.Channel)</div>
+                                            <div class="muted">@ObjectiveLabel(campaign.Objective)</div>
+                                        </td>
+                                        <td><span class="badge @CampaignStatusClass(campaign.Status)">@campaign.Status</span></td>
+                                        <td class="small nowrap">@MoneyCompact(campaign.AttributedRevenue)</td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenCampaignDetailAsync(campaign.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_campaigns.Page" TotalPages="_campaigns.TotalPages" TotalCount="_campaigns.TotalCount"
+                           OnChange="LoadCampaigns" />
+                }
+            </section>
+        }
+        else if (_tab == "audiences")
+        {
+            <section class="card">
+                <div class="table-toolbar marketing-toolbar">
+                    <input class="search" type="search" placeholder="Search code, name or description…"
+                           @bind="_audienceSearch" @bind:event="oninput" @onkeyup="OnAudienceSearchKey" />
+                    <select @bind="_audienceSegment" @bind:after="ApplyAudienceFiltersAsync"
+                            aria-label="Filter audiences by segment">
+                        <option value="">Any segment</option>
+                        @foreach (var segment in Segments)
+                        {
+                            <option value="@segment">@segment</option>
+                        }
+                    </select>
+                    <select @bind="_audienceActive" @bind:after="ApplyAudienceFiltersAsync"
+                            aria-label="Filter audiences by status">
+                        <option value="">Any status</option>
+                        <option value="true">Active</option>
+                        <option value="false">Inactive</option>
+                    </select>
+                    @if (State.Can("marketing.audiences.create"))
+                    {
+                        <button class="btn btn-primary btn-sm marketing-new" aria-label="New audience"
+                                title="New audience" @onclick="OpenCreateAudienceForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingAudiences)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading audiences…</div>
+                }
+                else if (_audiences is null || _audiences.Items.Count == 0)
+                {
+                    <div class="table-empty">No audiences match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table marketing-table">
+                            <thead>
+                                <tr>
+                                    <th>Audience</th>
+                                    <th>Segment</th>
+                                    <th>Size</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var audience in _audiences.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@audience.Name</div>
+                                            <div class="muted small">@audience.Code</div>
+                                        </td>
+                                        <td class="small nowrap">@audience.Segment</td>
+                                        <td class="small nowrap">@audience.EstimatedSize.ToString("N0")</td>
+                                        <td>
+                                            <span class="badge @(audience.IsActive ? "badge-success" : "badge-neutral")">@(audience.IsActive ? "Active" : "Inactive")</span>
+                                        </td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenAudienceDetailAsync(audience.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_audiences.Page" TotalPages="_audiences.TotalPages" TotalCount="_audiences.TotalCount"
+                           OnChange="LoadAudiences" />
+                }
+            </section>
+        }
+    }
+
+    @* ---------- campaign form ---------- *@
+    @if (_showCampaignForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseCampaignForm">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingCampaignId is null ? "New campaign" : "Edit campaign")</h2>
+                        <p>@(_editingCampaignId is null
+                            ? "Plan a campaign, choose its audience and set the budget."
+                            : "Only draft or scheduled campaigns can be edited.")</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseCampaignForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Name</span>
+                            <input type="text" @bind="_campaignForm.Name" maxlength="140" />
+                        </label>
+                        <label class="field">
+                            <span>Channel</span>
+                            <select @bind="_campaignForm.Channel">
+                                @foreach (var channel in Channels)
+                                {
+                                    <option value="@channel">@ChannelLabel(channel)</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Objective</span>
+                            <select @bind="_campaignForm.Objective">
+                                @foreach (var objective in Objectives)
+                                {
+                                    <option value="@objective">@ObjectiveLabel(objective)</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field span-2">
+                            <span>Audience</span>
+                            <select @bind="_campaignForm.AudienceId">
+                                <option value="">No audience</option>
+                                @foreach (var option in _audienceOptions)
+                                {
+                                    <option value="@option.Id">@option.Name (@option.Code)</option>
+                                }
+                            </select>
+                            <span class="hint">Only active audiences are available for campaigns.</span>
+                        </label>
+                        <label class="field">
+                            <span>Owner</span>
+                            <input type="text" @bind="_campaignForm.Owner" maxlength="120"
+                                   placeholder="Campaign owner" />
+                        </label>
+                        <label class="field">
+                            <span>Budget</span>
+                            <input type="number" step="0.01" min="0" @bind="_campaignForm.Budget" />
+                        </label>
+                        <label class="field">
+                            <span>Start date</span>
+                            <input type="date" @bind="_campaignForm.StartDate" />
+                        </label>
+                        <label class="field">
+                            <span>End date</span>
+                            <input type="date" @bind="_campaignForm.EndDate" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Description</span>
+                            <textarea @bind="_campaignForm.Description" maxlength="600" rows="3"></textarea>
+                        </label>
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_campaignForm.Notes" maxlength="600" rows="2"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseCampaignForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveCampaignAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save campaign")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- campaign detail ---------- *@
+    @if (_campaignDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseCampaignDetail">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_campaignDetail.Name</h2>
+                        <p>@_campaignDetail.Number · @ChannelLabel(_campaignDetail.Channel) · @ObjectiveLabel(_campaignDetail.Objective)</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseCampaignDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="detail-grid">
+                        <DetailItem Label="Status" Value="@_campaignDetail.Status" />
+                        <DetailItem Label="Channel" Value="@ChannelLabel(_campaignDetail.Channel)" />
+                        <DetailItem Label="Objective" Value="@ObjectiveLabel(_campaignDetail.Objective)" />
+                        <DetailItem Label="Audience" Value="@OrDash(_campaignDetail.AudienceName)" />
+                        <DetailItem Label="Owner" Value="@OrDash(_campaignDetail.Owner)" />
+                        <DetailItem Label="Dates" Value="@($"{Day(_campaignDetail.StartDate)} to {Day(_campaignDetail.EndDate)}")" />
+                        <DetailItem Label="Budget" Value="@Money(_campaignDetail.Budget)" />
+                        <DetailItem Label="Actual spend" Value="@Money(_campaignDetail.ActualSpend)" />
+                        <DetailItem Label="Leads generated" Value="@_campaignDetail.LeadsGenerated.ToString("N0")" />
+                        <DetailItem Label="Conversions" Value="@_campaignDetail.Conversions.ToString("N0")" />
+                        <DetailItem Label="Attributed revenue" Value="@Money(_campaignDetail.AttributedRevenue)" />
+                        <DetailItem Label="Updated" Value="@Date(_campaignDetail.ModifiedAt ?? _campaignDetail.CreatedAt)" />
+                        <DetailItem Label="Scheduled" Value="@Date(_campaignDetail.ScheduledAt)" />
+                        <DetailItem Label="Started" Value="@Date(_campaignDetail.StartedAt)" />
+                        <DetailItem Label="Completed" Value="@Date(_campaignDetail.CompletedAt)" />
+                        <DetailItem Label="Cancelled" Value="@Date(_campaignDetail.CancelledAt)" />
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_campaignDetail.Description))
+                    {
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Description</div>
+                            <div class="small marketing-body">@_campaignDetail.Description</div>
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_campaignDetail.Notes))
+                    {
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Notes</div>
+                            <div class="small marketing-body">@_campaignDetail.Notes</div>
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_campaignDetail.CancelReason))
+                    {
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Cancellation reason</div>
+                            <div class="small">@_campaignDetail.CancelReason</div>
+                        </div>
+                    }
+
+                    @if (_showCampaignResults)
+                    {
+                        <div class="subtle-box" style="margin-top:1rem;">
+                            <h3 class="small" style="font-weight:600; margin-bottom:.5rem;">Record results</h3>
+                            <div class="form-grid">
+                                <label class="field">
+                                    <span>Leads generated</span>
+                                    <input type="number" min="0" step="1" @bind="_resultsForm.LeadsGenerated" />
+                                </label>
+                                <label class="field">
+                                    <span>Conversions</span>
+                                    <input type="number" min="0" step="1" @bind="_resultsForm.Conversions" />
+                                </label>
+                                <label class="field">
+                                    <span>Attributed revenue</span>
+                                    <input type="number" min="0" step="0.01" @bind="_resultsForm.AttributedRevenue" />
+                                </label>
+                                <label class="field">
+                                    <span>Actual spend</span>
+                                    <input type="number" min="0" step="0.01" @bind="_resultsForm.ActualSpend" />
+                                </label>
+                            </div>
+                            <div class="marketing-detail-actions" style="margin-top:.75rem;">
+                                <button class="btn btn-ghost btn-sm" @onclick="CloseCampaignResults">Cancel</button>
+                                <button class="btn btn-primary btn-sm" @onclick="SaveCampaignResultsAsync" disabled="@_saving">
+                                    @(_saving ? "Saving…" : "Save results")
+                                </button>
+                            </div>
+                        </div>
+                    }
+
+                    @if (_showCancelCampaign)
+                    {
+                        <div class="subtle-box" style="margin-top:1rem;">
+                            <h3 class="small" style="font-weight:600; margin-bottom:.5rem;">Cancel campaign</h3>
+                            <label class="field">
+                                <span>Cancellation reason (optional)</span>
+                                <textarea @bind="_cancelCampaignReason" maxlength="300"
+                                          placeholder="Why is this campaign being cancelled?"></textarea>
+                            </label>
+                            <div class="marketing-detail-actions" style="margin-top:.75rem;">
+                                <button class="btn btn-ghost btn-sm" @onclick="CloseCancelCampaign">Keep campaign</button>
+                                <button class="btn btn-danger btn-sm" @onclick="CancelCampaignAsync" disabled="@_saving">
+                                    @(_saving ? "Saving…" : "Confirm cancellation")
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="modal-foot marketing-modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseCampaignDetail">Close</button>
+                    @if ((_campaignDetail.Status is "Draft" or "Scheduled") && State.Can("marketing.campaigns.update"))
+                    {
+                        <button class="btn btn-ghost" @onclick="OpenEditCampaignFromDetail" disabled="@_saving">Edit</button>
+                    }
+                    @if (_campaignDetail.Status == "Draft" && State.Can("marketing.campaigns.schedule"))
+                    {
+                        <button class="btn btn-primary" @onclick='() => RunCampaignActionAsync("schedule", "Campaign scheduled.")'
+                                disabled="@_saving">Schedule</button>
+                    }
+                    @if ((_campaignDetail.Status is "Draft" or "Scheduled") && State.Can("marketing.campaigns.start"))
+                    {
+                        <button class="btn btn-primary" @onclick='() => RunCampaignActionAsync("start", "Campaign started.")'
+                                disabled="@_saving">Start</button>
+                    }
+                    @if (_campaignDetail.Status == "Active" && State.Can("marketing.campaigns.complete"))
+                    {
+                        <button class="btn btn-primary" @onclick='() => RunCampaignActionAsync("complete", "Campaign completed.")'
+                                disabled="@_saving">Complete</button>
+                    }
+                    @if ((_campaignDetail.Status is "Active" or "Completed") && State.Can("marketing.campaigns.results"))
+                    {
+                        <button class="btn btn-ghost" @onclick="OpenCampaignResults" disabled="@_saving">Record results</button>
+                    }
+                    @if ((_campaignDetail.Status is "Draft" or "Scheduled" or "Active") && State.Can("marketing.campaigns.cancel"))
+                    {
+                        <button class="btn btn-danger" @onclick="OpenCancelCampaign" disabled="@_saving">Cancel campaign</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- audience form ---------- *@
+    @if (_showAudienceForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseAudienceForm">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingAudienceId is null ? "New audience" : "Edit audience")</h2>
+                        <p>@(_editingAudienceId is null
+                            ? "Create a named group of contacts to target with campaigns."
+                            : "Update the audience details and estimated size.")</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseAudienceForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Name</span>
+                            <input type="text" @bind="_audienceForm.Name" maxlength="120" />
+                        </label>
+                        <label class="field">
+                            <span>Segment</span>
+                            <select @bind="_audienceForm.Segment">
+                                @foreach (var segment in Segments)
+                                {
+                                    <option value="@segment">@segment</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Estimated size</span>
+                            <input type="number" min="0" step="1" @bind="_audienceForm.EstimatedSize" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Description</span>
+                            <textarea @bind="_audienceForm.Description" maxlength="400" rows="3"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseAudienceForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveAudienceAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save audience")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- audience detail ---------- *@
+    @if (_audienceDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseAudienceDetail">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_audienceDetail.Name</h2>
+                        <p>@_audienceDetail.Code · @_audienceDetail.Segment</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseAudienceDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="detail-grid">
+                        <DetailItem Label="Code" Value="@_audienceDetail.Code" />
+                        <DetailItem Label="Segment" Value="@_audienceDetail.Segment" />
+                        <DetailItem Label="Estimated size" Value="@_audienceDetail.EstimatedSize.ToString("N0")" />
+                        <DetailItem Label="Status" Value="@(_audienceDetail.IsActive ? "Active" : "Inactive")" />
+                        <DetailItem Label="Created" Value="@Date(_audienceDetail.CreatedAt)" />
+                        <DetailItem Label="Updated" Value="@Date(_audienceDetail.ModifiedAt)" />
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_audienceDetail.Description))
+                    {
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Description</div>
+                            <div class="small marketing-body">@_audienceDetail.Description</div>
+                        </div>
+                    }
+                </div>
+                <div class="modal-foot marketing-modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseAudienceDetail">Close</button>
+                    @if (State.Can("marketing.audiences.update"))
+                    {
+                        <button class="btn btn-ghost" @onclick="OpenEditAudienceFromDetail" disabled="@_saving">Edit</button>
+                    }
+                    @if (State.Can("marketing.audiences.activate"))
+                    {
+                        <button class="btn @(_audienceDetail.IsActive ? "btn-danger" : "btn-primary")"
+                                @onclick="ToggleAudienceActiveAsync" disabled="@_saving">
+                            @(_audienceDetail.IsActive ? "Deactivate" : "Activate")
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+</div>
+
+@code {
+    private static readonly string[] Channels = ["Email", "Sms", "WhatsApp", "Social", "Event", "Referral"];
+    private static readonly string[] Objectives = ["Awareness", "LeadGeneration", "Nurture", "Retention", "Launch"];
+    private static readonly string[] CampaignStatuses = ["Draft", "Scheduled", "Active", "Completed", "Cancelled"];
+    private static readonly string[] Segments = ["Customers", "Leads", "Investors", "Owners", "Mixed"];
+
+    private bool _forbidden;
+    private string? _error;
+    private string _tab = "overview";
+    private bool _saving;
+
+    private MarketingDashboardDto? _dashboard;
+
+    private PagedResult<CampaignListItemDto>? _campaigns;
+    private bool _loadingCampaigns;
+    private string _campaignSearch = string.Empty;
+    private string _campaignChannel = string.Empty;
+    private string _campaignStatus = string.Empty;
+
+    private PagedResult<AudienceDto>? _audiences;
+    private bool _loadingAudiences;
+    private string _audienceSearch = string.Empty;
+    private string _audienceSegment = string.Empty;
+    private string _audienceActive = string.Empty;
+
+    private IReadOnlyList<AudienceOptionDto> _audienceOptions = [];
+
+    private bool _showCampaignForm;
+    private Guid? _editingCampaignId;
+    private CampaignForm _campaignForm = new();
+    private CampaignDto? _campaignDetail;
+    private bool _showCancelCampaign;
+    private string _cancelCampaignReason = string.Empty;
+    private bool _showCampaignResults;
+    private ResultsForm _resultsForm = new();
+
+    private bool _showAudienceForm;
+    private Guid? _editingAudienceId;
+    private AudienceForm _audienceForm = new();
+    private AudienceDto? _audienceDetail;
+
+    private string? _formError;
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private IReadOnlyList<ChartPoint> ChannelPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.CampaignsByChannel
+                .Select(p => new ChartPoint(ChannelLabel(p.Label), (int)p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> MonthPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.SpendByMonth
+                .Select(p => new ChartPoint(p.Label, (int)p.Value))
+                .ToArray();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        if (!State.HasModule("marketing"))
+        {
+            _forbidden = true;
+            return;
+        }
+
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        var tasks = new List<Task>();
+        if (State.Can("marketing.dashboard.read")) tasks.Add(LoadDashboardAsync());
+        if (State.Can("marketing.audiences.read"))
+        {
+            tasks.Add(LoadAudiences(1));
+            tasks.Add(LoadAudienceOptionsAsync());
+        }
+        if (State.Can("marketing.campaigns.read")) tasks.Add(LoadCampaigns(1));
+
+        await Task.WhenAll(tasks);
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<MarketingDashboardDto>("/api/v1/marketing/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadCampaigns(int page)
+    {
+        _loadingCampaigns = true;
+        try
+        {
+            var url = $"/api/v1/marketing/campaigns?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_campaignSearch))
+                url += $"&search={Uri.EscapeDataString(_campaignSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_campaignChannel)) url += $"&channel={_campaignChannel}";
+            if (!string.IsNullOrWhiteSpace(_campaignStatus)) url += $"&status={_campaignStatus}";
+
+            _campaigns = await Api.GetAsync<PagedResult<CampaignListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingCampaigns = false;
+        }
+    }
+
+    private async Task LoadAudiences(int page)
+    {
+        _loadingAudiences = true;
+        try
+        {
+            var url = $"/api/v1/marketing/audiences?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_audienceSearch))
+                url += $"&search={Uri.EscapeDataString(_audienceSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_audienceSegment)) url += $"&segment={_audienceSegment}";
+            if (!string.IsNullOrWhiteSpace(_audienceActive)) url += $"&active={_audienceActive}";
+
+            _audiences = await Api.GetAsync<PagedResult<AudienceDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingAudiences = false;
+        }
+    }
+
+    private async Task LoadAudienceOptionsAsync()
+    {
+        try
+        {
+            _audienceOptions = await Api.GetAsync<List<AudienceOptionDto>>("/api/v1/marketing/audiences/options");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task ApplyCampaignFiltersAsync() => await LoadCampaigns(1);
+
+    private async Task ApplyAudienceFiltersAsync() => await LoadAudiences(1);
+
+    private async Task OnCampaignSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadCampaigns(1);
+    }
+
+    private async Task OnAudienceSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadAudiences(1);
+    }
+
+    private async Task RefreshAsync()
+    {
+        var tasks = new List<Task>();
+        if (State.Can("marketing.dashboard.read")) tasks.Add(LoadDashboardAsync());
+        if (State.Can("marketing.audiences.read"))
+        {
+            tasks.Add(LoadAudiences(_audiences?.Page ?? 1));
+            tasks.Add(LoadAudienceOptionsAsync());
+        }
+        if (State.Can("marketing.campaigns.read")) tasks.Add(LoadCampaigns(_campaigns?.Page ?? 1));
+
+        await Task.WhenAll(tasks);
+    }
+
+    // ----- campaigns -----------------------------------------------------
+
+    private async Task OpenCampaignDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            ResetCampaignWorkflowBoxes();
+            _campaignDetail = await Api.GetAsync<CampaignDto>($"/api/v1/marketing/campaigns/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseCampaignDetail()
+    {
+        _campaignDetail = null;
+        _formError = null;
+        ResetCampaignWorkflowBoxes();
+    }
+
+    private void ResetCampaignWorkflowBoxes()
+    {
+        _showCancelCampaign = false;
+        _cancelCampaignReason = string.Empty;
+        _showCampaignResults = false;
+    }
+
+    private void OpenCreateCampaignForm()
+    {
+        _editingCampaignId = null;
+        _campaignForm = new CampaignForm();
+        _formError = null;
+        _campaignDetail = null;
+        _showCampaignForm = true;
+    }
+
+    private void OpenEditCampaignFromDetail()
+    {
+        if (_campaignDetail is null) return;
+
+        _editingCampaignId = _campaignDetail.Id;
+        _campaignForm = new CampaignForm
+        {
+            Name = _campaignDetail.Name,
+            Channel = _campaignDetail.Channel,
+            Objective = _campaignDetail.Objective,
+            AudienceId = _campaignDetail.AudienceId?.ToString(),
+            Owner = _campaignDetail.Owner,
+            StartDate = _campaignDetail.StartDate,
+            EndDate = _campaignDetail.EndDate,
+            Budget = _campaignDetail.Budget,
+            Description = _campaignDetail.Description,
+            Notes = _campaignDetail.Notes
+        };
+        _formError = null;
+        _campaignDetail = null;
+        _showCampaignForm = true;
+    }
+
+    private void CloseCampaignForm()
+    {
+        _showCampaignForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveCampaignAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_campaignForm.Name))
+        {
+            _formError = "Enter a campaign name.";
+            return;
+        }
+        if (_campaignForm.StartDate is null || _campaignForm.EndDate is null)
+        {
+            _formError = "Enter a start date and an end date.";
+            return;
+        }
+        if (_campaignForm.EndDate < _campaignForm.StartDate)
+        {
+            _formError = "The end date cannot be before the start date.";
+            return;
+        }
+        if (_campaignForm.Budget < 0)
+        {
+            _formError = "Budget cannot be negative.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var audienceId = ParseId(_campaignForm.AudienceId);
+            var startDate = _campaignForm.StartDate.Value.ToString("yyyy-MM-dd");
+            var endDate = _campaignForm.EndDate.Value.ToString("yyyy-MM-dd");
+
+            if (_editingCampaignId is null)
+            {
+                var created = await Api.PostAsync<CampaignDto>("/api/v1/marketing/campaigns", new
+                {
+                    name = _campaignForm.Name.Trim(),
+                    channel = _campaignForm.Channel,
+                    objective = _campaignForm.Objective,
+                    audienceId,
+                    owner = Clean(_campaignForm.Owner),
+                    startDate,
+                    endDate,
+                    budget = _campaignForm.Budget,
+                    description = Clean(_campaignForm.Description),
+                    notes = Clean(_campaignForm.Notes)
+                });
+                _showCampaignForm = false;
+                _campaignDetail = created;
+                Notify($"Campaign {created.Number} created.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingCampaignId.Value;
+                var updated = await Api.PutAsync<CampaignDto>(
+                    $"/api/v1/marketing/campaigns/{editingId}", new
+                    {
+                        id = editingId,
+                        name = _campaignForm.Name.Trim(),
+                        channel = _campaignForm.Channel,
+                        objective = _campaignForm.Objective,
+                        audienceId,
+                        owner = Clean(_campaignForm.Owner),
+                        startDate,
+                        endDate,
+                        budget = _campaignForm.Budget,
+                        description = Clean(_campaignForm.Description),
+                        notes = Clean(_campaignForm.Notes)
+                    });
+                _showCampaignForm = false;
+                _campaignDetail = updated;
+                Notify("Campaign updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunCampaignActionAsync(string action, string successMessage)
+    {
+        if (_campaignDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _campaignDetail = await Api.PostAsync<CampaignDto>(
+                $"/api/v1/marketing/campaigns/{_campaignDetail.Id}/{action}", new { });
+            Notify(successMessage);
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenCancelCampaign()
+    {
+        _showCancelCampaign = true;
+        _cancelCampaignReason = string.Empty;
+        _showCampaignResults = false;
+        _formError = null;
+    }
+
+    private void CloseCancelCampaign()
+    {
+        _showCancelCampaign = false;
+        _cancelCampaignReason = string.Empty;
+        _formError = null;
+    }
+
+    private async Task CancelCampaignAsync()
+    {
+        if (_campaignDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _campaignDetail = await Api.PostAsync<CampaignDto>(
+                $"/api/v1/marketing/campaigns/{_campaignDetail.Id}/cancel",
+                new { reason = Clean(_cancelCampaignReason) });
+            _showCancelCampaign = false;
+            _cancelCampaignReason = string.Empty;
+            Notify("Campaign cancelled.", "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenCampaignResults()
+    {
+        if (_campaignDetail is null) return;
+
+        _resultsForm = new ResultsForm
+        {
+            LeadsGenerated = _campaignDetail.LeadsGenerated,
+            Conversions = _campaignDetail.Conversions,
+            AttributedRevenue = _campaignDetail.AttributedRevenue,
+            ActualSpend = _campaignDetail.ActualSpend
+        };
+        _showCampaignResults = true;
+        _showCancelCampaign = false;
+        _cancelCampaignReason = string.Empty;
+        _formError = null;
+    }
+
+    private void CloseCampaignResults()
+    {
+        _showCampaignResults = false;
+        _formError = null;
+    }
+
+    private async Task SaveCampaignResultsAsync()
+    {
+        if (_campaignDetail is null) return;
+
+        if (_resultsForm.LeadsGenerated < 0 || _resultsForm.Conversions < 0
+            || _resultsForm.AttributedRevenue < 0 || _resultsForm.ActualSpend < 0)
+        {
+            _formError = "Results cannot be negative.";
+            return;
+        }
+        if (_resultsForm.Conversions > _resultsForm.LeadsGenerated)
+        {
+            _formError = "Conversions cannot exceed the leads generated.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _campaignDetail = await Api.PostAsync<CampaignDto>(
+                $"/api/v1/marketing/campaigns/{_campaignDetail.Id}/results", new
+                {
+                    leadsGenerated = _resultsForm.LeadsGenerated,
+                    conversions = _resultsForm.Conversions,
+                    attributedRevenue = _resultsForm.AttributedRevenue,
+                    actualSpend = _resultsForm.ActualSpend
+                });
+            _showCampaignResults = false;
+            Notify("Campaign results saved.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- audiences -----------------------------------------------------
+
+    private async Task OpenAudienceDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _audienceDetail = await Api.GetAsync<AudienceDto>($"/api/v1/marketing/audiences/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseAudienceDetail()
+    {
+        _audienceDetail = null;
+        _formError = null;
+    }
+
+    private void OpenCreateAudienceForm()
+    {
+        _editingAudienceId = null;
+        _audienceForm = new AudienceForm();
+        _formError = null;
+        _audienceDetail = null;
+        _showAudienceForm = true;
+    }
+
+    private void OpenEditAudienceFromDetail()
+    {
+        if (_audienceDetail is null) return;
+
+        _editingAudienceId = _audienceDetail.Id;
+        _audienceForm = new AudienceForm
+        {
+            Name = _audienceDetail.Name,
+            Segment = _audienceDetail.Segment,
+            Description = _audienceDetail.Description,
+            EstimatedSize = _audienceDetail.EstimatedSize
+        };
+        _formError = null;
+        _audienceDetail = null;
+        _showAudienceForm = true;
+    }
+
+    private void CloseAudienceForm()
+    {
+        _showAudienceForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveAudienceAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_audienceForm.Name))
+        {
+            _formError = "Enter an audience name.";
+            return;
+        }
+        if (_audienceForm.EstimatedSize < 0)
+        {
+            _formError = "Estimated size cannot be negative.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            if (_editingAudienceId is null)
+            {
+                var created = await Api.PostAsync<AudienceDto>("/api/v1/marketing/audiences", new
+                {
+                    name = _audienceForm.Name.Trim(),
+                    segment = _audienceForm.Segment,
+                    description = Clean(_audienceForm.Description),
+                    estimatedSize = _audienceForm.EstimatedSize
+                });
+                _showAudienceForm = false;
+                _audienceDetail = created;
+                Notify($"Audience {created.Code} created.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingAudienceId.Value;
+                var updated = await Api.PutAsync<AudienceDto>(
+                    $"/api/v1/marketing/audiences/{editingId}", new
+                    {
+                        id = editingId,
+                        name = _audienceForm.Name.Trim(),
+                        segment = _audienceForm.Segment,
+                        description = Clean(_audienceForm.Description),
+                        estimatedSize = _audienceForm.EstimatedSize
+                    });
+                _showAudienceForm = false;
+                _audienceDetail = updated;
+                Notify("Audience updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ToggleAudienceActiveAsync()
+    {
+        if (_audienceDetail is null) return;
+
+        var id = _audienceDetail.Id;
+        var target = !_audienceDetail.IsActive;
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _audienceDetail = await Api.PostAsync<AudienceDto>(
+                $"/api/v1/marketing/audiences/{id}/status", new { isActive = target });
+            Notify(target ? "Audience activated." : "Audience deactivated.",
+                target ? "toast-success" : "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- helpers -------------------------------------------------------
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string OrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value!;
+
+    private static string ChannelLabel(string channel) => channel == "Sms" ? "SMS" : channel;
+
+    private static string ObjectiveLabel(string objective) => objective switch
+    {
+        "LeadGeneration" => "Lead generation",
+        _ => objective
+    };
+
+    private static string CampaignStatusClass(string status) => status switch
+    {
+        "Active" => "badge-success",
+        "Completed" => "badge-info",
+        "Scheduled" => "badge-warning",
+        "Cancelled" => "badge-danger",
+        _ => "badge-neutral"
+    };
+
+    private static string Date(DateTimeOffset? value) =>
+        value is null ? "—" : value.Value.ToString("dd MMM yyyy");
+
+    private static string Day(DateOnly value) => value.ToString("dd MMM yyyy");
+
+    private static Guid? ParseId(string? value) =>
+        Guid.TryParse(value, out var id) && id != Guid.Empty ? id : null;
+
+    private static string Money(decimal value) => value.ToString("N2");
+
+    private static string MoneyCompact(decimal value)
+    {
+        var abs = Math.Abs(value);
+        if (abs >= 1_000_000_000)
+            return (value / 1_000_000_000m).ToString("0.##") + "B";
+        if (abs >= 1_000_000)
+            return (value / 1_000_000m).ToString("0.##") + "M";
+        if (abs >= 10_000)
+            return (value / 1_000m).ToString("0.#") + "K";
+        return value.ToString("N2");
+    }
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class CampaignForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Channel { get; set; } = "Email";
+        public string Objective { get; set; } = "Awareness";
+        public string? AudienceId { get; set; }
+        public string? Owner { get; set; }
+        public DateOnly? StartDate { get; set; }
+        public DateOnly? EndDate { get; set; }
+        public decimal Budget { get; set; }
+        public string? Description { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class ResultsForm
+    {
+        public int LeadsGenerated { get; set; }
+        public int Conversions { get; set; }
+        public decimal AttributedRevenue { get; set; }
+        public decimal ActualSpend { get; set; }
+    }
+
+    private sealed class AudienceForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Segment { get; set; } = "Customers";
+        public string? Description { get; set; }
+        public int EstimatedSize { get; set; }
+    }
+}

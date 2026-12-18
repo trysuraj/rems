@@ -6,9 +6,9 @@
 |---|---|
 | **Document ID** | REMS-BRD-001 |
 | **Title** | Business Requirements Document — Real Estate Management System |
-| **Version** | 1.8 |
+| **Version** | 1.9 |
 | **Status** | Baseline |
-| **Date** | 17 December 2026 |
+| **Date** | 18 December 2026 |
 | **Product owner** | Product & Platform Office |
 | **Audience** | Executive sponsor, product owner, engineering, QA, operations, audit, implementation partners |
 | **Classification** | Internal |
@@ -30,6 +30,7 @@
 | 1.6 | 16 Dec 2026 | Product Office | People / HR delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 | 1.7 | 17 Dec 2026 | Product Office | Documents delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 | 1.8 | 17 Dec 2026 | Product Office | Messaging delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
+| 1.9 | 18 Dec 2026 | Product Office | Marketing delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 
 ### Approval
 
@@ -86,10 +87,12 @@ manager and an auditor see different applications built from the same product.
     archiving, retention watch and a documents dashboard.
 14. **Messaging** — reusable message templates, outbox composition with placeholder rendering,
     delivery outcome tracking and a messaging dashboard.
+15. **Marketing** — audience management, campaign planning and lifecycle tracking, results and
+    attribution capture and a marketing dashboard.
 
-The remaining five catalogue modules — Marketing, Workspace, Help Desk, Reports and
-Settings — are registered in the module and permission catalogues and are deliberately routed to
-a roadmap screen until they are built. Their permissions can already be composed into roles.
+The remaining four catalogue modules — Workspace, Help Desk, Reports and Settings — are registered
+in the module and permission catalogues and are deliberately routed to a roadmap screen until they
+are built. Their permissions can already be composed into roles.
 
 The business outcome is a single source of truth in which **every plot, quotation, contract,
 instalment, stock movement, capital movement, asset and maintenance change, leave and timesheet
@@ -179,6 +182,7 @@ slow approvals, failed audits and no executive visibility.
 | People / HR | Departments, employee master and lifecycle, leave requests and decisions, timesheets and decisions, monthly payroll preparation, people dashboard |
 | Documents | Controlled document library, versioned file storage, review workflow, archiving, retention watch, documents dashboard |
 | Messaging | Reusable templates, placeholder rendering, outbox composition, queued/sent/failed/cancelled delivery lifecycle with event history, messaging dashboard |
+| Marketing | Audiences, campaigns, campaign lifecycle and results capture, attribution, marketing dashboard |
 | Security | Server-side module and permission enforcement, deny precedence, sensitive-field masking |
 | Audit | Hash-chained audit rows for every material change, with filters and verification |
 | UX | Responsive Blazor client, custom design system, white sidebar and card surfaces, teal/amber brand |
@@ -204,6 +208,8 @@ They are documented as roadmap items, not delivered behaviour.
   decision, retention destruction and external sharing links.
 - Live email/SMS/WhatsApp gateway dispatch, delivery receipts and webhooks, bulk campaigns,
   inbox threading and attachments.
+- Marketing automation journeys, lead scoring, consent management, ad-platform and social
+  publishing integrations, multi-touch attribution modelling and A/B testing.
 - Payment gateway and bank reconciliation.
 - Multi-currency exchange-rate capture at activation.
 - Barcode/QR scanning, automatic reorder suggestions, requisition raising from reorder levels,
@@ -246,6 +252,7 @@ They are documented as roadmap items, not delivered behaviour.
 | People / HR is a separate vertical-slice module | Owns the employee record, leave and time evidence and payroll preparation behind a narrow contract; statutory payroll and general-ledger posting can attach later without coupling the ledger to HR internals |
 | Documents is a separate vertical-slice module | Owns the document library, stored file revisions and review evidence behind a narrow contract; e-signature, approval routing and retention destruction can attach later without coupling other modules to document internals |
 | Messaging is a separate vertical-slice module | Owns reusable templates, the outbox and delivery event history behind a narrow contract; live gateway dispatch, webhooks and campaigns can attach later without coupling other modules to messaging internals |
+| Marketing is a separate vertical-slice module | Owns audiences, campaigns, lifecycle evidence and attributed results behind a narrow contract; consent management, automation journeys and ad-platform integrations can attach later without coupling other modules to campaign internals |
 
 ---
 
@@ -283,6 +290,7 @@ They are documented as roadmap items, not delivered behaviour.
 | **HR Manager** | People / HR | Maintain department and employee records, decide leave, review timesheets and prepare monthly payroll |
 | **Document Controller** | Documents | Register controlled documents, upload versions, submit for review, record approval decisions, archive records and monitor retention |
 | **Messaging Officer** | Messaging | Maintain reusable templates, compose outbox messages, record delivery outcomes and monitor the queue |
+| **Marketing Officer** | Marketing | Maintain audiences, plan and run campaigns, record results and monitor attribution |
 | **Auditor** | Core (read) | Trace every change; verify hash chain; review access |
 | **System Administrator** | Core | Create users, compose roles, assign modules, configure branding |
 
@@ -300,6 +308,7 @@ They are documented as roadmap items, not delivered behaviour.
 | `hr@rems.local` | HR Manager | People / HR only |
 | `documents@rems.local` | Document Controller | Documents only |
 | `messaging@rems.local` | Messaging Officer | Messaging only |
+| `marketing@rems.local` | Marketing Officer | Marketing only |
 | `care@rems.local` | Sales Representative with explicit allow-list | Customers only; sensitive fields masked by default |
 
 ---
@@ -336,7 +345,7 @@ financial agreement that binds the two.
 | 12 | People / HR | `hr` | `hr` | `/people` | Implemented |
 | 13 | Documents | `documents` | `documents` | `/documents` | Implemented |
 | 14 | Messaging | `messaging` | `messaging` | `/messaging` | Implemented |
-| 15 | Marketing | `marketing` | future | `/marketing` | Planned |
+| 15 | Marketing | `marketing` | `marketing` | `/marketing` | Implemented |
 | 16 | Workspace | `workspace` | future | `/workspace` | Planned |
 | 17 | Help Desk | `helpdesk` | future | `/helpdesk` | Planned |
 | 18 | Reports | `reports` | future | `/reports` | Planned |
@@ -351,9 +360,9 @@ Blazor WebAssembly client
 ASP.NET Core Web API (minimal APIs, JWT)
         │
         ├── Core (identity, access, audit, dispatcher, dashboard)
-        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging)
+        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing)
         ├── Infrastructure (EF Core, Dapper, migrations, seeding, interceptors)
-        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr, documents, messaging)
+        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr, documents, messaging, marketing)
 ```
 
 - **Vertical slices**: each feature contains its command/query, validator, handler and DTOs.
@@ -943,7 +952,41 @@ are recorded by authorised users.
 | FR-MSG-041 | The UI has Overview, Templates and Outbox tabs; stat cards sit on one row, dashboard cards use two per row, the filter toolbars stay on one line and tables fit without horizontal scrolling. | Should | Implemented |
 | FR-MSG-042 | Permissions are split per sub-area: `messaging.templates.*` (read, create, update, activate), `messaging.messages.*` (read, create, update, send, fail, retry, cancel) and `messaging.dashboard.read`. | Must | Implemented |
 
-### 6.16 Audit and compliance
+### 6.16 Marketing (`marketing`)
+
+Marketing owns audiences, campaigns, lifecycle evidence and attributed results. It plans and
+tracks campaigns across channels and measures their output; live ad-platform publishing,
+automation journeys and consent management are deferred.
+
+#### 6.16.1 Audiences
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-MKT-001 | Create a marketing audience with a generated `AUD-####` code (next number after the highest existing code), name (at most 120 characters), segment (Customers, Leads, Investors, Owners or Mixed), description (at most 400) and estimated size (zero or more); new audiences are active. | Must | Implemented |
+| FR-MKT-002 | Reject invalid code, name, segment, description or size values; an inactive audience cannot be attached to a campaign, and a missing audience reference is rejected. | Must | Implemented |
+| FR-MKT-003 | Update an audience's name, segment, description and estimated size, and activate or deactivate it from its detail modal; list audiences with search and segment and active filters; the options lookup returns active audiences ordered by name. | Must | Implemented |
+| FR-MKT-004 | Segments per contact, dynamic audience rules and consent capture per audience member. | Could | Planned |
+
+#### 6.16.2 Campaigns and lifecycle
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-MKT-010 | Create a campaign with a generated `CMP-YYYY-####` number (next number for the year after the highest existing), name (at most 140), channel (Email, Sms, WhatsApp, Social, Event or Referral), objective (Awareness, LeadGeneration, Nurture, Retention or Launch), optional active audience, owner (at most 120), start and end dates (end on or after start), budget (zero or more), description and notes (at most 600 each); new campaigns start Draft with zero spend, leads, conversions and revenue. | Must | Implemented |
+| FR-MKT-011 | Edit a campaign only while it is Draft or Scheduled; move it through Draft → Scheduled → Active → Completed. Scheduling is draft-only, starting is allowed from Draft or Scheduled, completing requires Active, and cancelling is allowed from Draft, Scheduled or Active with an optional reason of at most 300 characters (blank defaults to "Cancelled by user."); Completed and Cancelled are terminal. | Must | Implemented |
+| FR-MKT-012 | Record schedule, start, complete and cancel timestamps, and surface them with the audience, dates, money, results and cancellation reason in campaign detail. | Must | Implemented |
+| FR-MKT-013 | Record results only on Active or Completed campaigns: leads generated (zero or more), conversions (zero or more and not exceeding leads), attributed revenue (zero or more) and actual spend (zero or more). | Must | Implemented |
+| FR-MKT-014 | List campaigns with search across number, name, owner, description and notes, plus channel and status filters, showing campaign, channel, status, attributed revenue and a view action; detail actions reflect the status and permissions. | Must | Implemented |
+| FR-MKT-015 | Campaign templates, multi-channel scheduling/automation, A/B testing and external ad-platform publishing. | Could | Planned |
+
+#### 6.16.3 Dashboard and access
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-MKT-040 | Dashboard shows total, active and completed campaigns, total and active audiences, total budget, total spend, leads generated, conversions and attributed revenue, a donut/bar/line split of campaigns by channel, campaign spend by month for the current year as a bar/line chart, recent campaigns (five most recently updated) and top campaigns by attributed revenue (five, positive revenue only). | Must | Implemented |
+| FR-MKT-041 | The UI has Overview, Campaigns and Audiences tabs; stat cards sit on one row, dashboard cards use two per row, the filter toolbars stay on one line and tables fit without horizontal scrolling. | Should | Implemented |
+| FR-MKT-042 | Permissions are split per sub-area: `marketing.audiences.*` (read, create, update, activate), `marketing.campaigns.*` (read, create, update, schedule, start, complete, cancel, results) and `marketing.dashboard.read`. | Must | Implemented |
+
+### 6.17 Audit and compliance
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -957,7 +1000,7 @@ are recorded by authorised users.
 | FR-AUD-008 | Domain events are written to an outbox in the same transaction as the change. | Should | Implemented |
 | FR-AUD-009 | Audit retention and legal hold policies are configurable. | Could | Planned |
 
-### 6.17 Reporting and analytics
+### 6.18 Reporting and analytics
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -969,21 +1012,20 @@ are recorded by authorised users.
 | FR-RPT-006 | Saved report views, scheduling and a KPI library. | Could | Planned |
 | FR-RPT-007 | Collections ageing, cancellation analysis, discount analysis, price realisation and backlog reports. | Should | Planned |
 
-### 6.18 Future modules
+### 6.19 Future modules
 
-The remaining five modules are represented in the catalogue with names, short codes, routes,
+The remaining four modules are represented in the catalogue with names, short codes, routes,
 descriptions and baseline permissions. Selecting one when granted routes to a roadmap screen.
 Each will be delivered as a vertical-slice module with its own schema, contract and audit trail.
 
 | Module | First-release intent (roadmap) |
 |---|---|
-| Marketing | Campaigns, audiences, attribution, channel ROI |
 | Workspace | Projects, tasks, snags, site diaries, milestones |
 | Help Desk | Tickets, SLA, knowledge base, CSAT |
 | Reports | KPI library, saved views, scheduled exports, board packs |
 | Settings | Lookups, sequences, custom fields, localisation |
 
-### 6.19 User experience requirements
+### 6.20 User experience requirements
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -1293,6 +1335,36 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 9. Domain error codes are prefixed `messaging.template.*`, `messaging.message.*` and
    `messaging.event.*` and are surfaced to the client through the standard exception mapping.
 
+### 7.14 Marketing rules
+
+1. An audience code (`AUD-####`) is generated from the highest existing code plus one and is
+   unique. A campaign number (`CMP-YYYY-####`) is generated per year from the highest existing
+   number plus one; numbers are unique and never reused while the record exists.
+2. An audience requires a name of at most 120 characters, a segment of Customers, Leads,
+   Investors, Owners or Mixed, a description of at most 400 characters and an estimated size of
+   zero or more. Codes and names are trimmed; new audiences are active. An inactive audience
+   cannot be attached to a campaign, and referencing a missing audience returns not found.
+3. A campaign requires a name of at most 140 characters, a channel and objective from their
+   enumerations, an owner of at most 120 characters, start and end dates with the end date on or
+   after the start date, a budget of zero or more, and description and notes of at most 600
+   characters each. New campaigns start in Draft with zero actual spend, leads generated,
+   conversions and attributed revenue.
+4. Only Draft or Scheduled campaigns can be edited. Schedule is allowed only from Draft; Start is
+   allowed from Draft or Scheduled; Complete requires Active; Cancel is allowed from Draft,
+   Scheduled or Active. Completed and Cancelled are terminal. Cancellation accepts an optional
+   reason of at most 300 characters; a blank reason records "Cancelled by user.". Schedule, start,
+   complete and cancel timestamps are recorded on the campaign.
+5. Results can be recorded only on Active or Completed campaigns: leads generated of zero or more,
+   conversions of zero or more and not exceeding leads generated, attributed revenue of zero or
+   more and actual spend of zero or more.
+6. Dashboard figures are derived, never stored. Campaign spend by month uses the campaign start
+   date's month within the current year and sums actual spend across all twelve months. Recent
+   campaigns are the five most recently updated (falling back to creation time, then number
+   descending). Top campaigns are the five with positive attributed revenue ordered by revenue
+   descending then number.
+7. Domain error codes are prefixed `marketing.audience.*` and `marketing.campaign.*` and are
+   surfaced to the client through the standard exception mapping.
+
 ---
 
 ## 8. Data requirements
@@ -1316,6 +1388,7 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 | `hr` | People / HR | Departments, employees, leave requests and timesheets |
 | `documents` | Documents | Documents and versioned files |
 | `messaging` | Messaging | Message templates, outbox messages and delivery events |
+| `marketing` | Marketing | Marketing audiences and campaigns |
 
 No module writes another module's tables directly. Cross-module reads use Dapper projections or
 core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
@@ -1458,7 +1531,14 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | `Message` | Number, channel, recipient name and address, subject, body, template reference, related-to reference, scheduled date, status, sent/failed/cancelled times, failure reason, cancel reason, delivery events |
 | `MessageDeliveryEvent` | Message, status, note, occurred time |
 
-### 8.16 Numbering
+### 8.16 Marketing entities
+
+| Entity | Key attributes |
+|---|---|
+| `MarketingAudience` | Code, name, segment, description, estimated size, active flag |
+| `Campaign` | Number, name, channel, objective, audience reference, owner, start and end dates, budget, actual spend, leads generated, conversions, attributed revenue, description, notes, status, scheduled/started/completed/cancelled times, cancellation reason |
+
+### 8.17 Numbering
 
 | Record | Format | Generation |
 |---|---|---|
@@ -1485,11 +1565,13 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | Employee | `EMP-####` | Per organisation, next number after the highest existing |
 | Document | `DOC-YYYY-####` | Per year, next number after the highest existing |
 | Message | `MSG-YYYY-####` | Per year, next number after the highest existing |
+| Campaign | `CMP-YYYY-####` | Per year, next number after the highest existing |
+| Audience | `AUD-####` | Per organisation, next number after the highest existing |
 | Reservation | Module-defined reference | Per organisation |
 
 Numbers are immutable, unique and never reused, including after cancellation.
 
-### 8.17 Audit and history
+### 8.18 Audit and history
 
 - Every change writes an audit row through a `SaveChangesInterceptor`.
 - Rows include `PrevHash` and `RowHash`; the next row's previous hash must equal the prior row's
@@ -1498,10 +1580,11 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Old and new values are JSON; sensitive fields are masked before writing.
 - Audit rows are append-only; no update or delete path exists in the application.
 - Plot status history, KYC decisions, payment receipts, contract lifecycle timestamps, leave
-  and timesheet decisions, document versions and review decisions, and message delivery events
-  provide business-level history in addition to the audit chain.
+  and timesheet decisions, document versions and review decisions, message delivery events, and
+  campaign lifecycle timestamps with cancellation reasons provide business-level history in
+  addition to the audit chain.
 
-### 8.18 Concurrency and integrity
+### 8.19 Concurrency and integrity
 
 - Aggregate roots carry a row version for optimistic concurrency.
 - Unique filtered indexes prevent a second live contract for the same plot.
@@ -1511,7 +1594,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Transactions cover multi-table writes (contract + lines, plan + instalments, payment +
   receipt).
 
-### 8.19 Sensitive data
+### 8.20 Sensitive data
 
 | Data | At rest | In API | In audit |
 |---|---|---|---|
@@ -1521,7 +1604,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 | Password | ASP.NET Core password hash | Never returned | Never logged |
 | JWT signing key | Configuration/secret store | Never returned | Never logged |
 
-### 8.20 Retention
+### 8.21 Retention
 
 - Business records (contracts, payments, KYC decisions, audit) are retained for the statutory
   period defined by the organisation, with legal hold support planned.
@@ -1678,6 +1761,7 @@ auditable.
 | Assets dashboard | Total cost, net book value, accumulated depreciation, open maintenance and due-soon jobs, cost by category, maintenance spend by month, recent additions, upcoming maintenance |
 | Documents dashboard | Total documents and versions, in review, approved, retention due, documents by category, versions uploaded by month, recent documents, retention watch |
 | Messaging dashboard | Total, queued, sent, failed and cancelled messages, template and active-template counts, messages by channel, messages by month, recent messages, open queue |
+| Marketing dashboard | Total, active and completed campaigns, total and active audiences, total budget and spend, leads, conversions, attributed revenue, campaigns by channel, spend by month, recent campaigns, top campaigns |
 
 ### 11.2 KPI definitions (Phase 1)
 
@@ -1923,7 +2007,18 @@ auditable.
 - [x] The Templates and Outbox tabs fit without horizontal scrolling, keep the filter toolbar on one line and show five key columns.
 - [x] A messaging officer can use Messaging while other module APIs return 403; an unassigned user receives 403 and a forbidden page.
 
-### 16.12 Non-functional exit criteria
+### 16.12 Marketing
+
+- [x] An audience can be created with a generated `AUD-` code, edited, deactivated and activated; invalid fields are rejected and inactive audiences cannot be used for campaigns.
+- [x] A campaign can be created with a generated `CMP-` number, an active audience and date and budget validation; new campaigns start Draft.
+- [x] Draft and Scheduled campaigns can be edited; scheduling, starting, completing and cancelling with an optional reason follow the lifecycle rules, record timestamps and lock terminal states.
+- [x] Results can be recorded on Active or Completed campaigns only, with leads, conversions, attributed revenue and actual spend validated.
+- [x] The marketing dashboard shows campaign, audience, budget, spend and attributed-revenue totals with channel and monthly spend charts, recent campaigns and top campaigns.
+- [x] The Campaigns and Audiences tabs fit without horizontal scrolling, keep the filter toolbar on one line and show five key columns.
+- [x] A marketing officer can use Marketing while messaging, documents and other module APIs return 403; an unassigned user receives 403 and a forbidden page.
+- [x] The audit trail records audience changes, campaign lifecycle transitions and results capture.
+
+### 16.13 Non-functional exit criteria
 
 - [ ] Load test confirms p95 latency targets at the agreed working set.
 - [ ] Penetration test confirms no module or permission bypass.
@@ -1939,10 +2034,10 @@ auditable.
 
 | Phase | Scope | Exit |
 |---|---|---|
-| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, Documents, Messaging, audit | Implemented and smoke-verified |
+| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, Documents, Messaging, Marketing, audit | Implemented and smoke-verified |
 | **Phase 2 - Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, approval routing, retention destruction, live notification gateways, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
 | **Phase 3 - Operate** | RFQs and supplier invoices, Workspace, statutory payroll and attendance | Project cost, people and operations integrated |
-| **Phase 4 — Grow** | Marketing, Help Desk, Reports, Settings, campaign management and messaging analytics | Full nineteen-module suite |
+| **Phase 4 — Grow** | Help Desk, Reports, Settings, marketing automation and journey orchestration, campaign publishing integrations and messaging analytics | Full nineteen-module suite |
 
 Each phase must preserve the access model, audit chain and module boundaries. No phase may
 introduce a repository layer or a monetised runtime dependency.
@@ -2028,6 +2123,7 @@ introduce a repository layer or a monetised runtime dependency.
 | People / HR | `GET /api/v1/hr/dashboard`, `GET/POST /departments`, `GET /departments/options`, `PUT /departments/{id}`, `GET/POST /employees`, `GET/PUT /employees/{id}`, `POST /employees/{id}/status`, `/exit`, `GET /leave`, `POST /employees/{id}/leave`, `POST /leave/{id}/approve`, `/reject`, `/cancel`, `GET /timesheets`, `POST /employees/{id}/timesheets`, `PUT /timesheets/{id}`, `POST /timesheets/{id}/submit`, `/approve`, `/reject`, `GET /payroll` |
 | Documents | `GET /api/v1/documents/dashboard`, `GET/POST /documents`, `GET/PUT /documents/{id}`, `POST /documents/{id}/submit`, `/approve`, `/reject`, `/archive`, `GET/POST /documents/{id}/versions`, `GET /documents/{id}/versions/{versionId}/download` |
 | Messaging | `GET /api/v1/messaging/dashboard`, `GET/POST /templates`, `GET /templates/options`, `GET/PUT /templates/{id}`, `POST /templates/{id}/status`, `GET/POST /messages`, `GET/PUT /messages/{id}`, `POST /messages/{id}/send`, `/fail`, `/retry`, `/cancel` |
+| Marketing | `GET /api/v1/marketing/dashboard`, `GET/POST /audiences`, `GET /audiences/options`, `GET/PUT /audiences/{id}`, `POST /audiences/{id}/status`, `GET/POST /campaigns`, `GET/PUT /campaigns/{id}`, `POST /campaigns/{id}/schedule`, `/start`, `/complete`, `/cancel`, `/results` |
 | Health | `GET /health` |
 | Documentation | `GET /openapi/v1.json`, `GET /scalar/v1` |
 
@@ -2120,6 +2216,12 @@ Message:      Queued → Sent (terminal)
 
 Template:     Active ⇄ Inactive
 
+Campaign:     Draft → Scheduled → Active → Completed
+                    ↘ Cancelled (from Draft, Scheduled or Active)
+              Draft/Scheduled only editable; results editable when Active or Completed
+
+Audience:     Active ⇄ Inactive (inactive cannot be attached to a campaign)
+
 Plot:        Available → Reserved → Sold → HandedOver
                     ↘ Blocked     ↘ Allocated
               Any non-terminal → Withdrawn
@@ -2144,6 +2246,7 @@ Plot:        Available → Reserved → Sold → HandedOver
 | `hr` | employees (read/create/update/suspend/resume/exit); departments (read/create/update); leave (read/create/approve/cancel); timesheets (read/create/update/submit/approve); payroll (read); dashboard (read) |
 | `documents` | documents (read/create/update/submit/approve/reject/archive/download); versions (read/create); dashboard (read) |
 | `messaging` | templates (read/create/update/activate); messages (read/create/update/send/fail/retry/cancel); dashboard (read) |
+| `marketing` | audiences (read/create/update/activate); campaigns (read/create/update/schedule/start/complete/cancel/results); dashboard (read) |
 | `investment` | investors (read/create/update); investments (read/create/update); commitments (read/create/withdraw); calls (read/create/issue/settle); distributions (read/create/approve/pay); reports (read); dashboard (read) |
 | Other modules | Baseline read/create/update/delete/export/configure permissions so roles can be composed before implementation |
 
@@ -2168,6 +2271,7 @@ All demo accounts use the password `Admin#12345` unless stated otherwise.
 | `hr@rems.local` | HR Manager | People / HR only |
 | `documents@rems.local` | Document Controller | Documents only |
 | `messaging@rems.local` | Messaging Officer | Messaging only |
+| `marketing@rems.local` | Marketing Officer | Marketing only |
 | `care@rems.local` | Sales Representative, explicit allow-list | Customers only (`Care#12345`) |
 
 Seed data includes:
@@ -2210,6 +2314,10 @@ Seed data includes:
   seventeen outbox messages (`MSG-2026-0001` to `MSG-2026-0017`: nine sent, four queued including
   scheduled sends, two failed and two cancelled) for the messaging module, with template-rendered
   and manually written content spread across June to December 2026.
+- Five marketing audiences (`AUD-0001` to `AUD-0005`, four active and one inactive legacy list) and
+  ten campaigns (`CMP-2026-0001` to `CMP-2026-0010`: five completed, two active, one scheduled,
+  one draft and one cancelled) for the marketing module, with a total budget of 87,700,000, actual
+  spend of 52,150,000, 1,027 leads, 155 conversions and 966,000,000 attributed revenue.
 
 The seeder is idempotent: it upserts catalogue, roles, profile and demo users, adds missing access
 rows for existing users, and never deletes audit history.
@@ -2235,6 +2343,7 @@ rows for existing users, and never deletes audit history.
 | People / HR | `Rems.Modules.Hr` (`HrModule`, domain, department/employee/leave/timesheet/payroll/dashboard features, working-day and payroll math), `hr` schema |
 | Documents | `Rems.Modules.Documents` (`DocumentsModule`, domain, document/version/dashboard features, file checksum and size rules), `documents` schema |
 | Messaging | `Rems.Modules.Messaging` (`MessagingModule`, domain, template/message/dashboard features, placeholder rendering and template resolution), `messaging` schema |
+| Marketing | `Rems.Modules.Marketing` (`MarketingModule`, domain, audience/campaign/dashboard features, number generation and inactive-audience guard), `marketing` schema |
 | Cross-module safety | `ICustomerProvisioner`, `ISalesInventoryCoordinator`, `SalesDirectory`, Dapper |
 | Client | `Rems.Web` (pages, `ApiClient`, `Models`, design system in `wwwroot/css/app.css`) |
 | Quality | `Rems.UnitTests` (domain invariants), `Rems.ArchitectureTests` (layering and boundaries) |
@@ -2258,6 +2367,7 @@ rows for existing users, and never deletes audit history.
 | OD-11 | Statutory payroll, tax and payslip policy per jurisdiction | CFO / HR | Payroll phase and ledger posting |
 | OD-12 | E-signature provider, approval routing beyond a single review decision, retention destruction and external sharing policy for documents | Document Controller / Legal / Product | Phase 2 documents workflow |
 | OD-13 | Email, SMS and WhatsApp gateway providers, sender identities and delivery-receipt handling | Messaging Officer / IT | Live message dispatch and webhooks |
+| OD-14 | Campaign attribution model and consent policy for marketing audiences and messages | Marketing Officer / Compliance | Attribution reporting and consent-aware campaign targeting |
 
 ---
 

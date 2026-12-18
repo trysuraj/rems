@@ -4,12 +4,12 @@ A working, modular real-estate platform built with **ASP.NET Core Web API (.NET 
 standalone **Blazor WebAssembly** client. The product name, theme, roles, permissions and
 per-user module access are configuration, not code.
 
-The repository currently implements thirteen full business modules — **Properties**, **CRM**,
+The repository currently implements fourteen full business modules — **Properties**, **CRM**,
 **Customers**, **Sales / Revenue Operations**, **Accounting**, **Procurement**, **Inventory**,
-**Investment**, **Budgeting**, **Assets**, **People / HR**, **Documents** and **Messaging** —
-plus the **Administration** core (users, roles, permissions, branding, audit). The remaining five
-modules exist in the module catalogue, permission catalogue and navigation, and are routed to a
-roadmap screen until they are built.
+**Investment**, **Budgeting**, **Assets**, **People / HR**, **Documents**, **Messaging** and
+**Marketing** — plus the **Administration** core (users, roles, permissions, branding, audit). The
+remaining four modules exist in the module catalogue, permission catalogue and navigation, and are
+routed to a roadmap screen until they are built.
 
 The full business requirements document is in [`docs/BRD.md`](docs/BRD.md).
 
@@ -36,7 +36,8 @@ dotnet run --launch-profile http
 
 On first start the API applies EF Core migrations and seeds the module catalogue, permissions,
 roles, branding, demo users and demo estate, CRM, customer, sales, accounting, procurement,
-inventory, investment, budgeting, asset, people and document data. The seeder is idempotent.
+inventory, investment, budgeting, asset, people, document, messaging and marketing data. The
+seeder is idempotent.
 
 ### Run the client
 
@@ -69,6 +70,7 @@ Demo accounts use the password **`Admin#12345`** unless the table states otherwi
 | `hr@rems.local` | HR Manager | `hr` |
 | `documents@rems.local` | Document Controller | `documents` |
 | `messaging@rems.local` | Messaging Officer | `messaging` |
+| `marketing@rems.local` | Marketing Officer | `marketing` |
 | `care@rems.local` | Sales Representative (module-scoped) | `customers` only — password **`Care#12345`** |
 
 Sign in as `sales@rems.local` to see the revenue desk: Properties, CRM and Sales appear, while
@@ -102,8 +104,14 @@ and download files while ledger, HR and other module APIs return **403**.
 messaging officer can maintain templates, compose outbox messages and record delivery outcomes
 while documents, HR and other module APIs return **403**.
 
+`marketing@rems.local` is the marketing desk: only Marketing appears in navigation, so the
+marketing officer can manage audiences, plan and run campaigns, capture results and monitor
+attribution while messaging, documents and other module APIs return **403**.
+
 The seeder also creates six demo customers (individuals and a company), KYC documents,
-interactions, a linked reservation and a converted CRM lead so the 360° view has real data.
+interactions, a linked reservation and a converted CRM lead so the 360° view has real data. It
+also seeds five marketing audiences and ten campaigns across completed, active, scheduled, draft
+and cancelled states.
 
 ---
 
@@ -136,6 +144,7 @@ rems/
 │  ├─ Rems.Modules.Hr/            # departments, employees, leave, timesheets, payroll preparation
 │  ├─ Rems.Modules.Documents/     # document library, file versions, review workflow, retention watch
 │  ├─ Rems.Modules.Messaging/     # message templates, outbox composition, delivery tracking, dashboard
+│  ├─ Rems.Modules.Marketing/     # audiences, campaigns, lifecycle workflow, attribution, dashboard
 │  ├─ Rems.Api/                   # minimal API host, JWT, CORS, OpenAPI/Scalar, exception mapping
 │  └─ Rems.Web/                   # Blazor WASM UI, design system, pages, API client
 └─ tests/
@@ -146,7 +155,7 @@ rems/
 ### Dependency direction
 
 ```
-SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging)
+SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing)
                      ↑
                 Infrastructure
                      ↑
@@ -500,12 +509,41 @@ module-assignment policy. The client applies the colours at runtime through CSS 
   `messaging.messages.*` (read, create, update, send, fail, retry, cancel) and
   `messaging.dashboard.read`
 
+### Marketing (`/marketing`, schema `marketing`)
+
+- Audiences (`AUD-####`) with segment (`Customers`, `Leads`, `Investors`, `Owners`, `Mixed`),
+  description (at most 400 characters), estimated size and an active flag; new audiences are
+  active, and inactive audiences cannot be attached to campaigns
+- Campaigns (`CMP-YYYY-####`) with name, channel (`Email`, `Sms`, `WhatsApp`, `Social`, `Event`,
+  `Referral`), objective (`Awareness`, `LeadGeneration`, `Nurture`, `Retention`, `Launch`),
+  optional linked active audience, owner, start and end dates (end on or after start), budget,
+  description and notes; duplicate codes/numbers are rejected and numbers are never reused
+- Lifecycle `Draft → Scheduled → Active → Completed`, with cancellation from draft, scheduled or
+  active; scheduling is draft-only, starting is allowed from draft or scheduled, completing
+  requires active, and completed or cancelled campaigns are terminal. Schedule, start, complete
+  and cancel timestamps are recorded; cancellation accepts an optional reason of at most 300
+  characters (blank defaults to "Cancelled by user."). Only draft or scheduled campaigns can be
+  edited
+- Results capture on active or completed campaigns only: leads generated, conversions (at most
+  leads), attributed revenue and actual spend; campaigns start with zero spend, leads, conversions
+  and revenue
+- Dashboard with total, active and completed campaigns, total and active audiences, total budget,
+  total spend, leads, conversions and attributed revenue, a donut/bar/line split by channel,
+  monthly campaign spend for the current year as a bar/line chart, recent campaigns (last five by
+  update time) and top campaigns by attributed revenue
+- Tabbed UI: Overview, Campaigns and Audiences, with single-line search and channel/status or
+  segment/active filters, campaign create/edit/detail with schedule/start/complete/cancel actions
+  and inline results and cancellation forms, audience create/edit/detail with activate/deactivate
+- Permissions are split per sub-area: `marketing.audiences.*` (read, create, update, activate),
+  `marketing.campaigns.*` (read, create, update, schedule, start, complete, cancel, results) and
+  `marketing.dashboard.read`
+
 ### Module catalogue
 
 `core`, `properties`, `crm`, `customers`, `sales`, `accounting`, `procurement`, `inventory`,
 `investment`, `budgeting`, `assets`, `hr`, `documents`, `messaging`, `marketing`, `workspace`,
-`helpdesk`, `reports`, `settings` — 19 modules in total. Thirteen business modules plus the core
-are implemented; the other five are visible only when granted and lead to a roadmap screen.
+`helpdesk`, `reports`, `settings` — 19 modules in total. Fourteen business modules plus the core
+are implemented; the other four are visible only when granted and lead to a roadmap screen.
 
 ---
 
@@ -533,6 +571,7 @@ are implemented; the other five are visible only when granted and lead to a road
 | People / HR | `/api/v1/hr/dashboard`, `/departments`, `/departments/options`, `/departments/{id}`, `/employees`, `/employees/{id}`, `/employees/{id}/status`, `/employees/{id}/exit`, `/leave`, `/employees/{id}/leave`, `/leave/{id}/approve`, `/leave/{id}/reject`, `/leave/{id}/cancel`, `/timesheets`, `/employees/{id}/timesheets`, `/timesheets/{id}`, `/timesheets/{id}/submit`, `/timesheets/{id}/approve`, `/timesheets/{id}/reject`, `/payroll` |
 | Documents | `/api/v1/documents/dashboard`, `/documents`, `/documents/{id}`, `/documents/{id}/submit`, `/approve`, `/reject`, `/archive`, `/documents/{id}/versions`, `/documents/{id}/versions/{versionId}/download` |
 | Messaging | `/api/v1/messaging/dashboard`, `/templates`, `/templates/options`, `/templates/{id}`, `/templates/{id}/status`, `/messages`, `/messages/{id}`, `/messages/{id}/send`, `/messages/{id}/fail`, `/messages/{id}/retry`, `/messages/{id}/cancel` |
+| Marketing | `/api/v1/marketing/dashboard`, `/audiences`, `/audiences/options`, `/audiences/{id}`, `/audiences/{id}/status`, `/campaigns`, `/campaigns/{id}`, `/campaigns/{id}/schedule`, `/campaigns/{id}/start`, `/campaigns/{id}/complete`, `/campaigns/{id}/cancel`, `/campaigns/{id}/results` |
 
 All list endpoints are paginated (`page`, `pageSize`, `search`, module-specific filters).
 
@@ -566,7 +605,10 @@ submit-before-decision, rejection notes, archive guards, version numbering, chec
 new versions returning approved documents to draft), messaging template/message invariants
 (template code and channel validation, email subject rules, channel-appropriate recipient addresses,
 queued-only editing, send/fail/retry/cancel transition guards, failure and cancellation reasons,
-placeholder rendering and template channel matching), and
+placeholder rendering and template channel matching), marketing audience and campaign invariants
+(audience code and field validation, campaign number/field/date/budget validation,
+draft-or-scheduled-only editing, schedule/start/complete/cancel lifecycle guards, cancellation
+reasons and results capture guards), and
 EF Core aggregate-child tracking (new status-history, reservation-extension, KYC, instalment,
 purchase-order-line, receipt-line and message-delivery-event rows are inserted, never updated). The architecture tests enforce:
 
@@ -620,7 +662,7 @@ current key is committed only so the demo runs out of the box.
 - **Multitenancy is out of scope** for this phase; the data model is single-organisation.
 - One shared `RemsDbContext` is used; module schemas keep boundaries enforceable and a split
   into per-module contexts remains possible without changing handlers.
-- Five catalogue modules are planned, not built. They are navigable to a roadmap page and
+- Four catalogue modules are planned, not built. They are navigable to a roadmap page and
   their permissions can already be granted.
 - Automated instalment invoicing from sales contracts, revenue-recognition schedules, the
   configurable approval engine, contract amendments, cancellations/refunds, document
@@ -649,6 +691,10 @@ current key is committed only so the demo runs out of the box.
 - Live email/SMS/WhatsApp gateway dispatch, delivery receipts/webhooks, bulk campaigns, inbox
   threading and attachment handling are deliberately deferred; template management, outbox
   composition, manual delivery outcome tracking and the message dashboard are complete.
+- Marketing automation journeys, lead scoring, consent management, ad-platform and social
+  publishing integrations, multi-touch attribution modelling and A/B testing are deliberately
+  deferred; audience management, campaign planning and lifecycle tracking, results capture and the
+  marketing dashboard are complete.
 - No git history is included; the repository is a plain working tree.
 
 ---

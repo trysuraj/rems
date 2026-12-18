@@ -34,6 +34,7 @@
     <ProjectReference Include="..\Rems.Modules.Hr\Rems.Modules.Hr.csproj" />
     <ProjectReference Include="..\Rems.Modules.Documents\Rems.Modules.Documents.csproj" />
     <ProjectReference Include="..\Rems.Modules.Messaging\Rems.Modules.Messaging.csproj" />
+    <ProjectReference Include="..\Rems.Modules.Marketing\Rems.Modules.Marketing.csproj" />
   </ItemGroup>
 
 </Project>
