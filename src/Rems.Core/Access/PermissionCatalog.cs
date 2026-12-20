@@ -154,6 +154,12 @@ public static class PermissionCatalog
         Add("workspace", "diaries", "read", "create", "update", "delete");
         Add("workspace", "dashboard", "read");
 
+        // Help Desk (HLP)
+        Add("helpdesk", "tickets", "read", "create", "update", "start", "pend", "resume", "resolve", "close", "reopen", "cancel");
+        Add("helpdesk", "knowledge", "read", "create", "update", "publish", "archive");
+        Add("helpdesk", "csat", "read", "record");
+        Add("helpdesk", "dashboard", "read");
+
         // Every other shipped module gets a read + manage baseline so role composition works
         // before the module is implemented.
         foreach (var module in ModuleCatalog.All.Where(m => !m.IsCore))
@@ -175,6 +181,7 @@ public static class PermissionCatalog
                 "messaging" => null,
                 "marketing" => null,
                 "workspace" => null,
+                "helpdesk" => null,
                 "settings" => "lookups",
                 _ => module.Code + "-records"
             };

@@ -17,6 +17,7 @@ using Rems.Modules.Investment.Domain;
 using Rems.Modules.Messaging.Domain;
 using Rems.Modules.Marketing.Domain;
 using Rems.Modules.Workspace.Domain;
+using Rems.Modules.HelpDesk.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -191,6 +192,9 @@ public sealed class DatabaseSeeder(
             new RoleDefinition("WORKSPACE_MANAGER", "Workspace Manager",
                 "Projects, tasks, snags and site diaries across active developments.",
                 ["workspace.*"], ["workspace"]),
+            new RoleDefinition("HELPDESK_MANAGER", "Help Desk Manager",
+                "Support tickets, SLA tracking, knowledge base and customer satisfaction.",
+                ["helpdesk.*"], ["helpdesk"]),
             new RoleDefinition("AUDITOR", "Auditor",
                 "Read-only across every module plus audit evidence.",
                 [.. readPermissions, "core.audit.*"], ["*"]),
@@ -294,6 +298,9 @@ public sealed class DatabaseSeeder(
 
         await EnsureUserAsync("workspace@rems.local", "Baraka Mwita", "Workspace Manager",
             "WORKSPACE_MANAGER", isSystemAdmin: false, modules: ["workspace"], denies: [], roles, ct);
+
+        await EnsureUserAsync("helpdesk@rems.local", "Neema Kessy", "Help Desk Manager",
+            "HELPDESK_MANAGER", isSystemAdmin: false, modules: ["helpdesk"], denies: [], roles, ct);
 
         await EnsureUserAsync("auditor@rems.local", "Amina Hassan", "Internal Auditor",
             "AUDITOR", isSystemAdmin: false, modules: ["*"], denies: [], roles, ct);
@@ -494,6 +501,11 @@ public sealed class DatabaseSeeder(
         if (!await db.WorkspaceProjects.AnyAsync(ct))
         {
             await SeedWorkspaceAsync(ct);
+        }
+
+        if (!await db.SupportTickets.AnyAsync(ct))
+        {
+            await SeedHelpDeskAsync(ct);
         }
     }
 
@@ -3090,6 +3102,253 @@ public sealed class DatabaseSeeder(
         AddDiary(8, p3, DayIn(-2, 12), DiaryWeather.Cloudy, 19,
             "Commissioned the borehole pump and tested the water tank booster set.",
             "Pump pressure initially below specification; resolved after regulator calibration.", "Daniel Otieno");
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedHelpDeskAsync(CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var anchor = clock.Today;
+        var year = anchor.Year;
+
+        DateTimeOffset At(DateOnly date, int hour = 9) =>
+            new(date.ToDateTime(new TimeOnly(hour, 0)), TimeSpan.Zero);
+
+        SupportTicket AddTicket(
+            int sequence,
+            string subject,
+            string description,
+            string category,
+            TicketPriority priority,
+            TicketChannel channel,
+            string requesterName,
+            string requesterEmail,
+            string? assignee,
+            DateTimeOffset createdAt)
+        {
+            var ticket = SupportTicket.Create(
+                $"TKT-{year:0000}-{sequence:0000}",
+                subject, description, category, priority, channel,
+                requesterName, requesterEmail, assignee, createdAt);
+            ticket.CreatedAt = createdAt;
+            ticket.ModifiedAt = createdAt;
+            db.SupportTickets.Add(ticket);
+            return ticket;
+        }
+
+        // Six open tickets: 2 New, 3 InProgress and 1 Pending. The first is the single
+        // open response breach (High priority created 12 hours ago and not yet answered);
+        // the rest remain comfortably inside both response and resolution targets.
+        var t1Created = now.AddHours(-12);
+        AddTicket(1, "Gate access card not working at the main entrance",
+            "My resident access card is rejected at the main gate since yesterday evening. Security has to open the barrier manually each time I arrive or leave.",
+            "Security", TicketPriority.High, TicketChannel.Phone,
+            "Amina Hassan", "amina.hassan@example.com", null, t1Created);
+
+        var t2Created = now.AddHours(-3);
+        AddTicket(2, "Request for a copy of the estate service charge policy",
+            "Please send me the current service charge policy document and the schedule of charges for the current financial year.",
+            "Billing", TicketPriority.Low, TicketChannel.Portal,
+            "Peter Mwita", "peter.mwita@example.com", null, t2Created);
+
+        var t3Created = now.AddHours(-26);
+        var t3 = AddTicket(3, "Water leakage under the kitchen sink after pump servicing",
+            "There is a steady drip under the kitchen sink since the booster pump was serviced. A bucket is catching the water but the cabinet floor is getting wet.",
+            "Maintenance", TicketPriority.Medium, TicketChannel.Email,
+            "Grace Kimaro", "grace.kimaro@example.com", "Neema Kessy", t3Created);
+        t3.Start(t3Created.AddHours(2));
+        t3.ModifiedAt = t3.FirstRespondedAt;
+
+        var t4Created = now.AddHours(-4);
+        var t4 = AddTicket(4, "Lift stuck between ground and first floor at Block C",
+            "The passenger lift at Block C stopped between the ground and first floor with two residents inside. The maintenance contractor has been called and the passengers were assisted out safely.",
+            "Facilities", TicketPriority.Critical, TicketChannel.Phone,
+            "Joseph Massawe", "joseph.massawe@example.com", "Neema Kessy", t4Created);
+        t4.Start(t4Created.AddHours(1));
+        t4.ModifiedAt = t4.FirstRespondedAt;
+
+        var t5Created = now.AddHours(-30);
+        var t5 = AddTicket(5, "Streetlight flickering along Palm Grove Avenue",
+            "Two streetlights near plot 18 are flickering throughout the night. They are still working but the strobing is disturbing nearby bedrooms.",
+            "Maintenance", TicketPriority.Low, TicketChannel.Portal,
+            "Neema Mushi", "neema.mushi@example.com", "Baraka Mwita", t5Created);
+        t5.Start(t5Created.AddHours(3));
+        t5.ModifiedAt = t5.FirstRespondedAt;
+
+        var t6Created = now.AddHours(-10);
+        var t6 = AddTicket(6, "Clubhouse borehole pump tripping after heavy rain",
+            "The clubhouse borehole pump trips shortly after start-up following the heavy rain last night. The contractor has inspected the control panel and suspects the motor windings.",
+            "Maintenance", TicketPriority.High, TicketChannel.WalkIn,
+            "Daniel Otieno", "daniel.otieno@example.com", "Neema Kessy", t6Created);
+        t6.Start(t6Created.AddHours(1));
+        t6.Pend("Waiting for the contractor to confirm replacement motor warranty cover.");
+        t6.ModifiedAt = t6Created.AddHours(4);
+
+        // Five resolved or closed tickets: four met the resolution target and one
+        // breached it. Four carry CSAT feedback (5, 4, 2 and 5); the breached ticket
+        // remains eligible so feedback can be recorded from the UI.
+        var t7Created = At(anchor.AddDays(-6), 10);
+        var t7 = AddTicket(7, "Clubhouse booking invoice shows the wrong hourly rate",
+            "I was invoiced at the non-resident rate for a residents' association meeting. Please correct the invoice and confirm the balance.",
+            "Billing", TicketPriority.Medium, TicketChannel.Email,
+            "Grace Kimaro", "grace.kimaro@example.com", "Neema Kessy", t7Created);
+        t7.Start(t7Created.AddHours(1));
+        t7.Resolve(t7Created.AddHours(8),
+            "Booking record confirmed the resident rate and a corrected invoice was reissued with the balance adjusted.");
+        t7.ModifiedAt = t7.ResolvedAt;
+
+        var t8Created = At(anchor.AddDays(-11), 11);
+        var t8 = AddTicket(8, "Resident portal does not list my second parking bay",
+            "My account only shows one of the two parking bays allocated to my unit. The second bay is used by my spouse and needs to appear on the portal.",
+            "Portal", TicketPriority.Low, TicketChannel.Portal,
+            "Peter Mwita", "peter.mwita@example.com", "Baraka Mwita", t8Created);
+        t8.Start(t8Created.AddHours(2));
+        t8.Resolve(t8Created.AddHours(20),
+            "Updated the parking allocation register and linked the second bay to the resident portal profile.");
+        t8.ModifiedAt = t8.ResolvedAt;
+
+        var t9Created = At(anchor.AddDays(-16), 9);
+        var t9 = AddTicket(9, "Noisy construction work before 07:00 near block D",
+            "Contractors started using a concrete cutter at 06:15 this morning next to block D, well before the permitted working hours.",
+            "Facilities", TicketPriority.High, TicketChannel.Phone,
+            "Salma Mkwawa", "salma.mkwawa@example.com", "Neema Kessy", t9Created);
+        t9.Start(t9Created.AddMinutes(30));
+        t9.Resolve(t9Created.AddHours(5),
+            "Site manager instructed to delay all powered equipment until 07:00 and the contractor acknowledged the estate working-hours rule.");
+        t9.Close(t9Created.AddHours(28));
+        t9.ModifiedAt = t9.ClosedAt;
+
+        var t10Created = At(anchor.AddDays(-22), 14);
+        var t10 = AddTicket(10, "Burst pipe flooding the Block B parking bay",
+            "A water pipe has burst near the Block B parking bay and water is spreading quickly across the parking surface.",
+            "Maintenance", TicketPriority.Critical, TicketChannel.Email,
+            "Joseph Massawe", "joseph.massawe@example.com", "Neema Kessy", t10Created);
+        t10.Start(t10Created.AddMinutes(20));
+        t10.Resolve(t10Created.AddHours(3),
+            "Isolated the burst section, repaired the joint and reopened the parking bay after clearing the standing water.");
+        t10.Close(t10Created.AddHours(20));
+        t10.ModifiedAt = t10.ClosedAt;
+
+        var t11Created = At(anchor.AddDays(-27), 10);
+        var t11 = AddTicket(11, "Car park barrier stuck in the raised position",
+            "The vehicle barrier at the visitors' car park has been stuck open since yesterday evening. Residents are concerned about unauthorised parking overnight.",
+            "Security", TicketPriority.Medium, TicketChannel.WalkIn,
+            "Daniel Otieno", "daniel.otieno@example.com", "Baraka Mwita", t11Created);
+        t11.Start(t11Created.AddHours(2));
+        t11.Resolve(t11Created.AddHours(96),
+            "Replaced the barrier motor control board and restored normal operation after the spare part arrived from the supplier.");
+        t11.Close(t11Created.AddHours(120));
+        t11.ModifiedAt = t11.ClosedAt;
+
+        var t12Created = At(anchor.AddDays(-9), 8);
+        var t12 = AddTicket(12, "Request to trim trees along the estate boundary",
+            "The branches of two trees along the eastern boundary are overhanging the service road and should be trimmed during the next landscaping visit.",
+            "Landscaping", TicketPriority.Low, TicketChannel.Email,
+            "John Mwita", "john.mwita@example.com", null, t12Created);
+        t12.Cancel(t12Created.AddHours(2), "Duplicate of an existing estate maintenance ticket.");
+        t12.ModifiedAt = t12.CancelledAt;
+
+        void AddCsat(SupportTicket ticket, int rating, string comment, string submittedBy,
+            DateTimeOffset submittedAt)
+        {
+            var response = CsatResponse.Record(ticket, rating, comment, submittedBy, submittedAt);
+            response.CreatedAt = submittedAt;
+            response.ModifiedAt = submittedAt;
+            db.CsatResponses.Add(response);
+        }
+
+        AddCsat(t7, 5, "Booked and confirmed within a day. The corrected invoice arrived the same afternoon.",
+            "Grace Kimaro", t7.ResolvedAt!.Value.AddHours(6));
+        AddCsat(t8, 4, "Resolved correctly; I would have liked a quicker first reply.",
+            "Peter Mwita", t8.ResolvedAt!.Value.AddHours(10));
+        AddCsat(t9, 2, "The noise stopped, but it took two follow-up calls to get an update.",
+            "Salma Mkwawa", t9.ClosedAt!.Value.AddHours(8));
+        AddCsat(t10, 5, "The team arrived quickly and fixed the leak the same evening.",
+            "Joseph Massawe", t10.ClosedAt!.Value.AddHours(12));
+
+        KnowledgeArticle AddArticle(
+            int sequence,
+            string title,
+            string category,
+            string? summary,
+            string content,
+            string? tags,
+            string? author,
+            DateTimeOffset createdAt,
+            ArticleStatus status,
+            DateTimeOffset? publishedAt = null,
+            DateTimeOffset? archivedAt = null)
+        {
+            var article = KnowledgeArticle.Create(
+                $"KB-{year:0000}-{sequence:0000}",
+                title, category, summary, content, tags, author);
+            article.CreatedAt = createdAt;
+            article.ModifiedAt = createdAt;
+            if (status is ArticleStatus.Published or ArticleStatus.Archived)
+                article.Publish(publishedAt ?? createdAt.AddHours(2));
+            if (status == ArticleStatus.Archived)
+                article.Archive(archivedAt ?? article.PublishedAt!.Value.AddDays(14));
+            article.ModifiedAt = status switch
+            {
+                ArticleStatus.Published => article.PublishedAt,
+                ArticleStatus.Archived => article.ArchivedAt,
+                _ => article.CreatedAt
+            };
+            db.KnowledgeArticles.Add(article);
+            return article;
+        }
+
+        // Eight articles: 4 Published, 2 Draft and 2 Archived.
+        AddArticle(1, "How to report a water leak in your unit", "Maintenance",
+            "Steps residents should follow when they spot a leak, including how to isolate the supply and what details to include in a ticket.",
+            "If you notice a leak inside your unit, first turn off the nearest isolation valve. This is usually located under the kitchen sink or next to the water heater.\n\nOnce the flow has stopped, raise a ticket through the resident portal or call the help desk. Include your block and unit number, the exact location of the leak, and whether water is reaching electrical fittings.\n\nKeep clear of standing water near sockets and do not attempt repairs to shared pipework yourself. The maintenance team will confirm an appointment and record the resolution against your ticket.",
+            "water, leak, maintenance, resident", "Neema Kessy",
+            At(anchor.AddDays(-40), 9), ArticleStatus.Published, At(anchor.AddDays(-39), 10));
+
+        AddArticle(2, "Understanding your service charge statement", "Billing",
+            "A plain-language guide to the sections of the estate service charge statement and the dates that matter.",
+            "Your service charge statement is issued every quarter and covers security, landscaping, waste collection, common-area cleaning and planned maintenance.\n\nEach line shows the budgeted amount for the period and any adjustment carried over from the previous quarter. Payments are due within 21 days of the statement date.\n\nIf a line item looks unfamiliar, open a billing ticket and quote the statement reference. The finance desk will explain the charge or correct the statement where needed.",
+            "billing, service charge, statement", "Neema Kessy",
+            At(anchor.AddDays(-30), 9), ArticleStatus.Published, At(anchor.AddDays(-28), 11));
+
+        AddArticle(3, "Booking the estate clubhouse for private events", "Amenities",
+            "How residents reserve the clubhouse, the current hourly rates and the house rules for events.",
+            "Residents can reserve the clubhouse for private events by submitting a booking request through the help desk at least seven days in advance.\n\nInclude the event date, start and finish times, expected guest count and any catering requirements. The residents' rate applies to bookings made by an owner or tenant with an active account.\n\nBookings finish by 22:30 and amplified music must be switched off by 22:00. A refundable cleaning deposit is added to the invoice and released after the post-event inspection.",
+            "clubhouse, booking, amenities, events", "Neema Kessy",
+            At(anchor.AddDays(-18), 9), ArticleStatus.Published, At(anchor.AddDays(-17), 15));
+
+        AddArticle(4, "Handover checklist for new plot owners", "Handover",
+            "What to check and bring to your plot handover appointment so the certificate can be signed the same day.",
+            "Before your handover appointment, confirm that the final instalment has cleared and that your identification matches the sale contract.\n\nDuring the inspection, check the boundary pegs, access gate, water meter and electricity connection point against the site plan. Note any defects on the handover checklist and photograph them before signing.\n\nThe handover certificate is issued once the checklist is agreed. Keep a copy together with your title documents and any utility account numbers provided on the day.",
+            "handover, plot, checklist, documents", "Neema Kessy",
+            At(anchor.AddDays(-10), 9), ArticleStatus.Published, At(anchor.AddDays(-9), 12));
+
+        AddArticle(5, "Resetting your resident portal password", "Portal",
+            "Draft guide covering the portal password reset flow and common sign-in issues.",
+            "Open the resident portal sign-in page and select the forgotten password link. Enter the email address registered with the estate office and a reset code will be sent to that address.\n\nThe reset code is valid for 30 minutes. Choose a password with at least eight characters and avoid reusing the password from your personal email account.\n\nIf the email does not arrive, check the spam folder and confirm with the help desk that your preferred address is on file.",
+            "portal, password, sign-in", "Neema Kessy",
+            At(anchor.AddDays(-5), 10), ArticleStatus.Draft);
+
+        AddArticle(6, "Seasonal garden irrigation guidelines", "Landscaping",
+            "Draft guidance for residents on watering schedules during the dry season and reporting irrigation faults.",
+            "During the dry season, established gardens should be watered early in the morning or after sunset to reduce evaporation.\n\nResidents with shared irrigation lines should follow the estate watering calendar, which rotates zones between 05:00 and 07:00. Hand watering of pots and young trees is permitted outside these hours.\n\nReport broken sprinklers or leaking valves through the help desk so the landscaping team can add them to the weekly repair run.",
+            "landscaping, garden, irrigation", "Baraka Mwita",
+            At(anchor.AddDays(-2), 11), ArticleStatus.Draft);
+
+        AddArticle(7, "Old visitor parking permit process", "Security",
+            "Retired process for paper visitor parking permits, superseded by the resident portal visitor register.",
+            "Visitor parking permits were previously issued as paper slips at the security gate. Residents had to collect a permit book from the estate office each month.\n\nThis process has been replaced. Visitors are now registered through the resident portal visitor register, which notifies the gatehouse automatically.\n\nThis article is retained for reference only and must not be used when briefing new security staff.",
+            "security, parking, visitor, retired", "Neema Kessy",
+            At(anchor.AddDays(-60), 9), ArticleStatus.Archived,
+            At(anchor.AddDays(-59), 10), At(anchor.AddDays(-15), 16));
+
+        AddArticle(8, "2025 festive season waste collection schedule", "Waste",
+            "Archived waste collection timetable for the 2025 festive period.",
+            "Waste collection operated on a revised timetable during the 2025 festive season, with no collections on public holidays and a double collection on the following Saturday.\n\nResidents were asked to place bins at the collection point by 06:30 and to keep recyclables separate from general waste.\n\nThe normal weekday schedule resumed at the start of January. This timetable no longer applies.",
+            "waste, collection, schedule, archived", "Baraka Mwita",
+            At(anchor.AddDays(-90), 9), ArticleStatus.Archived,
+            At(anchor.AddDays(-88), 10), At(anchor.AddDays(-20), 14));
 
         await db.SaveChangesAsync(ct);
     }

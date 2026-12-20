@@ -4,12 +4,13 @@ A working, modular real-estate platform built with **ASP.NET Core Web API (.NET 
 standalone **Blazor WebAssembly** client. The product name, theme, roles, permissions and
 per-user module access are configuration, not code.
 
-The repository currently implements fifteen full business modules — **Properties**, **CRM**,
+The repository currently implements sixteen full business modules — **Properties**, **CRM**,
 **Customers**, **Sales / Revenue Operations**, **Accounting**, **Procurement**, **Inventory**,
 **Investment**, **Budgeting**, **Assets**, **People / HR**, **Documents**, **Messaging**,
-**Marketing** and **Workspace** — plus the **Administration** core (users, roles, permissions,
-branding, audit). The remaining three modules exist in the module catalogue, permission
-catalogue and navigation, and are routed to a roadmap screen until they are built.
+**Marketing**, **Workspace** and **Help Desk** — plus the **Administration** core (users, roles,
+permissions, branding, audit). The remaining two modules (Reports and Settings) exist in the
+module catalogue, permission catalogue and navigation, and are routed to a roadmap screen until
+they are built.
 
 The full business requirements document is in [`docs/BRD.md`](docs/BRD.md).
 
@@ -36,8 +37,9 @@ dotnet run --launch-profile http
 
 On first start the API applies EF Core migrations and seeds the module catalogue, permissions,
 roles, branding, demo users and demo estate, CRM, customer, sales, accounting, procurement,
-inventory, investment, budgeting, asset, people, document, messaging, marketing and workspace
-data. The seeder is idempotent and removes obsolete permission codes it previously seeded.
+inventory, investment, budgeting, asset, people, document, messaging, marketing, workspace and
+help desk data. The seeder is idempotent and removes obsolete permission codes it previously
+seeded.
 
 ### Run the client
 
@@ -72,6 +74,7 @@ Demo accounts use the password **`Admin#12345`** unless the table states otherwi
 | `messaging@rems.local` | Messaging Officer | `messaging` |
 | `marketing@rems.local` | Marketing Officer | `marketing` |
 | `workspace@rems.local` | Workspace Manager | `workspace` |
+| `helpdesk@rems.local` | Help Desk Manager | `helpdesk` |
 | `care@rems.local` | Sales Representative (module-scoped) | `customers` only — password **`Care#12345`** |
 
 Sign in as `sales@rems.local` to see the revenue desk: Properties, CRM and Sales appear, while
@@ -115,14 +118,19 @@ and top campaigns, latest activity and the app module list.
 workspace manager can run projects, tasks, snags and site diaries and watch the workspace
 dashboard while marketing, messaging and other module APIs return **403**. Its home dashboard is
 also role-rich, and `estate@rems.local` sees the same Workspace tools alongside Properties.
-Marketing dashboards take priority over Workspace when a user has both; everyone else keeps the
-generic platform dashboard.
+
+`helpdesk@rems.local` (Neema Kessy, Help Desk Manager) is the service desk: only Help Desk appears
+in navigation, so the manager can log and run tickets through their lifecycle, maintain the
+knowledge base and record customer satisfaction while marketing, messaging and other module APIs
+return **403**. The home dashboard priority is Marketing, then Workspace, then Help Desk; everyone
+else keeps the generic platform dashboard.
 
 The seeder also creates six demo customers (individuals and a company), KYC documents,
 interactions, a linked reservation and a converted CRM lead so the 360° view has real data. It
 also seeds five marketing audiences and ten campaigns across completed, active, scheduled, draft
-and cancelled states, plus six workspace projects, fourteen tasks, twelve snags and eight site
-diaries across active, planned, on-hold, completed and cancelled work.
+and cancelled states, six workspace projects, fourteen tasks, twelve snags and eight site diaries
+across active, planned, on-hold, completed and cancelled work, and twelve support tickets, eight
+knowledge articles and four customer satisfaction responses for the help desk.
 
 ---
 
@@ -157,6 +165,7 @@ rems/
 │  ├─ Rems.Modules.Messaging/     # message templates, outbox composition, delivery tracking, dashboard
 │  ├─ Rems.Modules.Marketing/     # audiences, campaigns, lifecycle workflow, attribution, dashboard
 │  ├─ Rems.Modules.Workspace/     # projects, tasks, snags, site diaries, lifecycle workflow, dashboard
+│  ├─ Rems.Modules.HelpDesk/      # tickets, SLA tracking, knowledge base, CSAT, help desk dashboard
 │  ├─ Rems.Api/                   # minimal API host, JWT, CORS, OpenAPI/Scalar, exception mapping
 │  └─ Rems.Web/                   # Blazor WASM UI, design system, pages, API client
 └─ tests/
@@ -167,7 +176,7 @@ rems/
 ### Dependency direction
 
 ```
-SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing, Workspace)
+SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing, Workspace, Help Desk)
                      ↑
                 Infrastructure
                      ↑
@@ -581,6 +590,47 @@ module-assignment policy. The client applies the colours at runtime through CSS 
   complete, reopen), `workspace.snags.*` (read, create, update, start, resolve, close, reopen),
   `workspace.diaries.*` (read, create, update, delete) and `workspace.dashboard.read`
 
+### Help Desk (`/helpdesk`, schema `helpdesk`)
+
+- Support tickets (`TKT-YYYY-####`) with subject, description, category, priority (`Low`,
+  `Medium`, `High`, `Critical`), channel (`Email`, `Phone`, `Portal`, `WalkIn`), requester name
+  and email, and optional assignee; new tickets start New with response and resolution deadlines
+  derived from the SLA policy (2h/4h/8h/24h response and 8h/24h/48h/72h resolution for
+  Critical/High/Medium/Low) and stored on the ticket
+- Ticket lifecycle `New → InProgress → Pending → InProgress → Resolved → Closed`, with Pending
+  requiring a reason of at most 300 characters, Resolve requiring a resolution summary of at most
+  1000 characters, Close allowed from Resolved, Reopen from Resolved or Closed back to InProgress
+  and Cancel from New, InProgress or Pending with an optional reason; Closed and Cancelled tickets
+  are locked from editing, and changing priority on an open ticket recalculates the response
+  deadline only when no first response exists and always recalculates the resolution deadline
+- SLA state is derived per ticket: Cancelled is Closed; Resolved or Closed is Met when resolved on
+  or before the resolution deadline, otherwise Breached; open tickets are Breached when the
+  response deadline has passed without a first response or the resolution deadline has passed,
+  otherwise On track
+- Knowledge articles (`KB-YYYY-####`) with title, category, author, summary, content and tags;
+  new articles start Draft; Draft can be published, Published can be archived, Archived can be
+  republished to Published, and archived articles must be republished before editing
+- Customer satisfaction (CSAT) responses recorded once per resolved or closed ticket with a
+  rating from 1 to 5, optional comment of at most 600 characters and optional submitted-by of at
+  most 120 characters; responses are immutable and duplicates are rejected with a 409 conflict
+- Help desk dashboard with live totals for tickets by status and priority, monthly ticket volume,
+  open SLA breaches and compliance rate, knowledge article counts by status, CSAT average and
+  satisfaction rate (rating 4 or 5) and CSAT by rating; charts use donut/bar/line with toggles;
+  mini tables show recent tickets and priority open tickets
+- Tabbed UI: Overview, Tickets, Knowledge base and CSAT, with single-line search and
+  status/priority/channel or rating filters, five-column tables with a View action, ticket and
+  article lifecycle modals with inline pending/resolve/cancel panels and an archived-article edit
+  lock, ticket detail with CSAT summary and record-feedback shortcut, CSAT detail with ticket
+  navigation, and an eligible-ticket CSAT form that surfaces duplicate and state errors
+- Permissions are split per sub-area: `helpdesk.tickets.*` (read, create, update, start, pend,
+  resume, resolve, close, reopen, cancel), `helpdesk.knowledge.*` (read, create, update, publish,
+  archive), `helpdesk.csat.*` (read, record) and `helpdesk.dashboard.read`
+- Seeded demo data covers all ticket statuses (twelve tickets, six open including one open
+  response breach, two resolved and three closed with four SLA met and one breached, one
+  cancelled), eight knowledge articles (four Published, two Draft, two Archived) and four CSAT
+  responses; closed ticket `TKT-2026-0011` is left without feedback so CSAT recording can be
+  demonstrated
+
 ### Role-aware home dashboard
 
 The `/` home dashboard is tailored to role accounts instead of showing a sparse generic page:
@@ -592,14 +642,19 @@ The `/` home dashboard is tailored to role accounts instead of showing a sparse 
 - Accounts without Marketing that have Workspace and `workspace.dashboard.read` get the workspace
   view: four stat cards in one row (active projects, open tasks, open snags, site diaries), four
   charts, recent projects and priority snags tables, and latest activity
+- Accounts without Marketing or Workspace that have Help Desk and `helpdesk.dashboard.read` get
+  the help desk view: four stat cards in one row (open tickets, open SLA breaches, published
+  articles, CSAT score), status, priority, monthly volume and CSAT rating charts, recent and
+  priority ticket tables, and latest activity
 - Every other account keeps the existing generic dashboard; stat cards always sit four per row
 
 ### Module catalogue
 
 `core`, `properties`, `crm`, `customers`, `sales`, `accounting`, `procurement`, `inventory`,
 `investment`, `budgeting`, `assets`, `hr`, `documents`, `messaging`, `marketing`, `workspace`,
-`helpdesk`, `reports`, `settings` — 19 modules in total. Fifteen business modules plus the core
-are implemented; the other three are visible only when granted and lead to a roadmap screen.
+`helpdesk`, `reports`, `settings` — 19 modules in total. Sixteen business modules plus the core
+are implemented; the other two (Reports and Settings) are visible only when granted and lead to a
+roadmap screen.
 
 ---
 
@@ -629,6 +684,7 @@ are implemented; the other three are visible only when granted and lead to a roa
 | Messaging | `/api/v1/messaging/dashboard`, `/templates`, `/templates/options`, `/templates/{id}`, `/templates/{id}/status`, `/messages`, `/messages/{id}`, `/messages/{id}/send`, `/messages/{id}/fail`, `/messages/{id}/retry`, `/messages/{id}/cancel` |
 | Marketing | `/api/v1/marketing/dashboard`, `/audiences`, `/audiences/options`, `/audiences/{id}`, `/audiences/{id}/status`, `/campaigns`, `/campaigns/{id}`, `/campaigns/{id}/schedule`, `/campaigns/{id}/start`, `/campaigns/{id}/complete`, `/campaigns/{id}/cancel`, `/campaigns/{id}/results` |
 | Workspace | `/api/v1/workspace/dashboard`, `/projects`, `/projects/options`, `/projects/{id}`, `/projects/{id}/activate`, `/hold`, `/resume`, `/complete`, `/cancel`, `/tasks`, `/tasks/{id}`, `/tasks/{id}/start`, `/block`, `/unblock`, `/complete`, `/reopen`, `/snags`, `/snags/{id}`, `/snags/{id}/start`, `/resolve`, `/close`, `/reopen`, `/diaries`, `/diaries/{id}` |
+| Help Desk | `/api/v1/helpdesk/dashboard`, `/tickets`, `/tickets/{id}`, `/tickets/{id}/start`, `/pend`, `/resume`, `/resolve`, `/close`, `/reopen`, `/cancel`, `/knowledge`, `/knowledge/{id}`, `/knowledge/{id}/publish`, `/archive`, `/csat`, `/csat/eligible-tickets` |
 
 All list endpoints are paginated (`page`, `pageSize`, `search`, module-specific filters).
 
@@ -668,8 +724,13 @@ draft-or-scheduled-only editing, schedule/start/complete/cancel lifecycle guards
 reasons and results capture guards), workspace project/task/snag/diary invariants (generated
 number format and field validation, date and budget guards, project activate/hold/resume/complete/
 cancel guards, task start/block/unblock/complete/reopen guards, snag start/resolve/close/reopen
-guards with required resolution notes, diary validation and workflow), and
-EF Core aggregate-child tracking (new status-history, reservation-extension, KYC, instalment,
+guards with required resolution notes, diary validation and workflow), help desk ticket, SLA,
+knowledge article and CSAT invariants (generated numbers, ticket field and requester validation,
+start/pend/resume/resolve/close/reopen/cancel guards, pending reason and resolution summary,
+priority change recalculating SLA deadlines only on open tickets, derived SLA states including
+met/breached/on-track/cancelled, article publish/archive/republish and archived edit lock, CSAT
+rating/comment/submitted-by validation, one response per ticket and resolved/closed-only rule),
+and EF Core aggregate-child tracking (new status-history, reservation-extension, KYC, instalment,
 purchase-order-line, receipt-line and message-delivery-event rows are inserted, never updated). The architecture tests enforce:
 
 - SharedKernel has no platform dependencies
@@ -722,8 +783,8 @@ current key is committed only so the demo runs out of the box.
 - **Multitenancy is out of scope** for this phase; the data model is single-organisation.
 - One shared `RemsDbContext` is used; module schemas keep boundaries enforceable and a split
   into per-module contexts remains possible without changing handlers.
-- Three catalogue modules are planned, not built. They are navigable to a roadmap page and
-  their permissions can already be granted.
+- Two catalogue modules (Reports and Settings) are planned, not built. They are navigable to a
+  roadmap page and their permissions can already be granted.
 - Automated instalment invoicing from sales contracts, revenue-recognition schedules, the
   configurable approval engine, contract amendments, cancellations/refunds, document
   generation/e-signature, bank reconciliation, title transfer, handover and commissions are
@@ -759,6 +820,11 @@ current key is committed only so the demo runs out of the box.
   snag photos/attachments, RFIs, submittals, variations and contractor billing are deliberately
   deferred; the project register, task board, snag lifecycle, site diaries and workspace
   dashboard are complete.
+- Ticket attachments, email/portal ingestion, canned responses, agent routing and teams, SLA
+  business calendars and escalation alerts, knowledge review/approval workflow and article
+  feedback analytics, and automated CSAT survey dispatch are deliberately deferred; the ticket
+  lifecycle with SLA tracking, knowledge base, manual CSAT capture and help desk dashboard are
+  complete.
 - No git history is included; the repository is a plain working tree.
 
 ---

@@ -6,9 +6,9 @@
 |---|---|
 | **Document ID** | REMS-BRD-001 |
 | **Title** | Business Requirements Document — Real Estate Management System |
-| **Version** | 2.0 |
+| **Version** | 2.1 |
 | **Status** | Baseline |
-| **Date** | 18 December 2026 |
+| **Date** | 20 December 2026 |
 | **Product owner** | Product & Platform Office |
 | **Audience** | Executive sponsor, product owner, engineering, QA, operations, audit, implementation partners |
 | **Classification** | Internal |
@@ -32,6 +32,7 @@
 | 1.8 | 17 Dec 2026 | Product Office | Messaging delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 | 1.9 | 18 Dec 2026 | Product Office | Marketing delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 | 2.0 | 18 Dec 2026 | Product Office | Workspace delivered; marketing and workspace role home dashboards enriched; scope, module map, requirements, rules, data model, seed and API surface updated |
+| 2.1 | 20 Dec 2026 | Product Office | Help Desk delivered; SLA-tracked tickets, knowledge base, CSAT and help desk role home dashboard; scope, module map, requirements, rules, data model, seed and API surface updated |
 
 ### Approval
 
@@ -92,15 +93,18 @@ manager and an auditor see different applications built from the same product.
     attribution capture and a marketing dashboard.
 16. **Workspace** — project register, task board, snag lifecycle and site diaries with a
     workspace dashboard.
+17. **Help Desk** — SLA-tracked support tickets, knowledge base articles, customer
+    satisfaction capture and a help desk dashboard.
 
-The remaining three catalogue modules — Help Desk, Reports and Settings — are registered in the
-module and permission catalogues and are deliberately routed to a roadmap screen until they are
-built. Their permissions can already be composed into roles.
+The remaining two catalogue modules — Reports and Settings — are registered in the module and
+permission catalogues and are deliberately routed to a roadmap screen until they are built. Their
+permissions can already be composed into roles.
 
 The business outcome is a single source of truth in which **every plot, quotation, contract,
 instalment, stock movement, capital movement, asset and maintenance change, leave and timesheet
 decision, document version and review decision, customer interaction, project, task, snag, site
-diary and access change is attributable, permissioned and audited**.
+diary, ticket and SLA decision, knowledge article and CSAT response, and access change is
+attributable, permissioned and audited**.
 
 ---
 
@@ -187,6 +191,7 @@ slow approvals, failed audits and no executive visibility.
 | Messaging | Reusable templates, placeholder rendering, outbox composition, queued/sent/failed/cancelled delivery lifecycle with event history, messaging dashboard |
 | Marketing | Audiences, campaigns, campaign lifecycle and results capture, attribution, marketing dashboard |
 | Workspace | Projects, tasks, snags, site diaries, lifecycle workflows, workspace dashboard |
+| Help Desk | Support tickets, SLA tracking, ticket lifecycle workflow, knowledge base articles, customer satisfaction capture, help desk dashboard |
 | Security | Server-side module and permission enforcement, deny precedence, sensitive-field masking |
 | Audit | Hash-chained audit rows for every material change, with filters and verification |
 | UX | Responsive Blazor client, custom design system, white sidebar and card surfaces, teal/amber brand |
@@ -232,6 +237,9 @@ They are documented as roadmap items, not delivered behaviour.
 - Statutory payroll filing, payslips and payment instructions, tax and statutory deductions,
   benefit administration, recruitment and appraisal workflows, training records, roster and shift
   scheduling, and employee self-service for people / HR.
+- Ticket attachments, email and portal ingestion, canned responses, agent routing and teams, SLA
+  business calendars and escalation alerts, knowledge review/approval workflow and article
+  feedback analytics, and automated CSAT survey dispatch for help desk.
 
 ### 3.3 Out of scope — all phases
 
@@ -260,6 +268,7 @@ They are documented as roadmap items, not delivered behaviour.
 | Messaging is a separate vertical-slice module | Owns reusable templates, the outbox and delivery event history behind a narrow contract; live gateway dispatch, webhooks and campaigns can attach later without coupling other modules to messaging internals |
 | Marketing is a separate vertical-slice module | Owns audiences, campaigns, lifecycle evidence and attributed results behind a narrow contract; consent management, automation journeys and ad-platform integrations can attach later without coupling other modules to campaign internals |
 | Workspace is a separate vertical-slice module | Owns projects, tasks, snags and site diaries behind a narrow contract; scheduling, cost integration, attachments, variations and contractor workflows can attach later without coupling other modules to delivery internals |
+| Help Desk is a separate vertical-slice module | Owns tickets, SLA deadlines, knowledge articles and CSAT responses behind a narrow contract; ticket attachments, email/portal ingestion, routing, escalations, article review workflow and survey dispatch can attach later without coupling other modules to service-desk internals |
 
 ---
 
@@ -299,6 +308,7 @@ They are documented as roadmap items, not delivered behaviour.
 | **Messaging Officer** | Messaging | Maintain reusable templates, compose outbox messages, record delivery outcomes and monitor the queue |
 | **Marketing Officer** | Marketing | Maintain audiences, plan and run campaigns, record results and monitor attribution |
 | **Workspace Manager** | Workspace | Run projects, tasks, snags and site diaries and monitor delivery performance |
+| **Help Desk Manager** | Help Desk | Log and progress support tickets against SLA targets, maintain the knowledge base and capture customer satisfaction |
 | **Auditor** | Core (read) | Trace every change; verify hash chain; review access |
 | **System Administrator** | Core | Create users, compose roles, assign modules, configure branding |
 
@@ -308,7 +318,7 @@ They are documented as roadmap items, not delivered behaviour.
 |---|---|---|
 | `admin@rems.local` | Platform Administrator | All modules and permissions |
 | `sales@rems.local` | Sales Representative | CRM, Properties, Sales; Customers explicitly denied |
-| `estate@rems.local` | Estate Manager | Properties |
+| `estate@rems.local` | Estate Manager | Properties, Workspace |
 | `auditor@rems.local` | Auditor | Read-only catalogue plus audit |
 | `fund@rems.local` | Fund Manager | Investment only |
 | `budget@rems.local` | Budget Manager | Budgeting only |
@@ -318,6 +328,7 @@ They are documented as roadmap items, not delivered behaviour.
 | `messaging@rems.local` | Messaging Officer | Messaging only |
 | `marketing@rems.local` | Marketing Officer | Marketing only |
 | `workspace@rems.local` | Workspace Manager | Workspace only |
+| `helpdesk@rems.local` | Help Desk Manager | Help Desk only |
 | `care@rems.local` | Sales Representative with explicit allow-list | Customers only; sensitive fields masked by default |
 
 ---
@@ -356,7 +367,7 @@ financial agreement that binds the two.
 | 14 | Messaging | `messaging` | `messaging` | `/messaging` | Implemented |
 | 15 | Marketing | `marketing` | `marketing` | `/marketing` | Implemented |
 | 16 | Workspace | `workspace` | `workspace` | `/workspace` | Implemented |
-| 17 | Help Desk | `helpdesk` | future | `/helpdesk` | Planned |
+| 17 | Help Desk | `helpdesk` | `helpdesk` | `/helpdesk` | Implemented |
 | 18 | Reports | `reports` | future | `/reports` | Planned |
 | 19 | Settings | `settings` | future | `/settings` | Planned |
 
@@ -369,9 +380,9 @@ Blazor WebAssembly client
 ASP.NET Core Web API (minimal APIs, JWT)
         │
         ├── Core (identity, access, audit, dispatcher, dashboard)
-        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing, Workspace)
+        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing, Workspace, Help Desk)
         ├── Infrastructure (EF Core, Dapper, migrations, seeding, interceptors)
-        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr, documents, messaging, marketing, workspace)
+        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr, documents, messaging, marketing, workspace, helpdesk)
 ```
 
 - **Vertical slices**: each feature contains its command/query, validator, handler and DTOs.
@@ -1037,7 +1048,51 @@ variations and contractor workflows are deferred.
 | FR-WSP-032 | Permissions are split per sub-area: `workspace.projects.*` (read, create, update, activate, hold, resume, complete, cancel), `workspace.tasks.*` (read, create, update, start, block, complete, reopen), `workspace.snags.*` (read, create, update, start, resolve, close, reopen), `workspace.diaries.*` (read, create, update, delete) and `workspace.dashboard.read`. | Must | Implemented |
 | FR-WSP-033 | The home dashboard is role-aware: a user with Marketing and `marketing.dashboard.read` gets the marketing-rich home view (four stat cards, channel, spend and audience charts, recent/top campaigns, latest activity); otherwise a user with Workspace and `workspace.dashboard.read` gets the workspace-rich home view (four stat cards, four charts, recent projects, priority snags, latest activity); all other users keep the generic dashboard. Stat cards always sit four per row. | Must | Implemented |
 
-### 6.18 Audit and compliance
+### 6.18 Help Desk (`helpdesk`)
+
+Help Desk owns support tickets, their response and resolution SLA deadlines, knowledge base
+articles and customer satisfaction responses. It gives help desk managers one service desk for
+logging requests, progressing them through an SLA-aware lifecycle, publishing guidance and
+capturing feedback; ticket attachments, email and portal ingestion, canned responses, agent
+routing, SLA business calendars and escalations, article review workflow and automated survey
+dispatch are deferred.
+
+#### 6.18.1 Tickets and lifecycle
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-HLP-001 | Create a ticket with a generated `TKT-YYYY-####` number (next number for the year after the highest existing), subject (at most 240), required description (at most 4000), category (at most 80), priority (Low, Medium, High or Critical), channel (Email, Phone, Portal or WalkIn), requester name (at most 120), requester email (valid, at most 160) and optional assignee (at most 120); new tickets start New with response and resolution deadlines derived from the priority SLA policy and stored on the ticket; numbers are unique. | Must | Implemented |
+| FR-HLP-002 | Edit open tickets (New, In Progress or Pending): subject, description, category, priority, channel, requester name and email and assignee; Closed and Cancelled tickets are locked from editing. | Must | Implemented |
+| FR-HLP-003 | Move tickets through New → In Progress → Pending → In Progress → Resolved → Closed: Start requires New, Pend requires In Progress with a required reason of at most 300 characters, Resume requires Pending, Resolve requires In Progress with a required resolution summary of at most 1000 characters, Close requires Resolved, Reopen requires Resolved or Closed and returns the ticket to In Progress, and Cancel is allowed from New, In Progress or Pending with an optional reason of at most 300 characters. Record the first response, pending, resolved, closed and cancelled times and the pending, resolution and cancellation reasons; Closed and Cancelled are terminal. | Must | Implemented |
+| FR-HLP-004 | Ticket priority changes on an open ticket recalculate the stored response deadline only when no first response has been recorded, and always recalculate the resolution deadline from the ticket creation time; Resolved, Closed and Cancelled tickets are not recalculated. The first response time is set when a ticket is started or resolved/resumed as first activity where none exists. | Must | Implemented |
+| FR-HLP-005 | Derive each ticket's SLA state: Cancelled is Closed; Resolved or Closed is Met when the resolution time is on or before the resolution deadline, otherwise Breached; open tickets are Breached when the response deadline has passed without a first response or the resolution deadline has passed, otherwise On track. | Must | Implemented |
+| FR-HLP-006 | Ticket detail shows status, priority, SLA state, channel, category, requester, assignee, first response, response and resolution deadlines, lifecycle timestamps, description and the pending, resolution or cancellation reason, plus any CSAT response; footer actions reflect status and permissions. List tickets with search across number, subject, description, requester name, requester email and assignee plus status, priority and channel filters, showing ticket (subject, number, requester and category), priority, SLA state, status and a view action. | Must | Implemented |
+
+#### 6.18.2 Knowledge base
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-HLP-010 | Create a knowledge article with a generated `KB-YYYY-####` number (next number for the year after the highest existing), title (at most 200), category (at most 80), author (at most 120), optional summary (at most 600), required content (at most 8000) and optional tags (at most 240); new articles start Draft and numbers are unique. | Must | Implemented |
+| FR-HLP-011 | Edit Draft and Published articles' fields; Archived articles are locked from editing and return `helpdesk.article.locked` ("Archived articles must be republished before editing."). Move articles through Draft → Published → Archived and Archived or Draft → Published via Publish/republish; Archive is allowed only from Published; record published and archived times. | Must | Implemented |
+| FR-HLP-012 | Article detail shows status, category, author, summary, content, tags, published and archived times; footer actions reflect status and permissions. List articles with search across number, title, category, content, summary and tags plus a status filter, showing article (title, number and category), category, status, updated date and a view action. | Must | Implemented |
+
+#### 6.18.3 Customer satisfaction (CSAT)
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-HLP-020 | Record at most one CSAT response per ticket with a rating from 1 to 5, an optional comment of at most 600 characters and an optional submitted-by name of at most 120 characters; responses are immutable once recorded and duplicates are rejected with a conflict ("Feedback has already been recorded for this ticket.") backed by a unique database index. | Must | Implemented |
+| FR-HLP-021 | CSAT can be recorded only for Resolved or Closed tickets; other statuses are rejected with `helpdesk.csat.ticket_state` ("Feedback can only be recorded for resolved or closed tickets."). Eligible tickets are resolved or closed tickets without an existing response; the CSAT list supports search across ticket number, subject, comment and submitted-by plus a rating filter, showing ticket, rating, comment, submitted-by and a view action. | Must | Implemented |
+
+#### 6.18.4 Dashboard, home dashboard and access
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-HLP-030 | The help desk dashboard derives live totals: tickets (total, open, new, in progress, pending, resolved, closed, cancelled, critical open), open SLA breaches, SLA met and breached tickets, SLA compliance rate, articles (total, published, draft, archived), CSAT responses, average score, satisfied responses and satisfaction rate; charts show tickets by status, tickets by priority (line-first), tickets created by month for the current calendar year and CSAT by rating, each as donut/bar/line or bar/line with toggles; tables show recent tickets (five most recently updated) and priority tickets (five open tickets by priority descending then resolution due date ascending). | Must | Implemented |
+| FR-HLP-031 | The UI has Overview, Tickets, Knowledge base and CSAT tabs; four stat cards sit on one row, dashboard cards use two per row, filter toolbars stay on one line and five-column tables fit without horizontal scrolling; lifecycle and form modals validate in the browser, show inline pending/resolve/cancel panels and reflect permissions. | Should | Implemented |
+| FR-HLP-032 | Permissions are split per sub-area: `helpdesk.tickets.*` (read, create, update, start, pend, resume, resolve, close, reopen, cancel), `helpdesk.knowledge.*` (read, create, update, publish, archive), `helpdesk.csat.*` (read, record) and `helpdesk.dashboard.read`. | Must | Implemented |
+| FR-HLP-033 | The role-aware home dashboard prioritises a user with Help Desk and `helpdesk.dashboard.read` when they do not have the marketing or workspace rich views: the help desk home view shows four stat cards in one row (open tickets, open SLA breaches, published articles, CSAT score), four charts (ticket status, priority, monthly volume, CSAT rating), recent and priority ticket tables and latest activity; all home views keep stat cards four per row. | Must | Implemented |
+
+### 6.19 Audit and compliance
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -1051,7 +1106,7 @@ variations and contractor workflows are deferred.
 | FR-AUD-008 | Domain events are written to an outbox in the same transaction as the change. | Should | Implemented |
 | FR-AUD-009 | Audit retention and legal hold policies are configurable. | Could | Planned |
 
-### 6.19 Reporting and analytics
+### 6.20 Reporting and analytics
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -1063,19 +1118,19 @@ variations and contractor workflows are deferred.
 | FR-RPT-006 | Saved report views, scheduling and a KPI library. | Could | Planned |
 | FR-RPT-007 | Collections ageing, cancellation analysis, discount analysis, price realisation and backlog reports. | Should | Planned |
 
-### 6.20 Future modules
+### 6.21 Future modules
 
-The remaining three modules are represented in the catalogue with names, short codes, routes,
-descriptions and baseline permissions. Selecting one when granted routes to a roadmap screen.
-Each will be delivered as a vertical-slice module with its own schema, contract and audit trail.
+The remaining two modules (Reports and Settings) are represented in the catalogue with names,
+short codes, routes, descriptions and baseline permissions. Selecting one when granted routes to a
+roadmap screen. Each will be delivered as a vertical-slice module with its own schema, contract
+and audit trail.
 
 | Module | First-release intent (roadmap) |
 |---|---|
-| Help Desk | Tickets, SLA, knowledge base, CSAT |
 | Reports | KPI library, saved views, scheduled exports, board packs |
 | Settings | Lookups, sequences, custom fields, localisation |
 
-### 6.21 User experience requirements
+### 6.22 User experience requirements
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -1456,6 +1511,58 @@ changes. Every approval step must capture actor, decision, time, comment and evi
    `workspace.snag.*` and `workspace.diary.*` and are surfaced to the client through the standard
    exception mapping.
 
+### 7.16 Help Desk rules
+
+1. Ticket and knowledge article numbers (`TKT-YYYY-####`, `KB-YYYY-####`) are generated from the
+   highest existing number with the same year prefix plus one. Numbers are unique and immutable.
+2. A ticket requires a subject of at most 240 characters, a description of at most 4000
+   characters, a category of at most 80, a priority (Low, Medium, High or Critical), a channel
+   (Email, Phone, Portal or WalkIn), a requester name of at most 120 characters and a valid
+   requester email of at most 160 characters; the assignee is optional and at most 120
+   characters. New tickets start New with the first response and resolved times unset.
+3. Only New, In Progress or Pending tickets can be edited; Closed and Cancelled tickets are
+   locked. Start requires New; Pend requires In Progress and a reason of at most 300 characters;
+   Resume requires Pending and clears the pending reason; Resolve requires In Progress and a
+   resolution summary of at most 1000 characters; Close requires Resolved; Reopen requires
+   Resolved or Closed and returns the ticket to In Progress; Cancel is allowed from New, In
+   Progress or Pending with an optional reason of at most 300 characters (blank defaults to
+   "Cancelled by user."). Closed and Cancelled are terminal. The first response time is recorded
+   on the first response activity (start, resume, resolve) when not already set.
+4. SLA policy: response deadlines are 2 hours (Critical), 4 hours (High), 8 hours (Medium) and 24
+   hours (Low); resolution deadlines are 8 hours (Critical), 24 hours (High), 48 hours (Medium)
+   and 72 hours (Low) from ticket creation. Deadlines are stored on the ticket. Changing priority
+   on an open ticket recalculates the response deadline only when no first response exists and
+   always recalculates the resolution deadline from the creation time; Resolved, Closed and
+   Cancelled tickets are never recalculated.
+5. SLA state is derived per ticket, never stored: Cancelled is "Closed"; Resolved or Closed is
+   "Met" when resolved on or before the resolution deadline, otherwise "Breached"; an open ticket
+   is "Breached" when the response deadline has passed with no first response or the resolution
+   deadline has passed, otherwise "On track".
+6. A knowledge article requires a title of at most 200 characters, a category of at most 80, an
+   author of at most 120, a summary of at most 600 and content of at most 8000 characters; tags
+   are optional and at most 240 characters. New articles start Draft. Publish moves Draft or
+   Archived to Published and records the published time; Archive requires Published, records the
+   archived time and locks editing; Archived articles must be republished before editing
+   (`helpdesk.article.locked`, "Archived articles must be republished before editing.").
+7. CSAT is recorded at most once per ticket for a Resolved or Closed ticket only, with a rating
+   from 1 to 5, an optional comment of at most 600 characters and an optional submitted-by name
+   of at most 120 characters. Responses are immutable; a duplicate is rejected with a conflict
+   ("Feedback has already been recorded for this ticket.") enforced in the domain and by a unique
+   database index; other ticket states return `helpdesk.csat.ticket_state` ("Feedback can only be
+   recorded for resolved or closed tickets.").
+8. Dashboard figures and charts are derived live, never stored. The active SLA universe excludes
+   Cancelled tickets; SLA met and breached counts use the derived SLA state; open SLA breaches
+   count open tickets whose derived SLA state is Breached; SLA compliance rate is
+   met ÷ (met + breached) × 100 rounded to one decimal place. CSAT satisfied means rating 4 or 5
+   and satisfaction rate is satisfied ÷ responses × 100 rounded to one decimal place; average
+   score is rounded to two decimal places. Recent tickets are the five most recently updated
+   (falling back to creation time, then number descending); priority tickets are five open
+   tickets ordered by priority descending, resolution due date ascending, then number. Monthly
+   ticket volume counts tickets created in the current calendar year across all twelve months.
+9. Domain error codes are prefixed `helpdesk.ticket.*`, `helpdesk.article.*` and
+   `helpdesk.csat.*` (`helpdesk.article.locked`, `helpdesk.csat.ticket_state`) and are surfaced to
+   the client through the standard exception mapping.
+
 ---
 
 ## 8. Data requirements
@@ -1481,6 +1588,7 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 | `messaging` | Messaging | Message templates, outbox messages and delivery events |
 | `marketing` | Marketing | Marketing audiences and campaigns |
 | `workspace` | Workspace | Delivery projects, tasks, snags and site diaries |
+| `helpdesk` | Help Desk | Support tickets, knowledge articles and CSAT responses |
 
 No module writes another module's tables directly. Cross-module reads use Dapper projections or
 core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
@@ -1639,7 +1747,15 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | `Snag` | Number, project, title, description, location, raised by, assignee, severity, raised and due dates, status, resolution notes, resolved/closed times |
 | `SiteDiary` | Number, project, entry date, weather, workforce count, work done, issues, author |
 
-### 8.18 Numbering
+### 8.18 Help Desk entities
+
+| Entity | Key attributes |
+|---|---|
+| `SupportTicket` | Number, subject, description, category, priority, channel, requester name and email, assignee, status, first responded time, response and resolution deadlines, pending reason, resolution summary, cancel reason, pending/resolved/closed/cancelled times |
+| `KnowledgeArticle` | Number, title, category, author, summary, content, tags, status, published and archived times |
+| `CsatResponse` | Ticket, rating, comment, submitted-by, submitted time (unique per ticket, immutable) |
+
+### 8.19 Numbering
 
 | Record | Format | Generation |
 |---|---|---|
@@ -1672,11 +1788,13 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | Project task | `TSK-YYYY-####` | Per year, next number after the highest existing |
 | Snag | `SNG-YYYY-####` | Per year, next number after the highest existing |
 | Site diary | `SD-YYYY-####` | Per year, next number after the highest existing |
+| Ticket | `TKT-YYYY-####` | Per year, next number after the highest existing |
+| Knowledge article | `KB-YYYY-####` | Per year, next number after the highest existing |
 | Reservation | Module-defined reference | Per organisation |
 
 Numbers are immutable, unique and never reused, including after cancellation.
 
-### 8.19 Audit and history
+### 8.20 Audit and history
 
 - Every change writes an audit row through a `SaveChangesInterceptor`.
 - Rows include `PrevHash` and `RowHash`; the next row's previous hash must equal the prior row's
@@ -1686,11 +1804,12 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Audit rows are append-only; no update or delete path exists in the application.
 - Plot status history, KYC decisions, payment receipts, contract lifecycle timestamps, leave
   and timesheet decisions, document versions and review decisions, message delivery events,
-  campaign lifecycle timestamps with cancellation reasons, and project, task and snag lifecycle
-  timestamps with cancellation, blocked and resolution reasons provide business-level history in
-  addition to the audit chain.
+  campaign lifecycle timestamps with cancellation reasons, project, task and snag lifecycle
+  timestamps with cancellation, blocked and resolution reasons, and ticket lifecycle timestamps
+  with SLA deadlines, pending, resolution and cancellation reasons, knowledge publish/archive
+  times and CSAT responses provide business-level history in addition to the audit chain.
 
-### 8.20 Concurrency and integrity
+### 8.21 Concurrency and integrity
 
 - Aggregate roots carry a row version for optimistic concurrency.
 - Unique filtered indexes prevent a second live contract for the same plot.
@@ -1700,7 +1819,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Transactions cover multi-table writes (contract + lines, plan + instalments, payment +
   receipt).
 
-### 8.21 Sensitive data
+### 8.22 Sensitive data
 
 | Data | At rest | In API | In audit |
 |---|---|---|---|
@@ -1710,7 +1829,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 | Password | ASP.NET Core password hash | Never returned | Never logged |
 | JWT signing key | Configuration/secret store | Never returned | Never logged |
 
-### 8.22 Retention
+### 8.23 Retention
 
 - Business records (contracts, payments, KYC decisions, audit) are retained for the statutory
   period defined by the organisation, with legal hold support planned.
@@ -1869,11 +1988,13 @@ auditable.
 | Messaging dashboard | Total, queued, sent, failed and cancelled messages, template and active-template counts, messages by channel, messages by month, recent messages, open queue |
 | Marketing dashboard | Total, active and completed campaigns, total and active audiences, total budget and spend, leads, conversions, attributed revenue, campaigns by channel, spend by month, recent campaigns, top campaigns |
 | Workspace dashboard | Total, planned, active, on-hold and completed projects, total and active project budget, total, open, blocked and completed tasks, total, open, resolved and critical snags, total and this-month site diaries, projects by status, tasks by status, open snags by severity, site diaries by month, recent projects, priority snags |
+| Help Desk dashboard | Total, open, new, in-progress, pending, resolved, closed and cancelled tickets, critical open tickets, open SLA breaches, SLA met/breached tickets, SLA compliance rate, knowledge articles (total, published, draft, archived), CSAT responses, average score, satisfied responses, satisfaction rate, tickets by status, tickets by priority, tickets created by month, CSAT by rating, recent tickets, priority tickets |
 
 The `/` home dashboard is role-aware: a user with Marketing and `marketing.dashboard.read`
 receives the marketing dashboard view, otherwise a user with Workspace and
-`workspace.dashboard.read` receives the workspace dashboard view, and every other user keeps the
-generic platform dashboard. All home views show four stat cards in one row.
+`workspace.dashboard.read` receives the workspace dashboard view, otherwise a user with Help Desk
+and `helpdesk.dashboard.read` receives the help desk dashboard view, and every other user keeps
+the generic platform dashboard. All home views show four stat cards in one row.
 
 ### 11.2 KPI definitions (Phase 1)
 
@@ -1908,6 +2029,13 @@ generic platform dashboard. All home views show four stat cards in one row.
 | Open tasks | Workspace tasks whose status is To do, In progress or Blocked |
 | Open snags | Snags in Open or In progress status |
 | Site diaries (this month) | Site diary entries whose entry date falls in the current calendar month |
+| Open tickets | Tickets in New, In progress or Pending status |
+| Open SLA breaches | Open tickets whose derived SLA state is Breached |
+| SLA compliance rate | SLA met tickets ÷ (met + breached tickets) × 100, excluding Cancelled, rounded to one decimal place |
+| SLA met / breached tickets | Resolved or Closed tickets resolved on or before the resolution deadline (met) or after it (breached), using the derived SLA state |
+| CSAT average | Mean rating across all recorded CSAT responses, rounded to two decimal places |
+| CSAT satisfaction rate | Responses rated 4 or 5 ÷ all responses × 100, rounded to one decimal place |
+| Published articles | Knowledge articles in Published status |
 
 ### 11.3 Planned reports
 
@@ -2147,7 +2275,20 @@ generic platform dashboard. All home views show four stat cards in one row.
 - [x] A workspace manager can use Workspace while marketing, messaging and other module APIs return 403; marketing officers and estate managers receive the matching 403 responses, and the role-aware home dashboard shows rich marketing or workspace views with four stat cards in one row.
 - [x] The audit trail records project, task, snag and site diary changes and lifecycle transitions.
 
-### 16.14 Non-functional exit criteria
+### 16.14 Help Desk
+
+- [x] A ticket can be created with a generated `TKT-` number, validated fields and stored response and resolution deadlines derived from the priority SLA policy; new tickets start New.
+- [x] Tickets can be edited only while open, move through the full lifecycle with required pending reason and resolution summary, reopen from Resolved or Closed, cancel with an optional reason, and lock editing on Closed and Cancelled.
+- [x] Priority changes on an open ticket recalculate the response deadline only when no first response exists and always recalculate the resolution deadline; resolved, closed and cancelled tickets are not recalculated.
+- [x] Derived SLA state reports On track, Breached, Met, Closed (Cancelled) as specified, including overdue open response and resolution breaches.
+- [x] Knowledge articles receive a generated `KB-` number, start Draft, publish, archive and republish; archived articles are locked from editing with the republish-required message.
+- [x] CSAT can be recorded once per resolved or closed ticket with rating 1–5, comment and submitted-by limits; duplicates return 409 and non-resolved/closed tickets return `helpdesk.csat.ticket_state`.
+- [x] The help desk dashboard shows ticket status, priority, monthly volume and CSAT rating charts plus recent and priority ticket tables and all derived totals.
+- [x] The Overview, Tickets, Knowledge base and CSAT tabs fit without horizontal scrolling, keep filter toolbars on one line and show five key columns; archived article edits are blocked in the UI, ticket detail shows CSAT with a record-feedback shortcut and CSAT detail links to its ticket.
+- [x] A help desk manager can use Help Desk while marketing, workspace and other module APIs return 403; other role accounts receive 403 on Help Desk and the home dashboard shows the help desk rich view when neither marketing nor workspace applies, with four stat cards in one row.
+- [x] The audit trail records ticket, knowledge article and CSAT changes and lifecycle transitions.
+
+### 16.15 Non-functional exit criteria
 
 - [ ] Load test confirms p95 latency targets at the agreed working set.
 - [ ] Penetration test confirms no module or permission bypass.
@@ -2163,10 +2304,10 @@ generic platform dashboard. All home views show four stat cards in one row.
 
 | Phase | Scope | Exit |
 |---|---|---|
-| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, Documents, Messaging, Marketing, Workspace, audit | Implemented and smoke-verified |
+| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, Documents, Messaging, Marketing, Workspace, Help Desk, audit | Implemented and smoke-verified |
 | **Phase 2 — Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, approval routing, retention destruction, live notification gateways, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
 | **Phase 3 — Operate** | RFQs and supplier invoices, statutory payroll and attendance, project scheduling, cost integration and field attachments | Project cost, people and operations integrated |
-| **Phase 4 — Grow** | Help Desk, Reports, Settings, marketing automation and journey orchestration, campaign publishing integrations and messaging analytics | Full nineteen-module suite |
+| **Phase 4 — Grow** | Reports, Settings, marketing automation and journey orchestration, campaign publishing integrations and messaging analytics | Full nineteen-module suite |
 
 Each phase must preserve the access model, audit chain and module boundaries. No phase may
 introduce a repository layer or a monetised runtime dependency.
@@ -2190,6 +2331,8 @@ introduce a repository layer or a monetised runtime dependency.
 | **CQRS** | Command/query separation used by the vertical slices |
 | **Deny wins** | An explicit deny overrides any grant |
 | **Department** | Organisational unit that groups employees for payroll and reporting |
+| **CSAT** | Customer satisfaction response rated 1–5, recorded at most once per resolved or closed ticket |
+| **Help Desk** | The service-desk module covering support tickets, SLA tracking, knowledge base articles and CSAT |
 | **Development** | A property project containing phases, blocks and plots |
 | **Dispatcher** | In-house request pipeline replacing MediatR |
 | **Distribution** | Income, capital or exit payment from a vehicle to its investors |
@@ -2201,6 +2344,9 @@ introduce a repository layer or a monetised runtime dependency.
 | **Investment vehicle** | Fund or project through which investors commit capital |
 | **Investor** | Individual or institution that commits capital to a vehicle |
 | **KYC** | Know-your-customer identity verification |
+| **Knowledge article** | Guidance article with a generated `KB-` number and a Draft, Published or Archived lifecycle |
+| **SLA** | Service-level agreement; the stored response and resolution deadlines derived from ticket priority and used to derive On track, Breached, Met or Closed state |
+| **Ticket** | A support request with a generated `TKT-` number, priority, channel, SLA deadlines and a New, In progress, Pending, Resolved, Closed or Cancelled lifecycle |
 | **Leave request** | An employee's dated request for annual, sick, unpaid or other leave, counted in working days |
 | **Maintenance record** | A preventive, corrective or inspection job scheduled against an asset |
 | **Module** | Independently assignable business capability with its own schema and API |
@@ -2259,6 +2405,7 @@ introduce a repository layer or a monetised runtime dependency.
 | Messaging | `GET /api/v1/messaging/dashboard`, `GET/POST /templates`, `GET /templates/options`, `GET/PUT /templates/{id}`, `POST /templates/{id}/status`, `GET/POST /messages`, `GET/PUT /messages/{id}`, `POST /messages/{id}/send`, `/fail`, `/retry`, `/cancel` |
 | Marketing | `GET /api/v1/marketing/dashboard`, `GET/POST /audiences`, `GET /audiences/options`, `GET/PUT /audiences/{id}`, `POST /audiences/{id}/status`, `GET/POST /campaigns`, `GET/PUT /campaigns/{id}`, `POST /campaigns/{id}/schedule`, `/start`, `/complete`, `/cancel`, `/results` |
 | Workspace | `GET /api/v1/workspace/dashboard`, `GET/POST /projects`, `GET /projects/options`, `GET/PUT /projects/{id}`, `POST /projects/{id}/activate`, `/hold`, `/resume`, `/complete`, `/cancel`, `GET/POST /tasks`, `GET/PUT /tasks/{id}`, `POST /tasks/{id}/start`, `/block`, `/unblock`, `/complete`, `/reopen`, `GET/POST /snags`, `GET/PUT /snags/{id}`, `POST /snags/{id}/start`, `/resolve`, `/close`, `/reopen`, `GET/POST /diaries`, `GET/PUT/DELETE /diaries/{id}` |
+| Help Desk | `GET /api/v1/helpdesk/dashboard`, `GET/POST /tickets`, `GET/PUT /tickets/{id}`, `POST /tickets/{id}/start`, `/pend`, `/resume`, `/resolve`, `/close`, `/reopen`, `/cancel`, `GET/POST /knowledge`, `GET/PUT /knowledge/{id}`, `POST /knowledge/{id}/publish`, `/archive`, `GET/POST /csat`, `GET /csat/eligible-tickets` |
 | Health | `GET /health` |
 | Documentation | `GET /openapi/v1.json`, `GET /scalar/v1` |
 
@@ -2373,6 +2520,22 @@ Snag:         Open → InProgress → Resolved → Closed
 
 SiteDiary:    Created / Edited / Soft-deleted (numbers never reused)
 
+Ticket:       New → InProgress → Resolved → Closed
+                     ⇄ Pending (required reason to pend; resume clears it)
+              New / InProgress / Pending → Cancelled (optional reason)
+              Resolved / Closed → InProgress (Reopen)
+              Closed / Cancelled locked from editing
+
+KnowledgeArticle: Draft → Published → Archived
+                         Archived / Draft → Published (Publish / republish)
+                  Archived locked from editing
+
+CsatResponse: Recorded once per Resolved or Closed ticket (immutable; rating 1–5)
+
+SLA state (derived): Cancelled → Closed
+                     Resolved/Closed → Met if resolved on or before resolution deadline, else Breached
+                     Open → Breached if response overdue with no first response or resolution overdue, else On track
+
 Plot:        Available → Reserved → Sold → HandedOver
                     ↘ Blocked     ↘ Allocated
               Any non-terminal → Withdrawn
@@ -2400,7 +2563,8 @@ Plot:        Available → Reserved → Sold → HandedOver
 | `marketing` | audiences (read/create/update/activate); campaigns (read/create/update/schedule/start/complete/cancel/results); dashboard (read) |
 | `workspace` | projects (read/create/update/activate/hold/resume/complete/cancel); tasks (read/create/update/start/block/complete/reopen); snags (read/create/update/start/resolve/close/reopen); diaries (read/create/update/delete); dashboard (read) |
 | `investment` | investors (read/create/update); investments (read/create/update); commitments (read/create/withdraw); calls (read/create/issue/settle); distributions (read/create/approve/pay); reports (read); dashboard (read) |
-| Future modules (Help Desk, Reports, Settings) | Baseline permissions so roles can be composed before implementation: Help Desk and Reports records (read/create/update/delete/export/configure); Settings lookups (read/create/update/delete/export/configure) |
+| `helpdesk` | tickets (read/create/update/start/pend/resume/resolve/close/reopen/cancel); knowledge (read/create/update/publish/archive); csat (read/record); dashboard (read) |
+| Future modules (Reports, Settings) | Baseline permissions so roles can be composed before implementation: Reports records (read/create/update/delete/export/configure); Settings lookups (read/create/update/delete/export/configure) |
 
 Sensitivity flag: `customers.sensitive.read` is marked sensitive, as are other resources whose
 payload contains restricted data.
@@ -2425,6 +2589,7 @@ All demo accounts use the password `Admin#12345` unless stated otherwise.
 | `messaging@rems.local` | Messaging Officer | Messaging only |
 | `marketing@rems.local` | Marketing Officer | Marketing only |
 | `workspace@rems.local` | Workspace Manager | Workspace only |
+| `helpdesk@rems.local` | Help Desk Manager | Help Desk only |
 | `care@rems.local` | Sales Representative, explicit allow-list | Customers only (`Care#12345`) |
 
 Seed data includes:
@@ -2477,6 +2642,12 @@ Seed data includes:
   snags (five open, two in progress, two resolved and three closed, with seven open in total
   including one critical and two high); and eight site diaries (`SD-2026-0001` to `SD-2026-0008`)
   across October to December 2026 covering all four weather types and 180 total workforce count.
+- Twelve support tickets (`TKT-2026-0001` to `TKT-2026-0012`) for the help desk across all six
+  statuses (six open: two new, three in progress and one pending; two resolved; three closed; one
+  cancelled), including one open response-breach ticket, with four SLA met and two breached
+  tickets; eight knowledge articles (`KB-2026-0001` to `KB-2026-0008`: four published, two draft
+  and two archived); and four CSAT responses rated 5, 4, 2 and 5 (average 4.00, 75% satisfied),
+  leaving closed ticket `TKT-2026-0011` without feedback for the record-feedback demonstration.
 
 The seeder is idempotent: it upserts catalogue, roles, profile and demo users, adds missing access
 rows for existing users, removes obsolete permission codes (and their role and user grants) that
@@ -2505,6 +2676,7 @@ are no longer in the permission catalogue, and never deletes audit history.
 | Messaging | `Rems.Modules.Messaging` (`MessagingModule`, domain, template/message/dashboard features, placeholder rendering and template resolution), `messaging` schema |
 | Marketing | `Rems.Modules.Marketing` (`MarketingModule`, domain, audience/campaign/dashboard features, number generation and inactive-audience guard), `marketing` schema |
 | Workspace | `Rems.Modules.Workspace` (`WorkspaceModule`, domain, project/task/snag/diary/dashboard features, number generation and cancelled-project guard), `workspace` schema |
+| Help Desk | `Rems.Modules.HelpDesk` (`HelpDeskModule`, domain, ticket/knowledge/csat/dashboard features, SLA policy, state derivation and number generation), `helpdesk` schema |
 | Cross-module safety | `ICustomerProvisioner`, `ISalesInventoryCoordinator`, `SalesDirectory`, Dapper |
 | Client | `Rems.Web` (pages, `ApiClient`, `Models`, design system in `wwwroot/css/app.css`) |
 | Quality | `Rems.UnitTests` (domain invariants), `Rems.ArchitectureTests` (layering and boundaries) |
@@ -2530,6 +2702,7 @@ are no longer in the permission catalogue, and never deletes audit history.
 | OD-13 | Email, SMS and WhatsApp gateway providers, sender identities and delivery-receipt handling | Messaging Officer / IT | Live message dispatch and webhooks |
 | OD-14 | Campaign attribution model and consent policy for marketing audiences and messages | Marketing Officer / Compliance | Attribution reporting and consent-aware campaign targeting |
 | OD-15 | Project scheduling, cost integration, snag attachments and field evidence policy for Workspace | Workspace Manager / Engineering / Product | Phase 3 workspace extensions and contractor collaboration |
+| OD-16 | Ticket intake channels (email/portal), agent routing and teams, SLA business calendars and escalation alerts, knowledge review/approval and CSAT survey dispatch policy | Help Desk Manager / Engineering / Product | Phase 2/3 help desk extensions and service-desk automation |
 
 ---
 

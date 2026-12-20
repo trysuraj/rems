@@ -1,0 +1,1884 @@
+@page "/helpdesk"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Help Desk</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Help Desk"
+                Subtitle="Support tickets, SLA tracking, knowledge base and customer satisfaction.">
+        <Actions>
+            @if (!_forbidden)
+            {
+                @if (_tab is "overview" or "tickets" && State.Can("helpdesk.tickets.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenCreateTicketForm">
+                        <AppIcon Name="plus" Size="16" /> New ticket
+                    </button>
+                }
+                else if (_tab == "knowledge" && State.Can("helpdesk.knowledge.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenCreateArticleForm">
+                        <AppIcon Name="plus" Size="16" /> New article
+                    </button>
+                }
+                else if (_tab == "csat" && State.Can("helpdesk.csat.record"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenRecordCsatFormAsync">
+                        <AppIcon Name="plus" Size="16" /> Record feedback
+                    </button>
+                }
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Help Desk is not enabled for you</h1>
+            <p>Your account has not been assigned the Help Desk module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            <button class="tab @(_tab == "tickets" ? "active" : "")" @onclick='() => _tab = "tickets"'>Tickets</button>
+            <button class="tab @(_tab == "knowledge" ? "active" : "")" @onclick='() => _tab = "knowledge"'>Knowledge base</button>
+            <button class="tab @(_tab == "csat" ? "active" : "")" @onclick='() => _tab = "csat"'>CSAT</button>
+        </div>
+
+        @if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading help desk dashboard…</div>
+            }
+            else
+            {
+                <div class="stat-grid">
+                    <StatCard Label="Open tickets" Value="@_dashboard.OpenTickets.ToString("N0")"
+                              Icon="inbox" Hint="@($"{_dashboard.CriticalOpenTickets} critical · {_dashboard.PendingTickets} pending")"
+                              Tone="@(_dashboard.OpenTickets > 0 ? "accent" : string.Empty)" />
+                    <StatCard Label="Open SLA breaches" Value="@_dashboard.OpenSlaBreaches.ToString("N0")"
+                              Icon="clock" Hint="@($"{_dashboard.SlaComplianceRate:0.0}% SLA compliance")"
+                              Tone="@(_dashboard.OpenSlaBreaches > 0 ? "danger" : "info")" />
+                    <StatCard Label="Published articles" Value="@_dashboard.PublishedArticles.ToString("N0")"
+                              Icon="file-text" Hint="@($"{_dashboard.DraftArticles} drafts · {_dashboard.ArchivedArticles} archived")"
+                              Tone="info" />
+                    <StatCard Label="CSAT score" Value="@_dashboard.CsatAverage.ToString("0.00")"
+                              Icon="target" Hint="@($"{_dashboard.CsatSatisfactionRate:0.0}% satisfied · {_dashboard.CsatResponses} responses")"
+                              Tone="success" />
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Tickets by status</h2>
+                                <p>Every support ticket across the service lifecycle.</p>
+                            </div>
+                            <span class="pill">@_dashboard.TotalTickets tickets</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.TotalTickets > 0)
+                            {
+                                <DonutChart Points="TicketStatusPoints" CenterValue="@_dashboard.TotalTickets.ToString("N0")"
+                                            CenterLabel="tickets" AriaLabel="Tickets by status" />
+                            }
+                            else
+                            {
+                                <p class="muted small">No tickets have been logged yet.</p>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Tickets by priority</h2>
+                                <p>Ticket volume ranked by urgency.</p>
+                            </div>
+                            <span class="pill">@_dashboard.CriticalOpenTickets critical open</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="TicketPriorityPoints" />
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Tickets created by month</h2>
+                                <p>Tickets logged in @_dashboard.AsOf.Year.</p>
+                            </div>
+                            <span class="pill">@_dashboard.TotalTickets logged</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="TicketMonthPoints" InitialMode="line" />
+                        </div>
+                    </section>
+
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>CSAT by rating</h2>
+                                <p>Customer satisfaction across every recorded response.</p>
+                            </div>
+                            <span class="pill">@_dashboard.CsatAverage.ToString("0.00") average</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.CsatResponses > 0)
+                            {
+                                <DonutChart Points="CsatRatingPoints" CenterValue="@_dashboard.CsatAverage.ToString("0.00")"
+                                            CenterLabel="average" AriaLabel="CSAT by rating" />
+                            }
+                            else
+                            {
+                                <p class="muted small">No feedback has been recorded yet.</p>
+                            }
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Recent tickets</h2>
+                                <p>The latest ticket activity.</p>
+                            </div>
+                            <button class="btn btn-ghost btn-sm" @onclick='() => _tab = "tickets"'>View all</button>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.RecentTickets.Count == 0)
+                            {
+                                <p class="muted small">No tickets have been logged yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table helpdesk-mini helpdesk-mini-list">
+                                    <thead><tr><th>Ticket</th><th>Status</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var ticket in _dashboard.RecentTickets)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@ticket.Subject</div>
+                                                    <div class="muted small">@ticket.Number · @ticket.RequesterName</div>
+                                                </td>
+                                                <td><span class="badge @TicketStatusClass(ticket.Status)">@TicketStatusLabel(ticket.Status)</span></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Priority tickets</h2>
+                                <p>Open tickets needing the fastest attention.</p>
+                            </div>
+                            <span class="pill">@_dashboard.PriorityTickets.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.PriorityTickets.Count == 0)
+                            {
+                                <p class="muted small">No open tickets are waiting right now.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table helpdesk-mini helpdesk-mini-list">
+                                    <thead><tr><th>Ticket</th><th>Priority</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var ticket in _dashboard.PriorityTickets)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@ticket.Subject</div>
+                                                    <div class="muted small">@ticket.Number · @ticket.RequesterName</div>
+                                                </td>
+                                                <td><span class="badge @PriorityClass(ticket.Priority)">@ticket.Priority</span></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        }
+        else if (_tab == "tickets")
+        {
+            <section class="card">
+                <div class="table-toolbar helpdesk-toolbar">
+                    <input class="search" type="search" placeholder="Search number, subject, requester or assignee…"
+                           @bind="_ticketSearch" @bind:event="oninput" @onkeyup="OnTicketSearchKey" />
+                    <select @bind="_ticketStatus" @bind:after="ApplyTicketFiltersAsync"
+                            aria-label="Filter tickets by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in TicketStatuses)
+                        {
+                            <option value="@status">@TicketStatusLabel(status)</option>
+                        }
+                    </select>
+                    <select @bind="_ticketPriority" @bind:after="ApplyTicketFiltersAsync"
+                            aria-label="Filter tickets by priority">
+                        <option value="">Any priority</option>
+                        @foreach (var priority in Priorities)
+                        {
+                            <option value="@priority">@priority</option>
+                        }
+                    </select>
+                    <select @bind="_ticketChannel" @bind:after="ApplyTicketFiltersAsync"
+                            aria-label="Filter tickets by channel">
+                        <option value="">Any channel</option>
+                        @foreach (var channel in Channels)
+                        {
+                            <option value="@channel">@TicketChannelLabel(channel)</option>
+                        }
+                    </select>
+                    @if (State.Can("helpdesk.tickets.create"))
+                    {
+                        <button class="btn btn-primary btn-sm helpdesk-new" aria-label="New ticket"
+                                title="New ticket" @onclick="OpenCreateTicketForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingTickets)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading tickets…</div>
+                }
+                else if (_tickets is null || _tickets.Items.Count == 0)
+                {
+                    <div class="table-empty">No tickets match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table helpdesk-table">
+                            <thead>
+                                <tr>
+                                    <th>Ticket</th>
+                                    <th>Priority</th>
+                                    <th>SLA</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var ticket in _tickets.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@ticket.Subject</div>
+                                            <div class="muted small">@ticket.Number · @ticket.RequesterName · @ticket.Category</div>
+                                        </td>
+                                        <td><span class="badge @PriorityClass(ticket.Priority)">@ticket.Priority</span></td>
+                                        <td><span class="badge @SlaClass(ticket.SlaState)">@ticket.SlaState</span></td>
+                                        <td><span class="badge @TicketStatusClass(ticket.Status)">@TicketStatusLabel(ticket.Status)</span></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenTicketDetailAsync(ticket.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_tickets.Page" TotalPages="_tickets.TotalPages" TotalCount="_tickets.TotalCount"
+                           OnChange="LoadTickets" />
+                }
+            </section>
+        }
+        else if (_tab == "knowledge")
+        {
+            <section class="card">
+                <div class="table-toolbar helpdesk-toolbar">
+                    <input class="search" type="search" placeholder="Search number, title, category, content or tags…"
+                           @bind="_articleSearch" @bind:event="oninput" @onkeyup="OnArticleSearchKey" />
+                    <select @bind="_articleStatus" @bind:after="ApplyArticleFiltersAsync"
+                            aria-label="Filter articles by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in ArticleStatuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                    @if (State.Can("helpdesk.knowledge.create"))
+                    {
+                        <button class="btn btn-primary btn-sm helpdesk-new" aria-label="New article"
+                                title="New article" @onclick="OpenCreateArticleForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingArticles)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading knowledge base…</div>
+                }
+                else if (_articles is null || _articles.Items.Count == 0)
+                {
+                    <div class="table-empty">No knowledge articles match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table helpdesk-table">
+                            <thead>
+                                <tr>
+                                    <th>Article</th>
+                                    <th>Category</th>
+                                    <th>Status</th>
+                                    <th>Updated</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var article in _articles.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@article.Title</div>
+                                            <div class="muted small">@article.Number</div>
+                                        </td>
+                                        <td class="small"><span class="helpdesk-clamp" title="@article.Category">@OrDash(article.Category)</span></td>
+                                        <td><span class="badge @ArticleStatusClass(article.Status)">@article.Status</span></td>
+                                        <td class="small nowrap">@Date(article.ModifiedAt ?? article.CreatedAt)</td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenArticleDetailAsync(article.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_articles.Page" TotalPages="_articles.TotalPages" TotalCount="_articles.TotalCount"
+                           OnChange="LoadArticles" />
+                }
+            </section>
+        }
+        else if (_tab == "csat")
+        {
+            <section class="card">
+                <div class="table-toolbar helpdesk-toolbar">
+                    <input class="search" type="search" placeholder="Search ticket, requester, comment or submitted by…"
+                           @bind="_csatSearch" @bind:event="oninput" @onkeyup="OnCsatSearchKey" />
+                    <select @bind="_csatRating" @bind:after="ApplyCsatFiltersAsync"
+                            aria-label="Filter feedback by rating">
+                        <option value="">Any rating</option>
+                        @foreach (var rating in RatingChoices)
+                        {
+                            <option value="@rating">@rating star@(rating == 1 ? "" : "s")</option>
+                        }
+                    </select>
+                    <span class="muted small helpdesk-count">@((_csat?.TotalCount ?? 0).ToString("N0")) responses</span>
+                </div>
+
+                @if (_loadingCsat)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading customer satisfaction…</div>
+                }
+                else if (_csat is null || _csat.Items.Count == 0)
+                {
+                    <div class="table-empty">No feedback matches the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table helpdesk-table">
+                            <thead>
+                                <tr>
+                                    <th>Ticket</th>
+                                    <th>Rating</th>
+                                    <th>Comment</th>
+                                    <th>Submitted by</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var response in _csat.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@response.TicketSubject</div>
+                                            <div class="muted small">@response.TicketNumber</div>
+                                        </td>
+                                        <td><span class="badge @CsatRatingClass(response.Rating)">@response.Rating / 5</span></td>
+                                        <td class="small"><span class="helpdesk-clamp" title="@response.Comment">@OrDash(response.Comment)</span></td>
+                                        <td class="small"><span class="helpdesk-clamp" title="@response.SubmittedBy">@OrDash(response.SubmittedBy)</span></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenCsatDetail(response)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_csat.Page" TotalPages="_csat.TotalPages" TotalCount="_csat.TotalCount"
+                           OnChange="LoadCsat" />
+                }
+            </section>
+        }
+
+        @* ---------- ticket form ---------- *@
+        @if (_showTicketForm)
+        {
+            <div class="modal-backdrop" @onclick="CloseTicketForm">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@(_editingTicketId is null ? "New ticket" : "Edit ticket")</h2>
+                            <p>@(_editingTicketId is null
+                                ? "Log a support request with its requester, channel, category and priority."
+                                : "Closed or cancelled tickets are locked and cannot be edited.")</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseTicketForm">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+
+                        <div class="form-grid">
+                            <label class="field span-2">
+                                <span>Subject</span>
+                                <input type="text" @bind="_ticketForm.Subject" maxlength="160" />
+                            </label>
+                            <label class="field">
+                                <span>Requester name</span>
+                                <input type="text" @bind="_ticketForm.RequesterName" maxlength="120" />
+                            </label>
+                            <label class="field">
+                                <span>Requester email</span>
+                                <input type="email" @bind="_ticketForm.RequesterEmail" maxlength="160" />
+                            </label>
+                            <label class="field">
+                                <span>Category</span>
+                                <input type="text" @bind="_ticketForm.Category" maxlength="80" placeholder="General" />
+                            </label>
+                            <label class="field">
+                                <span>Priority</span>
+                                <select @bind="_ticketForm.Priority">
+                                    @foreach (var priority in Priorities)
+                                    {
+                                        <option value="@priority">@priority</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Channel</span>
+                                <select @bind="_ticketForm.Channel">
+                                    @foreach (var channel in Channels)
+                                    {
+                                        <option value="@channel">@TicketChannelLabel(channel)</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Assignee</span>
+                                <input type="text" @bind="_ticketForm.Assignee" maxlength="120" placeholder="Agent or team" />
+                            </label>
+                            <label class="field span-2">
+                                <span>Description</span>
+                                <textarea @bind="_ticketForm.Description" maxlength="2000" rows="4"
+                                          placeholder="Describe the request, what happened and any details the agent needs."></textarea>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseTicketForm">Cancel</button>
+                        <button class="btn btn-primary" @onclick="SaveTicketAsync" disabled="@_saving">
+                            @(_saving ? "Saving…" : "Save ticket")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- ticket detail ---------- *@
+        @if (_ticketDetail is not null)
+        {
+            <div class="modal-backdrop" @onclick="CloseTicketDetail">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@_ticketDetail.Subject</h2>
+                            <p>@_ticketDetail.Number · @_ticketDetail.Category · @TicketChannelLabel(_ticketDetail.Channel)</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseTicketDetail">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+
+                        <div class="detail-grid">
+                            <DetailItem Label="Status" Value="@TicketStatusLabel(_ticketDetail.Status)" />
+                            <DetailItem Label="Priority" Value="@_ticketDetail.Priority" />
+                            <DetailItem Label="SLA" Value="@_ticketDetail.SlaState" />
+                            <DetailItem Label="Requester" Value="@_ticketDetail.RequesterName" />
+                            <DetailItem Label="Requester email" Value="@_ticketDetail.RequesterEmail" />
+                            <DetailItem Label="Assignee" Value="@OrDash(_ticketDetail.Assignee)" />
+                            <DetailItem Label="First response" Value="@Moment(_ticketDetail.FirstRespondedAt)" />
+                            <DetailItem Label="Response due" Value="@Moment(_ticketDetail.ResponseDueAt)" />
+                            <DetailItem Label="Resolution due" Value="@Moment(_ticketDetail.ResolutionDueAt)" />
+                            <DetailItem Label="Resolved" Value="@Moment(_ticketDetail.ResolvedAt)" />
+                            <DetailItem Label="Closed" Value="@Moment(_ticketDetail.ClosedAt)" />
+                            <DetailItem Label="Updated" Value="@Moment(_ticketDetail.ModifiedAt ?? _ticketDetail.CreatedAt)" />
+                        </div>
+
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Description</div>
+                            <div class="small helpdesk-body">@_ticketDetail.Description</div>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(_ticketDetail.PendingReason))
+                        {
+                            <div class="subtle-box" style="margin-top:.9rem;">
+                                <div class="muted small" style="margin-bottom:.35rem;">Pending reason</div>
+                                <div class="small helpdesk-body">@_ticketDetail.PendingReason</div>
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_ticketDetail.ResolutionSummary))
+                        {
+                            <div class="subtle-box" style="margin-top:.9rem;">
+                                <div class="muted small" style="margin-bottom:.35rem;">Resolution summary</div>
+                                <div class="small helpdesk-body">@_ticketDetail.ResolutionSummary</div>
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_ticketDetail.CancelReason))
+                        {
+                            <div class="subtle-box" style="margin-top:.9rem;">
+                                <div class="muted small" style="margin-bottom:.35rem;">Cancellation reason</div>
+                                <div class="small helpdesk-body">@_ticketDetail.CancelReason</div>
+                            </div>
+                        }
+
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Customer satisfaction</div>
+                            @if (_ticketDetail.CsatRating is not null)
+                            {
+                                <div class="helpdesk-csat-head">
+                                    <span class="badge @CsatRatingClass(_ticketDetail.CsatRating.Value)">@($"{_ticketDetail.CsatRating} / 5")</span>
+                                    <span class="muted small">@Moment(_ticketDetail.CsatSubmittedAt)</span>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(_ticketDetail.CsatComment))
+                                {
+                                    <div class="small helpdesk-body" style="margin-top:.45rem;">@_ticketDetail.CsatComment</div>
+                                }
+                            }
+                            else
+                            {
+                                <div class="small muted">No feedback has been recorded for this ticket.</div>
+                                @if ((_ticketDetail.Status is "Resolved" or "Closed") && State.Can("helpdesk.csat.record"))
+                                {
+                                    <div class="helpdesk-detail-actions" style="margin-top:.65rem;">
+                                        <button class="btn btn-ghost btn-sm" @onclick="OpenRecordCsatFromTicketAsync">Record feedback</button>
+                                    </div>
+                                }
+                            }
+                        </div>
+
+                        @if (_showPendTicket)
+                        {
+                            <div class="subtle-box" style="margin-top:1rem;">
+                                <h3 class="small" style="font-weight:600; margin-bottom:.5rem;">Pend ticket</h3>
+                                <label class="field">
+                                    <span>Pending reason (required)</span>
+                                    <textarea @bind="_pendTicketReason" maxlength="300"
+                                              placeholder="What is the ticket waiting for?"></textarea>
+                                </label>
+                                <div class="helpdesk-detail-actions" style="margin-top:.75rem;">
+                                    <button class="btn btn-ghost btn-sm" @onclick="ClosePendTicket">Keep working</button>
+                                    <button class="btn btn-primary btn-sm" @onclick="PendTicketAsync" disabled="@_saving">
+                                        @(_saving ? "Saving…" : "Confirm pending")
+                                    </button>
+                                </div>
+                            </div>
+                        }
+
+                        @if (_showResolveTicket)
+                        {
+                            <div class="subtle-box" style="margin-top:1rem;">
+                                <h3 class="small" style="font-weight:600; margin-bottom:.5rem;">Resolve ticket</h3>
+                                <label class="field">
+                                    <span>Resolution summary (required)</span>
+                                    <textarea @bind="_resolveTicketSummary" maxlength="1000" rows="3"
+                                              placeholder="Describe how the request was resolved."></textarea>
+                                </label>
+                                <div class="helpdesk-detail-actions" style="margin-top:.75rem;">
+                                    <button class="btn btn-ghost btn-sm" @onclick="CloseResolveTicket">Cancel</button>
+                                    <button class="btn btn-primary btn-sm" @onclick="ResolveTicketAsync" disabled="@_saving">
+                                        @(_saving ? "Saving…" : "Confirm resolution")
+                                    </button>
+                                </div>
+                            </div>
+                        }
+
+                        @if (_showCancelTicket)
+                        {
+                            <div class="subtle-box" style="margin-top:1rem;">
+                                <h3 class="small" style="font-weight:600; margin-bottom:.5rem;">Cancel ticket</h3>
+                                <label class="field">
+                                    <span>Cancellation reason (optional)</span>
+                                    <textarea @bind="_cancelTicketReason" maxlength="300"
+                                              placeholder="Why is this ticket being cancelled?"></textarea>
+                                </label>
+                                <div class="helpdesk-detail-actions" style="margin-top:.75rem;">
+                                    <button class="btn btn-ghost btn-sm" @onclick="CloseCancelTicket">Keep ticket</button>
+                                    <button class="btn btn-danger btn-sm" @onclick="CancelTicketAsync" disabled="@_saving">
+                                        @(_saving ? "Saving…" : "Confirm cancellation")
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                    <div class="modal-foot helpdesk-modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseTicketDetail">Close</button>
+                        @if (_ticketDetail.Status is not ("Closed" or "Cancelled") && State.Can("helpdesk.tickets.update"))
+                        {
+                            <button class="btn btn-ghost" @onclick="OpenEditTicketFromDetail" disabled="@_saving">Edit</button>
+                        }
+                        @if (_ticketDetail.Status == "New" && State.Can("helpdesk.tickets.start"))
+                        {
+                            <button class="btn btn-primary" @onclick='() => RunTicketActionAsync("start", "Ticket started.")'
+                                    disabled="@_saving">Start</button>
+                        }
+                        @if (_ticketDetail.Status == "InProgress" && State.Can("helpdesk.tickets.pend"))
+                        {
+                            <button class="btn btn-ghost" @onclick="OpenPendTicket" disabled="@_saving">Pend</button>
+                        }
+                        @if (_ticketDetail.Status == "InProgress" && State.Can("helpdesk.tickets.resolve"))
+                        {
+                            <button class="btn btn-primary" @onclick="OpenResolveTicket" disabled="@_saving">Resolve</button>
+                        }
+                        @if (_ticketDetail.Status == "Pending" && State.Can("helpdesk.tickets.resume"))
+                        {
+                            <button class="btn btn-primary" @onclick='() => RunTicketActionAsync("resume", "Ticket resumed.")'
+                                    disabled="@_saving">Resume</button>
+                        }
+                        @if (_ticketDetail.Status == "Resolved" && State.Can("helpdesk.tickets.close"))
+                        {
+                            <button class="btn btn-primary" @onclick='() => RunTicketActionAsync("close", "Ticket closed.")'
+                                    disabled="@_saving">Close ticket</button>
+                        }
+                        @if ((_ticketDetail.Status is "Resolved" or "Closed") && State.Can("helpdesk.tickets.reopen"))
+                        {
+                            <button class="btn btn-ghost" @onclick='() => RunTicketActionAsync("reopen", "Ticket reopened.")'
+                                    disabled="@_saving">Reopen</button>
+                        }
+                        @if ((_ticketDetail.Status is "New" or "InProgress" or "Pending") && State.Can("helpdesk.tickets.cancel"))
+                        {
+                            <button class="btn btn-danger" @onclick="OpenCancelTicket" disabled="@_saving">Cancel ticket</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- knowledge article form ---------- *@
+        @if (_showArticleForm)
+        {
+            <div class="modal-backdrop" @onclick="CloseArticleForm">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@(_editingArticleId is null ? "New article" : "Edit article")</h2>
+                            <p>@(_editingArticleId is null
+                                ? "Write a knowledge base article. New articles start as drafts."
+                                : "Published and draft articles can be edited.")</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseArticleForm">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+
+                        <div class="form-grid">
+                            <label class="field span-2">
+                                <span>Title</span>
+                                <input type="text" @bind="_articleForm.Title" maxlength="160" />
+                            </label>
+                            <label class="field">
+                                <span>Category</span>
+                                <input type="text" @bind="_articleForm.Category" maxlength="80" placeholder="General" />
+                            </label>
+                            <label class="field">
+                                <span>Author</span>
+                                <input type="text" @bind="_articleForm.Author" maxlength="120" placeholder="Article author" />
+                            </label>
+                            <label class="field span-2">
+                                <span>Summary</span>
+                                <textarea @bind="_articleForm.Summary" maxlength="400" rows="2"
+                                          placeholder="A short summary shown in article lists."></textarea>
+                            </label>
+                            <label class="field span-2">
+                                <span>Content</span>
+                                <textarea @bind="_articleForm.Content" maxlength="4000" rows="8"
+                                          placeholder="Write the article content for agents and customers."></textarea>
+                            </label>
+                            <label class="field span-2">
+                                <span>Tags</span>
+                                <input type="text" @bind="_articleForm.Tags" maxlength="240" placeholder="Comma-separated tags" />
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseArticleForm">Cancel</button>
+                        <button class="btn btn-primary" @onclick="SaveArticleAsync" disabled="@_saving">
+                            @(_saving ? "Saving…" : "Save article")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- knowledge article detail ---------- *@
+        @if (_articleDetail is not null)
+        {
+            <div class="modal-backdrop" @onclick="CloseArticleDetail">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@_articleDetail.Title</h2>
+                            <p>@_articleDetail.Number · @_articleDetail.Category</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseArticleDetail">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+
+                        <div class="detail-grid">
+                            <DetailItem Label="Status" Value="@_articleDetail.Status" />
+                            <DetailItem Label="Category" Value="@_articleDetail.Category" />
+                            <DetailItem Label="Author" Value="@OrDash(_articleDetail.Author)" />
+                            <DetailItem Label="Published" Value="@Moment(_articleDetail.PublishedAt)" />
+                            <DetailItem Label="Archived" Value="@Moment(_articleDetail.ArchivedAt)" />
+                            <DetailItem Label="Updated" Value="@Moment(_articleDetail.ModifiedAt ?? _articleDetail.CreatedAt)" />
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(_articleDetail.Summary))
+                        {
+                            <div class="subtle-box" style="margin-top:.9rem;">
+                                <div class="muted small" style="margin-bottom:.35rem;">Summary</div>
+                                <div class="small helpdesk-body">@_articleDetail.Summary</div>
+                            </div>
+                        }
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Content</div>
+                            <div class="small helpdesk-body">@_articleDetail.Content</div>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(_articleDetail.Tags))
+                        {
+                            <div class="subtle-box" style="margin-top:.9rem;">
+                                <div class="muted small" style="margin-bottom:.35rem;">Tags</div>
+                                <div class="small helpdesk-body">@_articleDetail.Tags</div>
+                            </div>
+                        }
+                        @if (_articleDetail.Status == "Archived" && State.Can("helpdesk.knowledge.update"))
+                        {
+                            <p class="muted small" style="margin-top:.75rem;">Archived articles must be republished before editing.</p>
+                        }
+                    </div>
+                    <div class="modal-foot helpdesk-modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseArticleDetail">Close</button>
+                        @if (_articleDetail.Status != "Archived" && State.Can("helpdesk.knowledge.update"))
+                        {
+                            <button class="btn btn-ghost" @onclick="OpenEditArticleFromDetail" disabled="@_saving">Edit</button>
+                        }
+                        @if (_articleDetail.Status == "Draft" && State.Can("helpdesk.knowledge.publish"))
+                        {
+                            <button class="btn btn-primary" @onclick='() => RunArticleActionAsync("publish", "Article published.")'
+                                    disabled="@_saving">Publish</button>
+                        }
+                        @if (_articleDetail.Status == "Published" && State.Can("helpdesk.knowledge.archive"))
+                        {
+                            <button class="btn btn-danger" @onclick='() => RunArticleActionAsync("archive", "Article archived.", "toast-info")'
+                                    disabled="@_saving">Archive</button>
+                        }
+                        @if (_articleDetail.Status == "Archived" && State.Can("helpdesk.knowledge.publish"))
+                        {
+                            <button class="btn btn-primary" @onclick='() => RunArticleActionAsync("publish", "Article republished.")'
+                                    disabled="@_saving">Republish</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- csat response detail ---------- *@
+        @if (_csatDetail is not null)
+        {
+            <div class="modal-backdrop" @onclick="CloseCsatDetail">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>Customer satisfaction</h2>
+                            <p>@_csatDetail.TicketNumber · @_csatDetail.TicketSubject</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseCsatDetail">×</button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="detail-grid">
+                            <DetailItem Label="Ticket" Value="@_csatDetail.TicketNumber" />
+                            <DetailItem Label="Rating" Value="@($"{_csatDetail.Rating} / 5")" />
+                            <DetailItem Label="Submitted by" Value="@OrDash(_csatDetail.SubmittedBy)" />
+                            <DetailItem Label="Submitted" Value="@Moment(_csatDetail.SubmittedAt)" />
+                            <DetailItem Label="Ticket priority" Value="@_csatDetail.TicketPriority" />
+                            <DetailItem Label="Ticket status" Value="@TicketStatusLabel(_csatDetail.TicketStatus)" />
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(_csatDetail.Comment))
+                        {
+                            <div class="subtle-box" style="margin-top:.9rem;">
+                                <div class="muted small" style="margin-bottom:.35rem;">Comment</div>
+                                <div class="small helpdesk-body">@_csatDetail.Comment</div>
+                            </div>
+                        }
+                    </div>
+                    <div class="modal-foot helpdesk-modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseCsatDetail">Close</button>
+                        @if (State.Can("helpdesk.tickets.read"))
+                        {
+                            <button class="btn btn-ghost" @onclick="OpenTicketFromCsatAsync" disabled="@_saving">View ticket</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- record csat feedback ---------- *@
+        @if (_showCsatForm)
+        {
+            <div class="modal-backdrop" @onclick="CloseCsatForm">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>Record feedback</h2>
+                            <p>Capture customer satisfaction for a resolved or closed ticket.</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseCsatForm">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+
+                        @if (_csatEligible.Count == 0)
+                        {
+                            <div class="subtle-box">
+                                <div class="small muted">No resolved or closed tickets are awaiting feedback.</div>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="form-grid">
+                                <label class="field span-2">
+                                    <span>Ticket</span>
+                                    <select @bind="_csatForm.TicketId">
+                                        @foreach (var option in _csatEligible)
+                                        {
+                                            <option value="@option.Id">@option.Number · @option.Subject · @option.RequesterName</option>
+                                        }
+                                    </select>
+                                </label>
+                                <label class="field">
+                                    <span>Rating</span>
+                                    <select @bind="_csatForm.Rating">
+                                        @foreach (var rating in RatingChoices)
+                                        {
+                                            <option value="@rating">@rating – @CsatRatingLabel(rating)</option>
+                                        }
+                                    </select>
+                                </label>
+                                <label class="field">
+                                    <span>Submitted by</span>
+                                    <input type="text" @bind="_csatForm.SubmittedBy" maxlength="120"
+                                           placeholder="Customer name" />
+                                </label>
+                                <label class="field span-2">
+                                    <span>Comment</span>
+                                    <textarea @bind="_csatForm.Comment" maxlength="600" rows="3"
+                                              placeholder="What did the customer say about the service?"></textarea>
+                                </label>
+                            </div>
+                        }
+                    </div>
+                    <div class="modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseCsatForm">Cancel</button>
+                        <button class="btn btn-primary" @onclick="SaveCsatAsync" disabled="@(_saving || _csatEligible.Count == 0)">
+                            @(_saving ? "Saving…" : "Save feedback")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+    }
+</div>
+
+@code {
+    private static readonly string[] TicketStatuses = ["New", "InProgress", "Pending", "Resolved", "Closed", "Cancelled"];
+    private static readonly string[] Priorities = ["Low", "Medium", "High", "Critical"];
+    private static readonly string[] Channels = ["Email", "Phone", "Portal", "WalkIn"];
+    private static readonly string[] ArticleStatuses = ["Draft", "Published", "Archived"];
+    private static readonly int[] RatingChoices = [5, 4, 3, 2, 1];
+
+    private bool _forbidden;
+    private string? _error;
+    private string _tab = "overview";
+    private bool _saving;
+
+    private HelpDeskDashboardDto? _dashboard;
+
+    private PagedResult<TicketListItemDto>? _tickets;
+    private bool _loadingTickets;
+    private string _ticketSearch = string.Empty;
+    private string _ticketStatus = string.Empty;
+    private string _ticketPriority = string.Empty;
+    private string _ticketChannel = string.Empty;
+
+    private PagedResult<KnowledgeArticleListItemDto>? _articles;
+    private bool _loadingArticles;
+    private string _articleSearch = string.Empty;
+    private string _articleStatus = string.Empty;
+
+    private PagedResult<CsatResponseDto>? _csat;
+    private bool _loadingCsat;
+    private string _csatSearch = string.Empty;
+    private string _csatRating = string.Empty;
+    private IReadOnlyList<CsatTicketOptionDto> _csatEligible = [];
+    private CsatResponseDto? _csatDetail;
+
+    private bool _showTicketForm;
+    private Guid? _editingTicketId;
+    private TicketForm _ticketForm = new();
+    private TicketDto? _ticketDetail;
+    private bool _showPendTicket;
+    private string _pendTicketReason = string.Empty;
+    private bool _showResolveTicket;
+    private string _resolveTicketSummary = string.Empty;
+    private bool _showCancelTicket;
+    private string _cancelTicketReason = string.Empty;
+
+    private bool _showArticleForm;
+    private Guid? _editingArticleId;
+    private ArticleForm _articleForm = new();
+    private KnowledgeArticleDto? _articleDetail;
+
+    private bool _showCsatForm;
+    private CsatForm _csatForm = new();
+
+    private string? _formError;
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private IReadOnlyList<ChartPoint> TicketStatusPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.TicketsByStatus
+                .Select(p => new ChartPoint(p.Label, (int)p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> TicketPriorityPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.TicketsByPriority
+                .Select(p => new ChartPoint(p.Label, (int)p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> TicketMonthPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.TicketsByMonth
+                .Select(p => new ChartPoint(p.Label, (int)p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> CsatRatingPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.CsatByRating
+                .Select(p => new ChartPoint(p.Label, (int)p.Value))
+                .ToArray();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        if (!State.HasModule("helpdesk"))
+        {
+            _forbidden = true;
+            return;
+        }
+
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        var tasks = new List<Task>();
+        if (State.Can("helpdesk.dashboard.read")) tasks.Add(LoadDashboardAsync());
+        if (State.Can("helpdesk.tickets.read")) tasks.Add(LoadTickets(1));
+        if (State.Can("helpdesk.knowledge.read")) tasks.Add(LoadKnowledge(1));
+        if (State.Can("helpdesk.csat.read")) tasks.Add(LoadCsat(1));
+        if (State.Can("helpdesk.csat.record")) tasks.Add(LoadCsatEligibleAsync());
+
+        await Task.WhenAll(tasks);
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<HelpDeskDashboardDto>("/api/v1/helpdesk/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadTickets(int page)
+    {
+        _loadingTickets = true;
+        try
+        {
+            var url = $"/api/v1/helpdesk/tickets?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_ticketSearch))
+                url += $"&search={Uri.EscapeDataString(_ticketSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_ticketStatus)) url += $"&status={_ticketStatus}";
+            if (!string.IsNullOrWhiteSpace(_ticketPriority)) url += $"&priority={_ticketPriority}";
+            if (!string.IsNullOrWhiteSpace(_ticketChannel)) url += $"&channel={_ticketChannel}";
+
+            _tickets = await Api.GetAsync<PagedResult<TicketListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingTickets = false;
+        }
+    }
+
+    private async Task LoadKnowledge(int page)
+    {
+        _loadingArticles = true;
+        try
+        {
+            var url = $"/api/v1/helpdesk/knowledge?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_articleSearch))
+                url += $"&search={Uri.EscapeDataString(_articleSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_articleStatus)) url += $"&status={_articleStatus}";
+
+            _articles = await Api.GetAsync<PagedResult<KnowledgeArticleListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingArticles = false;
+        }
+    }
+
+    private async Task LoadArticles(int page) => await LoadKnowledge(page);
+
+    private async Task LoadCsat(int page)
+    {
+        _loadingCsat = true;
+        try
+        {
+            var url = $"/api/v1/helpdesk/csat?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_csatSearch))
+                url += $"&search={Uri.EscapeDataString(_csatSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_csatRating)) url += $"&rating={_csatRating}";
+
+            _csat = await Api.GetAsync<PagedResult<CsatResponseDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingCsat = false;
+        }
+    }
+
+    private async Task LoadCsatEligibleAsync()
+    {
+        try
+        {
+            _csatEligible = await Api.GetAsync<List<CsatTicketOptionDto>>("/api/v1/helpdesk/csat/eligible-tickets");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _csatEligible = [];
+        }
+        catch (ApiException)
+        {
+            _csatEligible = [];
+        }
+    }
+
+    private async Task ApplyTicketFiltersAsync() => await LoadTickets(1);
+
+    private async Task ApplyArticleFiltersAsync() => await LoadKnowledge(1);
+
+    private async Task ApplyCsatFiltersAsync() => await LoadCsat(1);
+
+    private async Task OnTicketSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadTickets(1);
+    }
+
+    private async Task OnArticleSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadKnowledge(1);
+    }
+
+    private async Task OnCsatSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadCsat(1);
+    }
+
+    private async Task RefreshAsync()
+    {
+        var tasks = new List<Task>();
+        if (State.Can("helpdesk.dashboard.read")) tasks.Add(LoadDashboardAsync());
+        if (State.Can("helpdesk.tickets.read")) tasks.Add(LoadTickets(_tickets?.Page ?? 1));
+        if (State.Can("helpdesk.knowledge.read")) tasks.Add(LoadKnowledge(_articles?.Page ?? 1));
+        if (State.Can("helpdesk.csat.read")) tasks.Add(LoadCsat(_csat?.Page ?? 1));
+        if (State.Can("helpdesk.csat.record")) tasks.Add(LoadCsatEligibleAsync());
+
+        await Task.WhenAll(tasks);
+    }
+
+    // ----- tickets -------------------------------------------------------
+
+    private async Task OpenTicketDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            ResetTicketPanels();
+            _ticketDetail = await Api.GetAsync<TicketDto>($"/api/v1/helpdesk/tickets/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseTicketDetail()
+    {
+        _ticketDetail = null;
+        _formError = null;
+        ResetTicketPanels();
+    }
+
+    private void OpenCreateTicketForm()
+    {
+        _editingTicketId = null;
+        _ticketForm = new TicketForm();
+        _formError = null;
+        _ticketDetail = null;
+        _showTicketForm = true;
+    }
+
+    private void OpenEditTicketFromDetail()
+    {
+        if (_ticketDetail is null) return;
+
+        _editingTicketId = _ticketDetail.Id;
+        _ticketForm = new TicketForm
+        {
+            Subject = _ticketDetail.Subject,
+            Description = _ticketDetail.Description,
+            Category = _ticketDetail.Category,
+            Priority = _ticketDetail.Priority,
+            Channel = _ticketDetail.Channel,
+            RequesterName = _ticketDetail.RequesterName,
+            RequesterEmail = _ticketDetail.RequesterEmail,
+            Assignee = _ticketDetail.Assignee
+        };
+        _formError = null;
+        _ticketDetail = null;
+        ResetTicketPanels();
+        _showTicketForm = true;
+    }
+
+    private void CloseTicketForm()
+    {
+        _showTicketForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveTicketAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_ticketForm.Subject))
+        {
+            _formError = "Enter a ticket subject.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_ticketForm.Description))
+        {
+            _formError = "Enter a description for the ticket.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_ticketForm.RequesterName))
+        {
+            _formError = "Enter the requester name.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_ticketForm.RequesterEmail) || !_ticketForm.RequesterEmail.Contains('@'))
+        {
+            _formError = "Enter a valid requester email address.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var subject = _ticketForm.Subject.Trim();
+            var description = _ticketForm.Description.Trim();
+            var category = Clean(_ticketForm.Category);
+            var requesterName = _ticketForm.RequesterName.Trim();
+            var requesterEmail = _ticketForm.RequesterEmail.Trim();
+            var assignee = Clean(_ticketForm.Assignee);
+
+            if (_editingTicketId is null)
+            {
+                var created = await Api.PostAsync<TicketDto>("/api/v1/helpdesk/tickets", new
+                {
+                    subject,
+                    description,
+                    category,
+                    priority = _ticketForm.Priority,
+                    channel = _ticketForm.Channel,
+                    requesterName,
+                    requesterEmail,
+                    assignee
+                });
+                _showTicketForm = false;
+                _ticketDetail = created;
+                Notify($"Ticket {created.Number} created.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingTicketId.Value;
+                var updated = await Api.PutAsync<TicketDto>(
+                    $"/api/v1/helpdesk/tickets/{editingId}", new
+                    {
+                        id = editingId,
+                        subject,
+                        description,
+                        category,
+                        priority = _ticketForm.Priority,
+                        channel = _ticketForm.Channel,
+                        requesterName,
+                        requesterEmail,
+                        assignee
+                    });
+                _showTicketForm = false;
+                _ticketDetail = updated;
+                Notify("Ticket updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunTicketActionAsync(string action, string successMessage)
+    {
+        if (_ticketDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _ticketDetail = await Api.PostAsync<TicketDto>(
+                $"/api/v1/helpdesk/tickets/{_ticketDetail.Id}/{action}", new { });
+            ResetTicketPanels();
+            Notify(successMessage);
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenPendTicket()
+    {
+        ResetTicketPanels();
+        _showPendTicket = true;
+        _formError = null;
+    }
+
+    private void ClosePendTicket()
+    {
+        _showPendTicket = false;
+        _pendTicketReason = string.Empty;
+        _formError = null;
+    }
+
+    private async Task PendTicketAsync()
+    {
+        if (_ticketDetail is null) return;
+
+        if (string.IsNullOrWhiteSpace(_pendTicketReason))
+        {
+            _formError = "Enter a reason for pending the ticket.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _ticketDetail = await Api.PostAsync<TicketDto>(
+                $"/api/v1/helpdesk/tickets/{_ticketDetail.Id}/pend",
+                new { reason = _pendTicketReason.Trim() });
+            ResetTicketPanels();
+            Notify("Ticket placed on pending.", "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenResolveTicket()
+    {
+        ResetTicketPanels();
+        _showResolveTicket = true;
+        _formError = null;
+    }
+
+    private void CloseResolveTicket()
+    {
+        _showResolveTicket = false;
+        _resolveTicketSummary = string.Empty;
+        _formError = null;
+    }
+
+    private async Task ResolveTicketAsync()
+    {
+        if (_ticketDetail is null) return;
+
+        if (string.IsNullOrWhiteSpace(_resolveTicketSummary))
+        {
+            _formError = "Resolution summary is required.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _ticketDetail = await Api.PostAsync<TicketDto>(
+                $"/api/v1/helpdesk/tickets/{_ticketDetail.Id}/resolve",
+                new { resolutionSummary = _resolveTicketSummary.Trim() });
+            ResetTicketPanels();
+            Notify("Ticket resolved.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenCancelTicket()
+    {
+        ResetTicketPanels();
+        _showCancelTicket = true;
+        _formError = null;
+    }
+
+    private void CloseCancelTicket()
+    {
+        _showCancelTicket = false;
+        _cancelTicketReason = string.Empty;
+        _formError = null;
+    }
+
+    private async Task CancelTicketAsync()
+    {
+        if (_ticketDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _ticketDetail = await Api.PostAsync<TicketDto>(
+                $"/api/v1/helpdesk/tickets/{_ticketDetail.Id}/cancel",
+                new { reason = Clean(_cancelTicketReason) });
+            ResetTicketPanels();
+            Notify("Ticket cancelled.", "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void ResetTicketPanels()
+    {
+        _showPendTicket = false;
+        _pendTicketReason = string.Empty;
+        _showResolveTicket = false;
+        _resolveTicketSummary = string.Empty;
+        _showCancelTicket = false;
+        _cancelTicketReason = string.Empty;
+    }
+
+    // ----- knowledge base ------------------------------------------------
+
+    private async Task OpenArticleDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _articleDetail = await Api.GetAsync<KnowledgeArticleDto>($"/api/v1/helpdesk/knowledge/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseArticleDetail()
+    {
+        _articleDetail = null;
+        _formError = null;
+    }
+
+    private void OpenCreateArticleForm()
+    {
+        _editingArticleId = null;
+        _articleForm = new ArticleForm();
+        _formError = null;
+        _articleDetail = null;
+        _showArticleForm = true;
+    }
+
+    private void OpenEditArticleFromDetail()
+    {
+        if (_articleDetail is null || _articleDetail.Status == "Archived") return;
+
+        _editingArticleId = _articleDetail.Id;
+        _articleForm = new ArticleForm
+        {
+            Title = _articleDetail.Title,
+            Category = _articleDetail.Category,
+            Author = _articleDetail.Author,
+            Summary = _articleDetail.Summary,
+            Content = _articleDetail.Content,
+            Tags = _articleDetail.Tags
+        };
+        _formError = null;
+        _articleDetail = null;
+        _showArticleForm = true;
+    }
+
+    private void CloseArticleForm()
+    {
+        _showArticleForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveArticleAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_articleForm.Title))
+        {
+            _formError = "Enter an article title.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_articleForm.Content))
+        {
+            _formError = "Enter the article content.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var title = _articleForm.Title.Trim();
+            var category = Clean(_articleForm.Category);
+            var summary = Clean(_articleForm.Summary);
+            var content = _articleForm.Content.Trim();
+            var tags = Clean(_articleForm.Tags);
+            var author = Clean(_articleForm.Author);
+
+            if (_editingArticleId is null)
+            {
+                var created = await Api.PostAsync<KnowledgeArticleDto>("/api/v1/helpdesk/knowledge", new
+                {
+                    title,
+                    category,
+                    summary,
+                    content,
+                    tags,
+                    author
+                });
+                _showArticleForm = false;
+                _articleDetail = created;
+                Notify($"Article {created.Number} created.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingArticleId.Value;
+                var updated = await Api.PutAsync<KnowledgeArticleDto>(
+                    $"/api/v1/helpdesk/knowledge/{editingId}", new
+                    {
+                        id = editingId,
+                        title,
+                        category,
+                        summary,
+                        content,
+                        tags,
+                        author
+                    });
+                _showArticleForm = false;
+                _articleDetail = updated;
+                Notify("Article updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunArticleActionAsync(string action, string successMessage, string tone = "toast-success")
+    {
+        if (_articleDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _articleDetail = await Api.PostAsync<KnowledgeArticleDto>(
+                $"/api/v1/helpdesk/knowledge/{_articleDetail.Id}/{action}", new { });
+            Notify(successMessage, tone);
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- customer satisfaction ----------------------------------------
+
+    private void OpenCsatDetail(CsatResponseDto response)
+    {
+        _formError = null;
+        _csatDetail = response;
+    }
+
+    private void CloseCsatDetail()
+    {
+        _csatDetail = null;
+        _formError = null;
+    }
+
+    private async Task OpenTicketFromCsatAsync()
+    {
+        if (_csatDetail is null) return;
+
+        var ticketId = _csatDetail.TicketId;
+        _csatDetail = null;
+        await OpenTicketDetailAsync(ticketId);
+    }
+
+    private async Task OpenRecordCsatFormAsync()
+    {
+        _formError = null;
+        await LoadCsatEligibleAsync();
+        _csatForm = new CsatForm
+        {
+            TicketId = _csatEligible.FirstOrDefault()?.Id.ToString() ?? string.Empty,
+            Rating = 5
+        };
+        _showCsatForm = true;
+    }
+
+    private async Task OpenRecordCsatFromTicketAsync()
+    {
+        if (_ticketDetail is null) return;
+
+        var ticket = _ticketDetail;
+        _formError = null;
+        await LoadCsatEligibleAsync();
+        if (!_csatEligible.Any(o => o.Id == ticket.Id))
+        {
+            var option = new CsatTicketOptionDto(
+                ticket.Id, ticket.Number, ticket.Subject, ticket.Priority, ticket.Status,
+                ticket.RequesterName, ticket.ResolvedAt, ticket.ClosedAt);
+            _csatEligible = new[] { option }.Concat(_csatEligible).ToArray();
+        }
+
+        _csatForm = new CsatForm
+        {
+            TicketId = ticket.Id.ToString(),
+            Rating = 5,
+            SubmittedBy = ticket.RequesterName
+        };
+        _showCsatForm = true;
+    }
+
+    private void CloseCsatForm()
+    {
+        _showCsatForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveCsatAsync()
+    {
+        var ticketId = ParseId(_csatForm.TicketId);
+        if (ticketId is null)
+        {
+            _formError = "Select a ticket for the feedback.";
+            return;
+        }
+        if (_csatForm.Rating is < 1 or > 5)
+        {
+            _formError = "Select a rating between 1 and 5.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var created = await Api.PostAsync<CsatResponseDto>("/api/v1/helpdesk/csat", new
+            {
+                ticketId,
+                rating = _csatForm.Rating,
+                comment = Clean(_csatForm.Comment),
+                submittedBy = Clean(_csatForm.SubmittedBy)
+            });
+            _showCsatForm = false;
+            Notify("Feedback recorded.");
+            await RefreshAsync();
+            if (_ticketDetail is not null && _ticketDetail.Id == created.TicketId)
+            {
+                try
+                {
+                    _ticketDetail = await Api.GetAsync<TicketDto>($"/api/v1/helpdesk/tickets/{created.TicketId}");
+                }
+                catch (ApiException)
+                {
+                    // Feedback was saved successfully; keep the previously loaded ticket if refresh fails.
+                }
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- helpers -------------------------------------------------------
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string OrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value!;
+
+    private static string TicketStatusLabel(string status) => status switch
+    {
+        "InProgress" => "In progress",
+        _ => status
+    };
+
+    private static string TicketStatusClass(string status) => status switch
+    {
+        "InProgress" => "badge-brand",
+        "Pending" => "badge-warning",
+        "Resolved" => "badge-success",
+        "Closed" => "badge-neutral",
+        "Cancelled" => "badge-danger",
+        _ => "badge-info"
+    };
+
+    private static string TicketChannelLabel(string channel) => channel switch
+    {
+        "WalkIn" => "Walk-in",
+        _ => channel
+    };
+
+    private static string PriorityClass(string priority) => priority switch
+    {
+        "Critical" => "badge-danger",
+        "High" => "badge-warning",
+        "Medium" => "badge-info",
+        _ => "badge-neutral"
+    };
+
+    private static string SlaClass(string sla) => sla switch
+    {
+        "Met" => "badge-success",
+        "Breached" => "badge-danger",
+        "On track" => "badge-info",
+        _ => "badge-neutral"
+    };
+
+    private static string ArticleStatusClass(string status) => status switch
+    {
+        "Published" => "badge-success",
+        "Draft" => "badge-warning",
+        "Archived" => "badge-neutral",
+        _ => "badge-neutral"
+    };
+
+    private static string CsatRatingClass(int rating) => rating switch
+    {
+        >= 4 => "badge-success",
+        >= 3 => "badge-warning",
+        _ => "badge-danger"
+    };
+
+    private static string CsatRatingLabel(int rating) => rating switch
+    {
+        5 => "Very satisfied",
+        4 => "Satisfied",
+        3 => "Neutral",
+        2 => "Dissatisfied",
+        _ => "Very dissatisfied"
+    };
+
+    private static string Date(DateTimeOffset? value) =>
+        value is null ? "—" : value.Value.ToString("dd MMM yyyy");
+
+    private static string Moment(DateTimeOffset? value) =>
+        value is null ? "—" : value.Value.ToString("dd MMM yyyy HH:mm");
+
+    private static Guid? ParseId(string? value) =>
+        Guid.TryParse(value, out var id) && id != Guid.Empty ? id : null;
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class TicketForm
+    {
+        public string Subject { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public string? Category { get; set; } = "General";
+        public string Priority { get; set; } = "Medium";
+        public string Channel { get; set; } = "Email";
+        public string RequesterName { get; set; } = string.Empty;
+        public string RequesterEmail { get; set; } = string.Empty;
+        public string? Assignee { get; set; }
+    }
+
+    private sealed class ArticleForm
+    {
+        public string Title { get; set; } = string.Empty;
+        public string? Category { get; set; } = "General";
+        public string? Author { get; set; }
+        public string? Summary { get; set; }
+        public string Content { get; set; } = string.Empty;
+        public string? Tags { get; set; }
+    }
+
+    private sealed class CsatForm
+    {
+        public string TicketId { get; set; } = string.Empty;
+        public int Rating { get; set; } = 5;
+        public string? Comment { get; set; }
+        public string? SubmittedBy { get; set; }
+    }
+}

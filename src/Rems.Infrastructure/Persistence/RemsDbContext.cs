@@ -14,6 +14,7 @@ using Rems.Modules.Investment.Domain;
 using Rems.Modules.Messaging.Domain;
 using Rems.Modules.Marketing.Domain;
 using Rems.Modules.Workspace.Domain;
+using Rems.Modules.HelpDesk.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -122,6 +123,10 @@ public sealed class RemsDbContext(
     public DbSet<Snag> Snags => Set<Snag>();
     public DbSet<SiteDiary> SiteDiaries => Set<SiteDiary>();
 
+    public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
+    public DbSet<KnowledgeArticle> KnowledgeArticles => Set<KnowledgeArticle>();
+    public DbSet<CsatResponse> CsatResponses => Set<CsatResponse>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -144,6 +149,7 @@ public sealed class RemsDbContext(
         ConfigureMessaging(modelBuilder);
         ConfigureMarketing(modelBuilder);
         ConfigureWorkspace(modelBuilder);
+        ConfigureHelpDesk(modelBuilder);
 
         ApplySoftDeleteAndConcurrency(modelBuilder);
     }
@@ -1546,6 +1552,63 @@ public sealed class RemsDbContext(
             e.HasIndex(x => x.Weather);
             e.HasOne(x => x.Project).WithMany()
                 .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigureHelpDesk(ModelBuilder b)
+    {
+        b.Entity<SupportTicket>(e =>
+        {
+            e.ToTable("Tickets", "helpdesk");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(24).IsRequired();
+            e.Property(x => x.Subject).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(2000).IsRequired();
+            e.Property(x => x.Category).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Priority).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.Channel).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.RequesterName).HasMaxLength(120).IsRequired();
+            e.Property(x => x.RequesterEmail).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Assignee).HasMaxLength(120);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.CancelReason).HasMaxLength(300);
+            e.Property(x => x.PendingReason).HasMaxLength(300);
+            e.Property(x => x.ResolutionSummary).HasMaxLength(1000);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Priority);
+            e.HasIndex(x => x.Channel);
+            e.HasIndex(x => x.RequesterEmail);
+            e.HasIndex(x => x.ResolutionDueAt);
+        });
+
+        b.Entity<KnowledgeArticle>(e =>
+        {
+            e.ToTable("KnowledgeArticles", "helpdesk");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(24).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Category).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Summary).HasMaxLength(400);
+            e.Property(x => x.Content).HasMaxLength(4000).IsRequired();
+            e.Property(x => x.Tags).HasMaxLength(240);
+            e.Property(x => x.Author).HasMaxLength(120);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Category);
+        });
+
+        b.Entity<CsatResponse>(e =>
+        {
+            e.ToTable("CsatResponses", "helpdesk");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Comment).HasMaxLength(600);
+            e.Property(x => x.SubmittedBy).HasMaxLength(120);
+            e.HasIndex(x => x.TicketId).IsUnique();
+            e.HasIndex(x => x.SubmittedAt);
+            e.HasOne<SupportTicket>().WithMany()
+                .HasForeignKey(x => x.TicketId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 
