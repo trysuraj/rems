@@ -16,6 +16,7 @@ using Rems.Modules.Inventory.Domain;
 using Rems.Modules.Investment.Domain;
 using Rems.Modules.Messaging.Domain;
 using Rems.Modules.Marketing.Domain;
+using Rems.Modules.Workspace.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -80,8 +81,32 @@ public sealed class DatabaseSeeder(
 
     private async Task SeedPermissionsAsync(CancellationToken ct)
     {
-        var existing = await db.Permissions.Select(p => p.Code).ToListAsync(ct);
-        var known = new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
+        var catalogue = PermissionCatalog.All.ToDictionary(p => p.Code, StringComparer.OrdinalIgnoreCase);
+        var existing = await db.Permissions.ToListAsync(ct);
+
+        // Remove catalogue entries that no longer ship (for example the placeholder baseline
+        // permission seeded for a module before its real permissions were published).
+        var obsolete = existing.Where(p => !catalogue.ContainsKey(p.Code)).ToList();
+        if (obsolete.Count > 0)
+        {
+            var obsoleteCodes = obsolete.Select(p => p.Code).ToArray();
+            var roleGrants = await db.RolePermissions
+                .Where(rp => obsoleteCodes.Contains(rp.PermissionCode))
+                .ToListAsync(ct);
+            var userGrants = await db.UserPermissions
+                .Where(up => obsoleteCodes.Contains(up.PermissionCode))
+                .ToListAsync(ct);
+            db.RolePermissions.RemoveRange(roleGrants);
+            db.UserPermissions.RemoveRange(userGrants);
+            db.Permissions.RemoveRange(obsolete);
+            await db.SaveChangesAsync(ct);
+            logger.LogInformation("Removed {Count} obsolete permissions", obsolete.Count);
+        }
+
+        var known = existing
+            .Where(p => catalogue.ContainsKey(p.Code))
+            .Select(p => p.Code)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         foreach (var permission in PermissionCatalog.All.Where(p => !known.Contains(p.Code)))
         {
@@ -163,6 +188,9 @@ public sealed class DatabaseSeeder(
             new RoleDefinition("MARKETING_OFFICER", "Marketing Officer",
                 "Campaign planning, audience management, attribution and marketing performance.",
                 ["marketing.*"], ["marketing"]),
+            new RoleDefinition("WORKSPACE_MANAGER", "Workspace Manager",
+                "Projects, tasks, snags and site diaries across active developments.",
+                ["workspace.*"], ["workspace"]),
             new RoleDefinition("AUDITOR", "Auditor",
                 "Read-only across every module plus audit evidence.",
                 [.. readPermissions, "core.audit.*"], ["*"]),
@@ -263,6 +291,9 @@ public sealed class DatabaseSeeder(
 
         await EnsureUserAsync("marketing@rems.local", "Zawadi Mwakyusa", "Marketing Officer",
             "MARKETING_OFFICER", isSystemAdmin: false, modules: ["marketing"], denies: [], roles, ct);
+
+        await EnsureUserAsync("workspace@rems.local", "Baraka Mwita", "Workspace Manager",
+            "WORKSPACE_MANAGER", isSystemAdmin: false, modules: ["workspace"], denies: [], roles, ct);
 
         await EnsureUserAsync("auditor@rems.local", "Amina Hassan", "Internal Auditor",
             "AUDITOR", isSystemAdmin: false, modules: ["*"], denies: [], roles, ct);
@@ -458,6 +489,11 @@ public sealed class DatabaseSeeder(
         if (!await db.MarketingAudiences.AnyAsync(ct))
         {
             await SeedMarketingAsync(ct);
+        }
+
+        if (!await db.WorkspaceProjects.AnyAsync(ct))
+        {
+            await SeedWorkspaceAsync(ct);
         }
     }
 
@@ -2706,6 +2742,354 @@ public sealed class DatabaseSeeder(
             At(c10Start.AddDays(-10)));
         c10.Cancel(At(c10Start.AddDays(-4)), "Legacy list has no active consent records.");
         c10.ModifiedAt = c10.CancelledAt;
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedWorkspaceAsync(CancellationToken ct)
+    {
+        var anchor = clock.Today;
+        var year = anchor.Year;
+
+        DateTimeOffset At(DateOnly date, int hour = 8) =>
+            new(date.ToDateTime(new TimeOnly(hour, 0)), TimeSpan.Zero);
+
+        DateOnly DayIn(int monthsOffset, int day)
+        {
+            var month = anchor.AddMonths(monthsOffset);
+            return new DateOnly(month.Year, month.Month,
+                Math.Min(day, DateTime.DaysInMonth(month.Year, month.Month)));
+        }
+
+        WorkspaceProject AddProject(
+            string number,
+            string name,
+            string site,
+            string manager,
+            DateOnly startDate,
+            DateOnly targetEndDate,
+            decimal budget,
+            string description,
+            string notes,
+            DateTimeOffset createdAt)
+        {
+            var project = WorkspaceProject.Create(number, name, site, manager,
+                startDate, targetEndDate, budget, description, notes);
+            project.CreatedAt = createdAt;
+            db.WorkspaceProjects.Add(project);
+            return project;
+        }
+
+        var p1Start = DayIn(-4, 6);
+        var p1 = AddProject($"PRJ-{year:0000}-0001", "Palm Grove Phase 2 Infrastructure",
+            "Palm Grove Estate, Dar es Salaam", "Daniel Otieno", p1Start, DayIn(2, 28),
+            480_000_000m,
+            "Roads, drainage, water reticulation and street lighting for the phase two plots.",
+            "Two road crews and one drainage crew working in parallel; weekly progress meeting every Monday.",
+            At(p1Start.AddDays(-14)));
+        p1.Activate(At(p1Start));
+        p1.ModifiedAt = At(anchor.AddDays(-1));
+
+        var p2Start = DayIn(-3, 2);
+        var p2 = AddProject($"PRJ-{year:0000}-0002", "Riverside access road and drainage",
+            "Riverside Business Park, Arusha", "Daniel Otieno", p2Start, DayIn(1, 15),
+            320_000_000m,
+            "Upgrade the main access road, install storm culverts and reinstate shoulders.",
+            "Traffic diversion in place during culvert installation; coordinate deliveries before 10:00.",
+            At(p2Start.AddDays(-11)));
+        p2.Activate(At(p2Start));
+        p2.ModifiedAt = At(anchor.AddDays(-2));
+
+        var p3Start = DayIn(-7, 1);
+        var p3Target = DayIn(-1, 20);
+        var p3 = AddProject($"PRJ-{year:0000}-0003", "Palm Grove community clubhouse fit-out",
+            "Palm Grove Estate, Dar es Salaam", "Neema Msuya", p3Start, p3Target,
+            150_000_000m,
+            "Complete interior fit-out, kitchen, meeting rooms and landscaping for the clubhouse.",
+            "Handover accepted by the owners association with a three-month defects liability period.",
+            At(p3Start.AddDays(-12)));
+        p3.Activate(At(p3Start));
+        p3.Complete(At(p3Target.AddDays(-2)));
+        p3.ModifiedAt = p3.CompletedAt;
+
+        var p4Start = DayIn(1, 5);
+        var p4 = AddProject($"PRJ-{year:0000}-0004", "Riverside phase two servicing",
+            "Riverside Business Park, Arusha", "Daniel Otieno", p4Start, DayIn(6, 30),
+            540_000_000m,
+            "Servicing and subdivision works for the next commercial plot release.",
+            "Awaiting geotechnical survey sign-off before tender drawings are issued.",
+            At(anchor.AddDays(-3)));
+        p4.ModifiedAt = At(anchor.AddDays(-3));
+
+        var p5Start = DayIn(-2, 10);
+        var p5 = AddProject($"PRJ-{year:0000}-0005", "Palm Grove boundary wall and gatehouse",
+            "Palm Grove Estate, Dar es Salaam", "John Mwita", p5Start, DayIn(1, 20),
+            96_000_000m,
+            "Perimeter boundary wall, gatehouse and visitor access control for the estate.",
+            "On hold while the revised access-control specification is approved.",
+            At(p5Start.AddDays(-8)));
+        p5.Activate(At(p5Start));
+        p5.Hold();
+        p5.ModifiedAt = At(anchor.AddDays(-5));
+
+        var p6Start = DayIn(2, 1);
+        var p6 = AddProject($"PRJ-{year:0000}-0006", "Riverside warehouse shell",
+            "Riverside Business Park, Arusha", "John Mwita", p6Start, DayIn(6, 30),
+            210_000_000m,
+            "Shell and core construction of a 1,200 square metre light-industrial warehouse.",
+            "Deferred until the next financial year and the tenant pre-let is confirmed.",
+            At(anchor.AddDays(-20)));
+        p6.Cancel(At(anchor.AddDays(-10)), "Scope deferred to next financial year.");
+        p6.ModifiedAt = p6.CancelledAt;
+
+        ProjectTask AddTask(
+            int sequence,
+            WorkspaceProject project,
+            string title,
+            string description,
+            string assignee,
+            TaskPriority priority,
+            DateOnly dueDate,
+            DateTimeOffset createdAt)
+        {
+            var task = ProjectTask.Create(project.Id, $"TSK-{year:0000}-{sequence:0000}",
+                title, description, assignee, priority, dueDate);
+            task.CreatedAt = createdAt;
+            db.ProjectTasks.Add(task);
+            return task;
+        }
+
+        var t1 = AddTask(1, p1, "Set out phase two plot boundary pegs",
+            "Survey and peg all 24 phase-two plots in line with the approved subdivision plan.",
+            "John Mwita", TaskPriority.High, anchor.AddDays(-10), At(anchor.AddDays(-30)));
+        t1.Start();
+        t1.Complete(At(anchor.AddDays(-11)));
+        t1.ModifiedAt = t1.CompletedAt;
+
+        var t2 = AddTask(2, p1, "Cast ring beam for block A",
+            "Fix reinforcement, inspect and cast the ring beam for the first residential block.",
+            "Baraka Mwita", TaskPriority.High, anchor.AddDays(4), At(anchor.AddDays(-12)));
+        t2.Start();
+        t2.ModifiedAt = At(anchor.AddDays(-1));
+
+        var t3 = AddTask(3, p1, "Procure reinforcement steel for block B",
+            "Place the purchase order and confirm delivery dates for high-yield reinforcement bars.",
+            "Neema Msuya", TaskPriority.Critical, anchor.AddDays(2), At(anchor.AddDays(-9)));
+        t3.Start();
+        t3.Block("Supplier delivery delayed by two weeks.");
+        t3.ModifiedAt = At(anchor.AddDays(-2));
+
+        var t4 = AddTask(4, p1, "Clear access road for delivery trucks",
+            "Grade the haul road and remove stockpiled spoil so concrete trucks can reach block B.",
+            "John Mwita", TaskPriority.High, anchor.AddDays(5), At(anchor.AddDays(-4)));
+        t4.ModifiedAt = At(anchor.AddDays(-4));
+
+        var t5 = AddTask(5, p2, "Excavate storm drainage trench",
+            "Excavate and shore the drainage trench between chainage 0+900 and 1+300.",
+            "Joseph Mwakalinga", TaskPriority.High, anchor.AddDays(6), At(anchor.AddDays(-18)));
+        t5.Start();
+        t5.ModifiedAt = At(anchor.AddDays(-1));
+
+        var t6 = AddTask(6, p2, "Install culvert pipes at chainage 1+200",
+            "Bed and lay the precast culvert pipes, then backfill and compact in layers.",
+            "Joseph Mwakalinga", TaskPriority.Critical, anchor.AddDays(3), At(anchor.AddDays(-7)));
+        t6.ModifiedAt = At(anchor.AddDays(-7));
+
+        var t7 = AddTask(7, p2, "Reinstate road shoulder after trenching",
+            "Re-grade and compact the road shoulder and reinstate the gravel wearing course.",
+            "Baraka Mwita", TaskPriority.Medium, anchor.AddDays(12), At(anchor.AddDays(-5)));
+        t7.ModifiedAt = At(anchor.AddDays(-5));
+
+        var t8 = AddTask(8, p3, "Install clubhouse kitchen cabinets",
+            "Deliver and fit the kitchen cabinets, worktops and sink units.",
+            "Neema Msuya", TaskPriority.Medium, DayIn(-1, 5), At(DayIn(-2, 1)));
+        t8.Start();
+        t8.Complete(At(DayIn(-1, 4)));
+        t8.ModifiedAt = t8.CompletedAt;
+
+        var t9 = AddTask(9, p3, "Commission borehole pump and tank",
+            "Test the borehole pump, disinfect the tank and commission the booster set.",
+            "John Mwita", TaskPriority.High, DayIn(-1, 12), At(DayIn(-2, 8)));
+        t9.Start();
+        t9.Complete(At(DayIn(-1, 10)));
+        t9.ModifiedAt = t9.CompletedAt;
+
+        var t10 = AddTask(10, p4, "Review geotechnical survey report",
+            "Review the soil investigation report and confirm foundation assumptions for the plots.",
+            "Daniel Otieno", TaskPriority.High, anchor.AddDays(10), At(anchor.AddDays(-3)));
+        t10.ModifiedAt = At(anchor.AddDays(-3));
+
+        var t11 = AddTask(11, p4, "Prepare tender drawings for phase two roads",
+            "Produce tender drawings and a bill of quantities for the internal road network.",
+            "Joseph Mwakalinga", TaskPriority.Medium, anchor.AddDays(18), At(anchor.AddDays(-3)));
+        t11.ModifiedAt = At(anchor.AddDays(-3));
+
+        var t12 = AddTask(12, p5, "Excavate gatehouse foundations",
+            "Set out and excavate the gatehouse strip footings once the revised design is approved.",
+            "John Mwita", TaskPriority.High, anchor.AddDays(15), At(anchor.AddDays(-6)));
+        t12.ModifiedAt = At(anchor.AddDays(-6));
+
+        var t13 = AddTask(13, p1, "Snag walk with clerk of works",
+            "Walk phase two completed works with the clerk of works and log any defects.",
+            "Baraka Mwita", TaskPriority.Medium, anchor.AddDays(7), At(anchor.AddDays(-2)));
+        t13.ModifiedAt = At(anchor.AddDays(-2));
+
+        var t14 = AddTask(14, p2, "Update site safety signage",
+            "Replace damaged warning signs and add the new pedestrian diversion signage.",
+            "Joseph Mwakalinga", TaskPriority.Low, anchor.AddDays(-2), At(anchor.AddDays(-8)));
+        t14.Start();
+        t14.Complete(At(anchor.AddDays(-3)));
+        t14.ModifiedAt = t14.CompletedAt;
+
+        Snag AddSnag(
+            int sequence,
+            WorkspaceProject project,
+            string title,
+            string description,
+            string location,
+            string raisedBy,
+            string assignee,
+            SnagSeverity severity,
+            DateOnly raisedDate,
+            DateOnly dueDate,
+            DateTimeOffset createdAt)
+        {
+            var snag = Snag.Create(project.Id, $"SNG-{year:0000}-{sequence:0000}",
+                title, description, location, raisedBy, assignee, severity, raisedDate, dueDate);
+            snag.CreatedAt = createdAt;
+            db.Snags.Add(snag);
+            return snag;
+        }
+
+        var s1 = AddSnag(1, p1, "Hairline crack in block A column",
+            "A hairline vertical crack was observed on the north face of column C4.",
+            "Block A, grid C4", "Baraka Mwita", "John Mwita", SnagSeverity.High,
+            anchor.AddDays(-8), anchor.AddDays(4), At(anchor.AddDays(-8)));
+        s1.Start();
+        s1.ModifiedAt = At(anchor.AddDays(-2));
+
+        var s2 = AddSnag(2, p1, "Missing manhole cover at plot 14",
+            "The drainage manhole at plot 14 is open and needs a heavy-duty cover.",
+            "Plot 14 access lane", "Baraka Mwita", "Joseph Mwakalinga", SnagSeverity.Critical,
+            anchor.AddDays(-3), anchor.AddDays(1), At(anchor.AddDays(-3)));
+        s2.ModifiedAt = At(anchor.AddDays(-3));
+
+        var s3 = AddSnag(3, p1, "Uneven paving outside show house",
+            "Three paving slabs outside the show house are rocking and need re-bedding.",
+            "Show house entrance", "Neema Msuya", "John Mwita", SnagSeverity.Low,
+            anchor.AddDays(-6), anchor.AddDays(10), At(anchor.AddDays(-6)));
+        s3.ModifiedAt = At(anchor.AddDays(-6));
+
+        var s4 = AddSnag(4, p2, "Storm culvert misaligned at chainage 1+150",
+            "The second culvert section is offset from the design centreline by 150 millimetres.",
+            "Chainage 1+150", "Daniel Otieno", "Joseph Mwakalinga", SnagSeverity.High,
+            anchor.AddDays(-5), anchor.AddDays(2), At(anchor.AddDays(-5)));
+        s4.ModifiedAt = At(anchor.AddDays(-5));
+
+        var s5 = AddSnag(5, p2, "Guard rail post loose at site entrance",
+            "The second guard rail post at the site entrance is not anchored into the concrete base.",
+            "Site entrance", "Baraka Mwita", "Joseph Mwakalinga", SnagSeverity.Medium,
+            anchor.AddDays(-4), anchor.AddDays(6), At(anchor.AddDays(-4)));
+        s5.ModifiedAt = At(anchor.AddDays(-4));
+
+        var s6 = AddSnag(6, p1, "Block A window seal leaking",
+            "Water ingress was observed at the first-floor window seal during heavy rain.",
+            "Block A, first floor", "Neema Msuya", "John Mwita", SnagSeverity.Medium,
+            anchor.AddDays(-16), anchor.AddDays(-6), At(anchor.AddDays(-16)));
+        s6.Start();
+        s6.Resolve(At(anchor.AddDays(-7)), "Sealant replaced and tested during heavy rain.");
+        s6.ModifiedAt = s6.ResolvedAt;
+
+        var s7 = AddSnag(7, p1, "Defective door lock at block B store",
+            "The storeroom door lock does not latch correctly and needs replacement.",
+            "Block B store", "Baraka Mwita", "John Mwita", SnagSeverity.Low,
+            anchor.AddDays(-20), anchor.AddDays(-12), At(anchor.AddDays(-20)));
+        s7.Start();
+        s7.Resolve(At(anchor.AddDays(-13)), "Lock cylinder replaced and latch adjusted.");
+        s7.Close(At(anchor.AddDays(-11)));
+        s7.ModifiedAt = s7.ClosedAt;
+
+        var s8 = AddSnag(8, p3, "Kitchen cabinet hinge misaligned",
+            "The corner cabinet hinge requires adjustment so the door closes flush.",
+            "Clubhouse kitchen", "Neema Msuya", "John Mwita", SnagSeverity.Low,
+            DayIn(-2, 4), DayIn(-2, 12), At(DayIn(-2, 4)));
+        s8.Start();
+        s8.Resolve(At(DayIn(-2, 8)), "Hinge adjusted and door aligned.");
+        s8.Close(At(DayIn(-2, 10)));
+        s8.ModifiedAt = s8.ClosedAt;
+
+        var s9 = AddSnag(9, p3, "Water pump pressure below specification",
+            "The booster pump delivers 2.8 bar against a specified 3.5 bar.",
+            "Clubhouse pump room", "Daniel Otieno", "Joseph Mwakalinga", SnagSeverity.High,
+            DayIn(-1, 15), DayIn(-1, 25), At(DayIn(-1, 15)));
+        s9.Start();
+        s9.Resolve(At(DayIn(-1, 22)), "Pressure regulator recalibrated and flow tested at 3.6 bar.");
+        s9.ModifiedAt = s9.ResolvedAt;
+
+        var s10 = AddSnag(10, p2, "Erosion along trench edge near gate",
+            "Runoff is eroding the trench edge near the gate; sandbags and a temporary berm are needed.",
+            "Main gate, trench edge", "Baraka Mwita", "Joseph Mwakalinga", SnagSeverity.Medium,
+            anchor.AddDays(-2), anchor.AddDays(3), At(anchor.AddDays(-2)));
+        s10.Start();
+        s10.ModifiedAt = At(anchor.AddDays(-1));
+
+        var s11 = AddSnag(11, p5, "Gatehouse trench shoring incomplete",
+            "Shoring boards are missing on the north side of the gatehouse footing trench.",
+            "Gatehouse footing", "Daniel Otieno", "John Mwita", SnagSeverity.High,
+            anchor.AddDays(-7), anchor.AddDays(4), At(anchor.AddDays(-7)));
+        s11.ModifiedAt = At(anchor.AddDays(-7));
+
+        var s12 = AddSnag(12, p3, "Clubhouse signage spelling error",
+            "The reception direction sign spells 'reception' as 'recption'.",
+            "Clubhouse reception", "Neema Msuya", "Baraka Mwita", SnagSeverity.Low,
+            DayIn(-1, 18), DayIn(-1, 22), At(DayIn(-1, 18)));
+        s12.Start();
+        s12.Resolve(At(DayIn(-1, 20)), "Sign replaced with the corrected spelling.");
+        s12.Close(At(DayIn(-1, 21)));
+        s12.ModifiedAt = s12.ClosedAt;
+
+        SiteDiary AddDiary(
+            int sequence,
+            WorkspaceProject project,
+            DateOnly entryDate,
+            DiaryWeather weather,
+            int workforceCount,
+            string workDone,
+            string? issues,
+            string author)
+        {
+            var diary = SiteDiary.Create(project.Id, $"SD-{year:0000}-{sequence:0000}",
+                entryDate, weather, workforceCount, workDone, issues, author);
+            diary.CreatedAt = At(entryDate, 17);
+            diary.ModifiedAt = diary.CreatedAt;
+            db.SiteDiaries.Add(diary);
+            return diary;
+        }
+
+        AddDiary(1, p1, anchor.AddDays(-1), DiaryWeather.Sunny, 34,
+            "Poured ring beam concrete for block A and stripped formwork from the first two bays.",
+            null, "Baraka Mwita");
+        AddDiary(2, p1, anchor.AddDays(-4), DiaryWeather.Cloudy, 28,
+            "Fixed ring beam reinforcement for block A and continued peg setting for the remaining plots.",
+            "Concrete pump arrived one hour late due to traffic on the access road.", "Baraka Mwita");
+        AddDiary(3, p1, anchor.AddDays(-11), DiaryWeather.Rainy, 12,
+            "Completed boundary pegs for plots 15 to 24 and covered cement bags before the afternoon rain.",
+            "Heavy afternoon rain stopped external works after 15:00.", "John Mwita");
+        AddDiary(4, p1, anchor.AddDays(-19), DiaryWeather.Sunny, 31,
+            "Excavated block A strip footings and started blinding concrete for the first residential block.",
+            null, "Baraka Mwita");
+        AddDiary(5, p2, anchor.AddDays(-2), DiaryWeather.Sunny, 22,
+            "Continued drainage trench excavation to chainage 1+280 and installed dewatering pumps.",
+            "Services duct crossing encountered at chainage 1+240; hand excavation required.", "Joseph Mwakalinga");
+        AddDiary(6, p2, anchor.AddDays(-9), DiaryWeather.Windy, 18,
+            "Set out culvert positions and delivered precast pipes to site.",
+            "Dust blowing across the access road; water bowser used for dust suppression.", "Joseph Mwakalinga");
+        AddDiary(7, p3, DayIn(-1, 18), DiaryWeather.Sunny, 16,
+            "Completed kitchen cabinet installation and touched up paint in the meeting rooms.",
+            null, "Neema Msuya");
+        AddDiary(8, p3, DayIn(-2, 12), DiaryWeather.Cloudy, 19,
+            "Commissioned the borehole pump and tested the water tank booster set.",
+            "Pump pressure initially below specification; resolved after regulator calibration.", "Daniel Otieno");
 
         await db.SaveChangesAsync(ct);
     }

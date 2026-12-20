@@ -13,6 +13,7 @@ using Rems.Modules.Inventory.Domain;
 using Rems.Modules.Investment.Domain;
 using Rems.Modules.Messaging.Domain;
 using Rems.Modules.Marketing.Domain;
+using Rems.Modules.Workspace.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -116,6 +117,11 @@ public sealed class RemsDbContext(
     public DbSet<MarketingAudience> MarketingAudiences => Set<MarketingAudience>();
     public DbSet<Campaign> Campaigns => Set<Campaign>();
 
+    public DbSet<WorkspaceProject> WorkspaceProjects => Set<WorkspaceProject>();
+    public DbSet<ProjectTask> ProjectTasks => Set<ProjectTask>();
+    public DbSet<Snag> Snags => Set<Snag>();
+    public DbSet<SiteDiary> SiteDiaries => Set<SiteDiary>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -137,6 +143,7 @@ public sealed class RemsDbContext(
         ConfigureDocuments(modelBuilder);
         ConfigureMessaging(modelBuilder);
         ConfigureMarketing(modelBuilder);
+        ConfigureWorkspace(modelBuilder);
 
         ApplySoftDeleteAndConcurrency(modelBuilder);
     }
@@ -1454,6 +1461,91 @@ public sealed class RemsDbContext(
             e.HasIndex(x => x.Channel);
             e.HasIndex(x => x.AudienceId);
             e.HasIndex(x => x.StartDate);
+        });
+    }
+
+    private static void ConfigureWorkspace(ModelBuilder b)
+    {
+        b.Entity<WorkspaceProject>(e =>
+        {
+            e.ToTable("Projects", "workspace");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(24).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(140).IsRequired();
+            e.Property(x => x.Site).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Manager).HasMaxLength(120);
+            e.Property(x => x.Budget).HasPrecision(18, 2);
+            e.Property(x => x.Description).HasMaxLength(600);
+            e.Property(x => x.Notes).HasMaxLength(600);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.CancelReason).HasMaxLength(300);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.StartDate);
+            e.HasIndex(x => x.TargetEndDate);
+        });
+
+        b.Entity<ProjectTask>(e =>
+        {
+            e.ToTable("Tasks", "workspace");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(24).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(600);
+            e.Property(x => x.Assignee).HasMaxLength(120);
+            e.Property(x => x.Priority).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.DueDate).HasColumnType("date");
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.BlockedReason).HasMaxLength(300);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.ProjectId);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Priority);
+            e.HasIndex(x => x.DueDate);
+            e.HasOne(x => x.Project).WithMany()
+                .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<Snag>(e =>
+        {
+            e.ToTable("Snags", "workspace");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(24).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(600);
+            e.Property(x => x.Location).HasMaxLength(120).IsRequired();
+            e.Property(x => x.RaisedBy).HasMaxLength(120);
+            e.Property(x => x.Assignee).HasMaxLength(120);
+            e.Property(x => x.Severity).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.RaisedDate).HasColumnType("date");
+            e.Property(x => x.DueDate).HasColumnType("date");
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.ResolutionNotes).HasMaxLength(600);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.ProjectId);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Severity);
+            e.HasIndex(x => x.DueDate);
+            e.HasOne(x => x.Project).WithMany()
+                .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<SiteDiary>(e =>
+        {
+            e.ToTable("SiteDiaries", "workspace");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(24).IsRequired();
+            e.Property(x => x.EntryDate).HasColumnType("date");
+            e.Property(x => x.Weather).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.WorkDone).HasMaxLength(1000).IsRequired();
+            e.Property(x => x.Issues).HasMaxLength(600);
+            e.Property(x => x.Author).HasMaxLength(120);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.ProjectId);
+            e.HasIndex(x => x.EntryDate);
+            e.HasIndex(x => x.Weather);
+            e.HasOne(x => x.Project).WithMany()
+                .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 

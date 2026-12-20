@@ -6,7 +6,7 @@
 |---|---|
 | **Document ID** | REMS-BRD-001 |
 | **Title** | Business Requirements Document — Real Estate Management System |
-| **Version** | 1.9 |
+| **Version** | 2.0 |
 | **Status** | Baseline |
 | **Date** | 18 December 2026 |
 | **Product owner** | Product & Platform Office |
@@ -31,6 +31,7 @@
 | 1.7 | 17 Dec 2026 | Product Office | Documents delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 | 1.8 | 17 Dec 2026 | Product Office | Messaging delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 | 1.9 | 18 Dec 2026 | Product Office | Marketing delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
+| 2.0 | 18 Dec 2026 | Product Office | Workspace delivered; marketing and workspace role home dashboards enriched; scope, module map, requirements, rules, data model, seed and API surface updated |
 
 ### Approval
 
@@ -89,15 +90,17 @@ manager and an auditor see different applications built from the same product.
     delivery outcome tracking and a messaging dashboard.
 15. **Marketing** — audience management, campaign planning and lifecycle tracking, results and
     attribution capture and a marketing dashboard.
+16. **Workspace** — project register, task board, snag lifecycle and site diaries with a
+    workspace dashboard.
 
-The remaining four catalogue modules — Workspace, Help Desk, Reports and Settings — are registered
-in the module and permission catalogues and are deliberately routed to a roadmap screen until they
-are built. Their permissions can already be composed into roles.
+The remaining three catalogue modules — Help Desk, Reports and Settings — are registered in the
+module and permission catalogues and are deliberately routed to a roadmap screen until they are
+built. Their permissions can already be composed into roles.
 
 The business outcome is a single source of truth in which **every plot, quotation, contract,
 instalment, stock movement, capital movement, asset and maintenance change, leave and timesheet
-decision, document version and review decision, customer interaction and access change is
-attributable, permissioned and audited**.
+decision, document version and review decision, customer interaction, project, task, snag, site
+diary and access change is attributable, permissioned and audited**.
 
 ---
 
@@ -183,6 +186,7 @@ slow approvals, failed audits and no executive visibility.
 | Documents | Controlled document library, versioned file storage, review workflow, archiving, retention watch, documents dashboard |
 | Messaging | Reusable templates, placeholder rendering, outbox composition, queued/sent/failed/cancelled delivery lifecycle with event history, messaging dashboard |
 | Marketing | Audiences, campaigns, campaign lifecycle and results capture, attribution, marketing dashboard |
+| Workspace | Projects, tasks, snags, site diaries, lifecycle workflows, workspace dashboard |
 | Security | Server-side module and permission enforcement, deny precedence, sensitive-field masking |
 | Audit | Hash-chained audit rows for every material change, with filters and verification |
 | UX | Responsive Blazor client, custom design system, white sidebar and card surfaces, teal/amber brand |
@@ -210,6 +214,8 @@ They are documented as roadmap items, not delivered behaviour.
   inbox threading and attachments.
 - Marketing automation journeys, lead scoring, consent management, ad-platform and social
   publishing integrations, multi-touch attribution modelling and A/B testing.
+- Project milestones, dependencies, Gantt scheduling, resource levelling and time tracking, snag
+  photos and attachments, RFIs, submittals, variations, claims and contractor billing.
 - Payment gateway and bank reconciliation.
 - Multi-currency exchange-rate capture at activation.
 - Barcode/QR scanning, automatic reorder suggestions, requisition raising from reorder levels,
@@ -253,6 +259,7 @@ They are documented as roadmap items, not delivered behaviour.
 | Documents is a separate vertical-slice module | Owns the document library, stored file revisions and review evidence behind a narrow contract; e-signature, approval routing and retention destruction can attach later without coupling other modules to document internals |
 | Messaging is a separate vertical-slice module | Owns reusable templates, the outbox and delivery event history behind a narrow contract; live gateway dispatch, webhooks and campaigns can attach later without coupling other modules to messaging internals |
 | Marketing is a separate vertical-slice module | Owns audiences, campaigns, lifecycle evidence and attributed results behind a narrow contract; consent management, automation journeys and ad-platform integrations can attach later without coupling other modules to campaign internals |
+| Workspace is a separate vertical-slice module | Owns projects, tasks, snags and site diaries behind a narrow contract; scheduling, cost integration, attachments, variations and contractor workflows can attach later without coupling other modules to delivery internals |
 
 ---
 
@@ -283,7 +290,7 @@ They are documented as roadmap items, not delivered behaviour.
 | **Sales Director** | Sales, Customers, Properties | Set targets, control discount policy, review performance |
 | **Sales Manager** | Sales, CRM, Properties, Customers | Convert pipeline, approve discounts, keep contracts moving |
 | **Sales Representative** | CRM, Properties, Customers, Sales | Qualify leads, quote, contract, onboard customers, record payments |
-| **Estate Manager** | Properties | Maintain developments and plots; reserve, release and track status |
+| **Estate Manager** | Properties, Workspace | Maintain developments and plots; reserve, release and track status; run projects, tasks, snags and site diaries |
 | **Customer Care Officer** | Customers | Onboard, verify KYC, log interactions, resolve care issues |
 | **Budget Manager** | Budgeting | Prepare fiscal-year budgets, submit for approval and monitor variance |
 | **Asset Manager** | Assets | Maintain the fixed-asset register, track depreciation, schedule and close maintenance, and record disposals |
@@ -291,6 +298,7 @@ They are documented as roadmap items, not delivered behaviour.
 | **Document Controller** | Documents | Register controlled documents, upload versions, submit for review, record approval decisions, archive records and monitor retention |
 | **Messaging Officer** | Messaging | Maintain reusable templates, compose outbox messages, record delivery outcomes and monitor the queue |
 | **Marketing Officer** | Marketing | Maintain audiences, plan and run campaigns, record results and monitor attribution |
+| **Workspace Manager** | Workspace | Run projects, tasks, snags and site diaries and monitor delivery performance |
 | **Auditor** | Core (read) | Trace every change; verify hash chain; review access |
 | **System Administrator** | Core | Create users, compose roles, assign modules, configure branding |
 
@@ -309,6 +317,7 @@ They are documented as roadmap items, not delivered behaviour.
 | `documents@rems.local` | Document Controller | Documents only |
 | `messaging@rems.local` | Messaging Officer | Messaging only |
 | `marketing@rems.local` | Marketing Officer | Marketing only |
+| `workspace@rems.local` | Workspace Manager | Workspace only |
 | `care@rems.local` | Sales Representative with explicit allow-list | Customers only; sensitive fields masked by default |
 
 ---
@@ -346,7 +355,7 @@ financial agreement that binds the two.
 | 13 | Documents | `documents` | `documents` | `/documents` | Implemented |
 | 14 | Messaging | `messaging` | `messaging` | `/messaging` | Implemented |
 | 15 | Marketing | `marketing` | `marketing` | `/marketing` | Implemented |
-| 16 | Workspace | `workspace` | future | `/workspace` | Planned |
+| 16 | Workspace | `workspace` | `workspace` | `/workspace` | Implemented |
 | 17 | Help Desk | `helpdesk` | future | `/helpdesk` | Planned |
 | 18 | Reports | `reports` | future | `/reports` | Planned |
 | 19 | Settings | `settings` | future | `/settings` | Planned |
@@ -360,9 +369,9 @@ Blazor WebAssembly client
 ASP.NET Core Web API (minimal APIs, JWT)
         │
         ├── Core (identity, access, audit, dispatcher, dashboard)
-        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing)
+        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing, Workspace)
         ├── Infrastructure (EF Core, Dapper, migrations, seeding, interceptors)
-        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr, documents, messaging, marketing)
+        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr, documents, messaging, marketing, workspace)
 ```
 
 - **Vertical slices**: each feature contains its command/query, validator, handler and DTOs.
@@ -986,7 +995,49 @@ automation journeys and consent management are deferred.
 | FR-MKT-041 | The UI has Overview, Campaigns and Audiences tabs; stat cards sit on one row, dashboard cards use two per row, the filter toolbars stay on one line and tables fit without horizontal scrolling. | Should | Implemented |
 | FR-MKT-042 | Permissions are split per sub-area: `marketing.audiences.*` (read, create, update, activate), `marketing.campaigns.*` (read, create, update, schedule, start, complete, cancel, results) and `marketing.dashboard.read`. | Must | Implemented |
 
-### 6.17 Audit and compliance
+### 6.17 Workspace (`workspace`)
+
+Workspace owns delivery projects, their tasks, snags and site diaries. It gives estate managers
+and project teams one register of work in flight; scheduling, cost integration, attachments,
+variations and contractor workflows are deferred.
+
+#### 6.17.1 Projects
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-WSP-001 | Create a project with a generated `PRJ-YYYY-####` number (next number for the year after the highest existing number with that year prefix), name (at most 140), site (at most 160), optional manager (at most 120), start and target end dates (target on or after start), budget (zero or more), description and notes (at most 600 each); new projects start Planned and numbers are unique. | Must | Implemented |
+| FR-WSP-002 | Edit a project only while it is Planned, Active or On hold; Completed and Cancelled projects are locked. Move projects through Planned → Active → Completed, with Active ⇄ On hold via Hold and Resume, and cancel from Planned, Active or On hold with an optional reason of at most 300 characters. Record started, completed and cancelled times and the cancellation reason; only Active projects can be held or completed and only On hold projects resumed. | Must | Implemented |
+| FR-WSP-003 | Project detail shows status, manager, dates, budget, task and snag counts, lifecycle timestamps, description, notes and cancellation reason; footer actions reflect status and permissions. List projects with search across number, name, site and manager plus a status filter, showing project (name, number and site), manager, budget, status and a view action. | Must | Implemented |
+| FR-WSP-004 | Project milestones, dependencies, Gantt scheduling, resource levelling, budget and cost integration, variations and claims. | Could | Planned |
+
+#### 6.17.2 Tasks and snags
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-WSP-010 | Create a task with a generated `TSK-YYYY-####` number against an existing project that is not Cancelled; title (at most 160), description (at most 600), optional assignee (at most 120), priority (Low, Medium, High or Critical) and due date are validated; new tasks start Todo, numbers are unique and cancelled projects reject new work. | Must | Implemented |
+| FR-WSP-011 | Move tasks through Todo → InProgress → Done; block an InProgress task with a required reason of at most 300 characters, unblock a Blocked task back to InProgress clearing the reason, complete only an InProgress task, and reopen a Done task to InProgress clearing the completed time. Completed tasks are locked from editing; started and completed times are recorded. | Must | Implemented |
+| FR-WSP-012 | List tasks with search across number, title, assignee and description plus project, status and priority filters, showing task (title, number and project), assignee, due date, status and a view action; detail actions reflect status and permissions. | Must | Implemented |
+| FR-WSP-013 | Create a snag with a generated `SNG-YYYY-####` number against an existing project that is not Cancelled; title (at most 160), description (at most 600), required location (at most 120), raised by and assignee (at most 120 each), severity (Low, Medium, High or Critical), raised date and due date (due on or after raised) are validated; new snags start Open, numbers are unique and cancelled projects reject new work. | Must | Implemented |
+| FR-WSP-014 | Move snags through Open → InProgress → Resolved → Closed: start requires Open, resolve requires InProgress and mandatory resolution notes of at most 600 characters, close requires Resolved, and reopen from Resolved or Closed returns to Open clearing resolution notes and times. Only Open or InProgress snags can be edited; resolved and closed snags are locked and resolution and closure times are recorded. List snags with search across number, title, location and assignee plus project, severity and status filters, showing snag (title, number and location), severity, due date, status and a view action. | Must | Implemented |
+| FR-WSP-015 | Snag photos and attachments, RFIs, submittals, defect rectification billing and a contractor portal. | Could | Planned |
+
+#### 6.17.3 Site diaries
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-WSP-020 | Create a site diary with a generated `SD-YYYY-####` number against an existing project that is not Cancelled; required entry date, weather (Sunny, Cloudy, Rainy or Windy), workforce count (zero or more), required work done (at most 1000), optional issues (at most 600) and optional author (at most 120) are validated; numbers are unique and cancelled projects reject new work. | Must | Implemented |
+| FR-WSP-021 | Edit diary fields, soft-delete a diary, and list diaries with search across number, work done, issues and author plus project and weather filters, showing diary entry (work done, number and project), date, weather, workforce count and a view action; detail shows date, weather, workforce, author, work done and issues. | Must | Implemented |
+
+#### 6.17.4 Dashboard, home dashboard and access
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-WSP-030 | The workspace dashboard derives live totals: projects (total, planned, active, on hold, completed), total and active budget, tasks (total, open, blocked, completed), snags (total, open, resolved, critical) and diaries (total, this month); charts show projects by status as donut/bar/line, tasks by status (line-first) as bar/line, open snags by severity as donut/bar/line and site diaries by month for the current calendar year as bar/line; tables show recent projects (five most recently updated) and priority open snags (five open or in-progress, most severe first, then due date, then number). | Must | Implemented |
+| FR-WSP-031 | The UI has Overview, Projects, Tasks, Snags and Site diaries tabs; four stat cards sit on one row, dashboard cards use two per row, filter toolbars stay on one line and five-column tables fit without horizontal scrolling; lifecycle and form modals validate in the browser and reflect permissions. | Should | Implemented |
+| FR-WSP-032 | Permissions are split per sub-area: `workspace.projects.*` (read, create, update, activate, hold, resume, complete, cancel), `workspace.tasks.*` (read, create, update, start, block, complete, reopen), `workspace.snags.*` (read, create, update, start, resolve, close, reopen), `workspace.diaries.*` (read, create, update, delete) and `workspace.dashboard.read`. | Must | Implemented |
+| FR-WSP-033 | The home dashboard is role-aware: a user with Marketing and `marketing.dashboard.read` gets the marketing-rich home view (four stat cards, channel, spend and audience charts, recent/top campaigns, latest activity); otherwise a user with Workspace and `workspace.dashboard.read` gets the workspace-rich home view (four stat cards, four charts, recent projects, priority snags, latest activity); all other users keep the generic dashboard. Stat cards always sit four per row. | Must | Implemented |
+
+### 6.18 Audit and compliance
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -1000,7 +1051,7 @@ automation journeys and consent management are deferred.
 | FR-AUD-008 | Domain events are written to an outbox in the same transaction as the change. | Should | Implemented |
 | FR-AUD-009 | Audit retention and legal hold policies are configurable. | Could | Planned |
 
-### 6.18 Reporting and analytics
+### 6.19 Reporting and analytics
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -1012,20 +1063,19 @@ automation journeys and consent management are deferred.
 | FR-RPT-006 | Saved report views, scheduling and a KPI library. | Could | Planned |
 | FR-RPT-007 | Collections ageing, cancellation analysis, discount analysis, price realisation and backlog reports. | Should | Planned |
 
-### 6.19 Future modules
+### 6.20 Future modules
 
-The remaining four modules are represented in the catalogue with names, short codes, routes,
+The remaining three modules are represented in the catalogue with names, short codes, routes,
 descriptions and baseline permissions. Selecting one when granted routes to a roadmap screen.
 Each will be delivered as a vertical-slice module with its own schema, contract and audit trail.
 
 | Module | First-release intent (roadmap) |
 |---|---|
-| Workspace | Projects, tasks, snags, site diaries, milestones |
 | Help Desk | Tickets, SLA, knowledge base, CSAT |
 | Reports | KPI library, saved views, scheduled exports, board packs |
 | Settings | Lookups, sequences, custom fields, localisation |
 
-### 6.20 User experience requirements
+### 6.21 User experience requirements
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
@@ -1365,6 +1415,47 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 7. Domain error codes are prefixed `marketing.audience.*` and `marketing.campaign.*` and are
    surfaced to the client through the standard exception mapping.
 
+### 7.15 Workspace rules
+
+1. Project, task, snag and site diary numbers (`PRJ-YYYY-####`, `TSK-YYYY-####`,
+   `SNG-YYYY-####`, `SD-YYYY-####`) are generated from the highest existing number with the same
+   year prefix plus one (including soft-deleted diaries). Numbers are unique and immutable.
+2. A project requires a name of at most 140 characters, a site of at most 160 characters, an
+   optional manager of at most 120 characters, start and target end dates with the target on or
+   after the start, a budget of zero or more, and description and notes of at most 600 characters
+   each. New projects start Planned.
+3. Only Planned, Active or On hold projects can be edited; Completed and Cancelled projects are
+   locked. Activate requires Planned; Hold and Complete require Active; Resume requires On hold.
+   Cancel is allowed from Planned, Active or On hold, accepts an optional reason of at most 300
+   characters and is terminal along with Completed. Cancelled projects reject new tasks, snags
+   and diaries, and are excluded from the project options lookup.
+4. A task requires a non-cancelled project, a title of at most 160 characters, an optional
+   description of at most 600, an optional assignee of at most 120, a priority (Low, Medium, High
+   or Critical) and a due date. New tasks start Todo. Start requires Todo; Block requires
+   InProgress and a reason of at most 300 characters; Unblock requires Blocked and clears the
+   reason; Complete requires InProgress and records the completed time; Reopen requires Done,
+   returns the task to InProgress and clears the completed time. Completed tasks lock editing.
+5. A snag requires a non-cancelled project, a title of at most 160 characters, an optional
+   description of at most 600, a required location of at most 120, optional raised-by and assignee
+   values of at most 120 each, a severity (Low, Medium, High or Critical), a raised date and a due
+   date on or after the raised date. New snags start Open. Start requires Open; Resolve requires
+   InProgress and required resolution notes of at most 600 characters and records the resolved
+   time; Close requires Resolved and records the closed time; Reopen requires Resolved or Closed,
+   returns the snag to Open and clears resolution notes, resolved time and closed time. Resolved
+   and Closed snags lock editing.
+6. A site diary requires a non-cancelled project, an entry date, a weather value (Sunny, Cloudy,
+   Rainy or Windy), a workforce count of zero or more, required work done of at most 1000
+   characters, optional issues of at most 600 and an optional author of at most 120. Diaries may
+   be edited and soft-deleted.
+7. Dashboard figures and charts are derived live, never stored. Recent projects are the five
+   most recently updated (falling back to creation time, then number descending). Priority snags
+   are five open or in-progress snags ordered by severity descending, due date ascending, then
+   number descending. Site diaries by month counts entries in the current calendar year across
+   all twelve months.
+8. Domain error codes are prefixed `workspace.project.*`, `workspace.task.*`,
+   `workspace.snag.*` and `workspace.diary.*` and are surfaced to the client through the standard
+   exception mapping.
+
 ---
 
 ## 8. Data requirements
@@ -1389,6 +1480,7 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 | `documents` | Documents | Documents and versioned files |
 | `messaging` | Messaging | Message templates, outbox messages and delivery events |
 | `marketing` | Marketing | Marketing audiences and campaigns |
+| `workspace` | Workspace | Delivery projects, tasks, snags and site diaries |
 
 No module writes another module's tables directly. Cross-module reads use Dapper projections or
 core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
@@ -1538,7 +1630,16 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | `MarketingAudience` | Code, name, segment, description, estimated size, active flag |
 | `Campaign` | Number, name, channel, objective, audience reference, owner, start and end dates, budget, actual spend, leads generated, conversions, attributed revenue, description, notes, status, scheduled/started/completed/cancelled times, cancellation reason |
 
-### 8.17 Numbering
+### 8.17 Workspace entities
+
+| Entity | Key attributes |
+|---|---|
+| `WorkspaceProject` | Number, name, site, manager, start and target end dates, budget, description, notes, status, started/completed/cancelled times, cancellation reason |
+| `ProjectTask` | Number, project, title, description, assignee, priority, due date, status, blocked reason, completed time |
+| `Snag` | Number, project, title, description, location, raised by, assignee, severity, raised and due dates, status, resolution notes, resolved/closed times |
+| `SiteDiary` | Number, project, entry date, weather, workforce count, work done, issues, author |
+
+### 8.18 Numbering
 
 | Record | Format | Generation |
 |---|---|---|
@@ -1567,11 +1668,15 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | Message | `MSG-YYYY-####` | Per year, next number after the highest existing |
 | Campaign | `CMP-YYYY-####` | Per year, next number after the highest existing |
 | Audience | `AUD-####` | Per organisation, next number after the highest existing |
+| Workspace project | `PRJ-YYYY-####` | Per year, next number after the highest existing |
+| Project task | `TSK-YYYY-####` | Per year, next number after the highest existing |
+| Snag | `SNG-YYYY-####` | Per year, next number after the highest existing |
+| Site diary | `SD-YYYY-####` | Per year, next number after the highest existing |
 | Reservation | Module-defined reference | Per organisation |
 
 Numbers are immutable, unique and never reused, including after cancellation.
 
-### 8.18 Audit and history
+### 8.19 Audit and history
 
 - Every change writes an audit row through a `SaveChangesInterceptor`.
 - Rows include `PrevHash` and `RowHash`; the next row's previous hash must equal the prior row's
@@ -1580,11 +1685,12 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Old and new values are JSON; sensitive fields are masked before writing.
 - Audit rows are append-only; no update or delete path exists in the application.
 - Plot status history, KYC decisions, payment receipts, contract lifecycle timestamps, leave
-  and timesheet decisions, document versions and review decisions, message delivery events, and
-  campaign lifecycle timestamps with cancellation reasons provide business-level history in
+  and timesheet decisions, document versions and review decisions, message delivery events,
+  campaign lifecycle timestamps with cancellation reasons, and project, task and snag lifecycle
+  timestamps with cancellation, blocked and resolution reasons provide business-level history in
   addition to the audit chain.
 
-### 8.19 Concurrency and integrity
+### 8.20 Concurrency and integrity
 
 - Aggregate roots carry a row version for optimistic concurrency.
 - Unique filtered indexes prevent a second live contract for the same plot.
@@ -1594,7 +1700,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Transactions cover multi-table writes (contract + lines, plan + instalments, payment +
   receipt).
 
-### 8.20 Sensitive data
+### 8.21 Sensitive data
 
 | Data | At rest | In API | In audit |
 |---|---|---|---|
@@ -1604,7 +1710,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 | Password | ASP.NET Core password hash | Never returned | Never logged |
 | JWT signing key | Configuration/secret store | Never returned | Never logged |
 
-### 8.21 Retention
+### 8.22 Retention
 
 - Business records (contracts, payments, KYC decisions, audit) are retained for the statutory
   period defined by the organisation, with legal hold support planned.
@@ -1762,6 +1868,12 @@ auditable.
 | Documents dashboard | Total documents and versions, in review, approved, retention due, documents by category, versions uploaded by month, recent documents, retention watch |
 | Messaging dashboard | Total, queued, sent, failed and cancelled messages, template and active-template counts, messages by channel, messages by month, recent messages, open queue |
 | Marketing dashboard | Total, active and completed campaigns, total and active audiences, total budget and spend, leads, conversions, attributed revenue, campaigns by channel, spend by month, recent campaigns, top campaigns |
+| Workspace dashboard | Total, planned, active, on-hold and completed projects, total and active project budget, total, open, blocked and completed tasks, total, open, resolved and critical snags, total and this-month site diaries, projects by status, tasks by status, open snags by severity, site diaries by month, recent projects, priority snags |
+
+The `/` home dashboard is role-aware: a user with Marketing and `marketing.dashboard.read`
+receives the marketing dashboard view, otherwise a user with Workspace and
+`workspace.dashboard.read` receives the workspace dashboard view, and every other user keeps the
+generic platform dashboard. All home views show four stat cards in one row.
 
 ### 11.2 KPI definitions (Phase 1)
 
@@ -1790,6 +1902,12 @@ auditable.
 | Due-soon maintenance | Open jobs scheduled within the next 30 days |
 | Maintenance spend | Sum of completed maintenance cost for the current calendar year |
 | Retention due (documents) | Non-archived documents whose retention review date is on or before today plus 90 days |
+| Active projects | Workspace projects in Active status |
+| Project budget | Sum of budget across all workspace projects, including planned, completed and cancelled work |
+| Active project budget | Sum of budget for workspace projects in Active status |
+| Open tasks | Workspace tasks whose status is To do, In progress or Blocked |
+| Open snags | Snags in Open or In progress status |
+| Site diaries (this month) | Site diary entries whose entry date falls in the current calendar month |
 
 ### 11.3 Planned reports
 
@@ -2018,7 +2136,18 @@ auditable.
 - [x] A marketing officer can use Marketing while messaging, documents and other module APIs return 403; an unassigned user receives 403 and a forbidden page.
 - [x] The audit trail records audience changes, campaign lifecycle transitions and results capture.
 
-### 16.13 Non-functional exit criteria
+### 16.13 Workspace
+
+- [x] A project can be created with a generated `PRJ-` number and validated fields, edited while Planned, Active or On hold, activated, placed on hold and resumed, completed, and cancelled with an optional reason; Completed and Cancelled projects lock editing and only Active projects can be held or completed.
+- [x] Cancelled projects reject new tasks, snags and site diaries and are excluded from the project options lookup.
+- [x] Tasks and snags can be created against a non-cancelled project with generated `TSK-` and `SNG-` numbers and validated fields; tasks move through the task lifecycle and completed tasks lock editing; snags move through the snag lifecycle with mandatory resolution notes, reopen clears resolution data and resolved or closed snags lock editing.
+- [x] Site diary entries can be created with a generated `SD-` number, edited, soft-deleted and viewed in detail; entry date, weather, workforce count, work done, issues and author are validated.
+- [x] The workspace dashboard shows project, budget, task, snag and diary totals with project status, task status, open-snag severity and monthly diary charts, recent projects and priority open snags.
+- [x] The Overview, Projects, Tasks, Snags and Site diaries tabs fit without horizontal scrolling, keep filter toolbars on one line and show five key columns; Overview "View all" and dashboard cards switch to the relevant tab, and snag detail shows a distinct "Close snag" action alongside the modal dismiss.
+- [x] A workspace manager can use Workspace while marketing, messaging and other module APIs return 403; marketing officers and estate managers receive the matching 403 responses, and the role-aware home dashboard shows rich marketing or workspace views with four stat cards in one row.
+- [x] The audit trail records project, task, snag and site diary changes and lifecycle transitions.
+
+### 16.14 Non-functional exit criteria
 
 - [ ] Load test confirms p95 latency targets at the agreed working set.
 - [ ] Penetration test confirms no module or permission bypass.
@@ -2034,9 +2163,9 @@ auditable.
 
 | Phase | Scope | Exit |
 |---|---|---|
-| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, Documents, Messaging, Marketing, audit | Implemented and smoke-verified |
-| **Phase 2 - Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, approval routing, retention destruction, live notification gateways, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
-| **Phase 3 - Operate** | RFQs and supplier invoices, Workspace, statutory payroll and attendance | Project cost, people and operations integrated |
+| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, Documents, Messaging, Marketing, Workspace, audit | Implemented and smoke-verified |
+| **Phase 2 — Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, approval routing, retention destruction, live notification gateways, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
+| **Phase 3 — Operate** | RFQs and supplier invoices, statutory payroll and attendance, project scheduling, cost integration and field attachments | Project cost, people and operations integrated |
 | **Phase 4 — Grow** | Help Desk, Reports, Settings, marketing automation and journey orchestration, campaign publishing integrations and messaging analytics | Full nineteen-module suite |
 
 Each phase must preserve the access model, audit chain and module boundaries. No phase may
@@ -2081,11 +2210,16 @@ introduce a repository layer or a monetised runtime dependency.
 | **Payment plan** | Deposit plus instalment schedule for a contract |
 | **Payroll** | The derived monthly cost of employment per employee, before statutory deductions |
 | **Plot** | Sellable land parcel within a development |
+| **Project** | A delivery project with a generated `PRJ-` number, site, budget, dates and a Planned, Active, On hold, Completed or Cancelled lifecycle |
+| **Project task** | A unit of project work with a generated `TSK-` number, priority, assignee, due date and a To do, In progress, Blocked or Done lifecycle |
 | **Quote** | Priced offer with validity and lines |
 | **Reservation** | Time-bound hold on a plot |
+| **Site diary** | A dated project site record with weather, workforce count, work done, issues and author |
 | **Slice** | Vertical feature folder containing request, validator, handler and DTOs |
+| **Snag** | A defect or outstanding item on a project with a generated `SNG-` number, severity, location and a lifecycle from Open to Closed |
 | **Soft delete** | Logical deletion that preserves the record and audit history |
 | **Target** | Period-based sales goal by rep, team, branch or development |
+| **Task** | See Project task |
 | **Timesheet** | An employee's regular and overtime hours for a period, submitted for approval |
 | **Unpaid deduction** | Gross pay ÷ working days in the month × approved unpaid working days in the month |
 | **Variance** | Actual less planned amount; direction of favourability depends on the line type |
@@ -2124,6 +2258,7 @@ introduce a repository layer or a monetised runtime dependency.
 | Documents | `GET /api/v1/documents/dashboard`, `GET/POST /documents`, `GET/PUT /documents/{id}`, `POST /documents/{id}/submit`, `/approve`, `/reject`, `/archive`, `GET/POST /documents/{id}/versions`, `GET /documents/{id}/versions/{versionId}/download` |
 | Messaging | `GET /api/v1/messaging/dashboard`, `GET/POST /templates`, `GET /templates/options`, `GET/PUT /templates/{id}`, `POST /templates/{id}/status`, `GET/POST /messages`, `GET/PUT /messages/{id}`, `POST /messages/{id}/send`, `/fail`, `/retry`, `/cancel` |
 | Marketing | `GET /api/v1/marketing/dashboard`, `GET/POST /audiences`, `GET /audiences/options`, `GET/PUT /audiences/{id}`, `POST /audiences/{id}/status`, `GET/POST /campaigns`, `GET/PUT /campaigns/{id}`, `POST /campaigns/{id}/schedule`, `/start`, `/complete`, `/cancel`, `/results` |
+| Workspace | `GET /api/v1/workspace/dashboard`, `GET/POST /projects`, `GET /projects/options`, `GET/PUT /projects/{id}`, `POST /projects/{id}/activate`, `/hold`, `/resume`, `/complete`, `/cancel`, `GET/POST /tasks`, `GET/PUT /tasks/{id}`, `POST /tasks/{id}/start`, `/block`, `/unblock`, `/complete`, `/reopen`, `GET/POST /snags`, `GET/PUT /snags/{id}`, `POST /snags/{id}/start`, `/resolve`, `/close`, `/reopen`, `GET/POST /diaries`, `GET/PUT/DELETE /diaries/{id}` |
 | Health | `GET /health` |
 | Documentation | `GET /openapi/v1.json`, `GET /scalar/v1` |
 
@@ -2222,6 +2357,22 @@ Campaign:     Draft → Scheduled → Active → Completed
 
 Audience:     Active ⇄ Inactive (inactive cannot be attached to a campaign)
 
+Project:      Planned → Active → Completed
+                       ⇄ OnHold (Hold from Active, Resume from OnHold)
+              Planned / Active / OnHold → Cancelled (optional reason)
+              Completed / Cancelled locked from editing
+
+ProjectTask:  Todo → InProgress → Done
+                       ⇄ Blocked (required reason to block; unblock clears it)
+              Done → InProgress (Reopen, clears completed time)
+              Done locked from editing
+
+Snag:         Open → InProgress → Resolved → Closed
+              Resolved / Closed → Open (Reopen, clears resolution notes and times)
+              Resolved / Closed locked from editing
+
+SiteDiary:    Created / Edited / Soft-deleted (numbers never reused)
+
 Plot:        Available → Reserved → Sold → HandedOver
                     ↘ Blocked     ↘ Allocated
               Any non-terminal → Withdrawn
@@ -2247,8 +2398,9 @@ Plot:        Available → Reserved → Sold → HandedOver
 | `documents` | documents (read/create/update/submit/approve/reject/archive/download); versions (read/create); dashboard (read) |
 | `messaging` | templates (read/create/update/activate); messages (read/create/update/send/fail/retry/cancel); dashboard (read) |
 | `marketing` | audiences (read/create/update/activate); campaigns (read/create/update/schedule/start/complete/cancel/results); dashboard (read) |
+| `workspace` | projects (read/create/update/activate/hold/resume/complete/cancel); tasks (read/create/update/start/block/complete/reopen); snags (read/create/update/start/resolve/close/reopen); diaries (read/create/update/delete); dashboard (read) |
 | `investment` | investors (read/create/update); investments (read/create/update); commitments (read/create/withdraw); calls (read/create/issue/settle); distributions (read/create/approve/pay); reports (read); dashboard (read) |
-| Other modules | Baseline read/create/update/delete/export/configure permissions so roles can be composed before implementation |
+| Future modules (Help Desk, Reports, Settings) | Baseline permissions so roles can be composed before implementation: Help Desk and Reports records (read/create/update/delete/export/configure); Settings lookups (read/create/update/delete/export/configure) |
 
 Sensitivity flag: `customers.sensitive.read` is marked sensitive, as are other resources whose
 payload contains restricted data.
@@ -2263,7 +2415,7 @@ All demo accounts use the password `Admin#12345` unless stated otherwise.
 |---|---|---|
 | `admin@rems.local` | Platform Administrator | All |
 | `sales@rems.local` | Sales Representative | CRM, Properties, Sales (Customers denied) |
-| `estate@rems.local` | Estate Manager | Properties |
+| `estate@rems.local` | Estate Manager | Properties, Workspace |
 | `auditor@rems.local` | Auditor | Read-only catalogue and audit |
 | `fund@rems.local` | Fund Manager | Investment only |
 | `budget@rems.local` | Budget Manager | Budgeting only |
@@ -2272,6 +2424,7 @@ All demo accounts use the password `Admin#12345` unless stated otherwise.
 | `documents@rems.local` | Document Controller | Documents only |
 | `messaging@rems.local` | Messaging Officer | Messaging only |
 | `marketing@rems.local` | Marketing Officer | Marketing only |
+| `workspace@rems.local` | Workspace Manager | Workspace only |
 | `care@rems.local` | Sales Representative, explicit allow-list | Customers only (`Care#12345`) |
 
 Seed data includes:
@@ -2318,9 +2471,16 @@ Seed data includes:
   ten campaigns (`CMP-2026-0001` to `CMP-2026-0010`: five completed, two active, one scheduled,
   one draft and one cancelled) for the marketing module, with a total budget of 87,700,000, actual
   spend of 52,150,000, 1,027 leads, 155 conversions and 966,000,000 attributed revenue.
+- Six workspace projects (`PRJ-2026-0001` to `PRJ-2026-0006`: two active, one planned, one on hold,
+  one completed and one cancelled) with a total budget of 1,796,000,000 and active budget of
+  800,000,000; fourteen tasks (seven to do, two in progress, one blocked and four done); twelve
+  snags (five open, two in progress, two resolved and three closed, with seven open in total
+  including one critical and two high); and eight site diaries (`SD-2026-0001` to `SD-2026-0008`)
+  across October to December 2026 covering all four weather types and 180 total workforce count.
 
 The seeder is idempotent: it upserts catalogue, roles, profile and demo users, adds missing access
-rows for existing users, and never deletes audit history.
+rows for existing users, removes obsolete permission codes (and their role and user grants) that
+are no longer in the permission catalogue, and never deletes audit history.
 
 ---
 
@@ -2344,6 +2504,7 @@ rows for existing users, and never deletes audit history.
 | Documents | `Rems.Modules.Documents` (`DocumentsModule`, domain, document/version/dashboard features, file checksum and size rules), `documents` schema |
 | Messaging | `Rems.Modules.Messaging` (`MessagingModule`, domain, template/message/dashboard features, placeholder rendering and template resolution), `messaging` schema |
 | Marketing | `Rems.Modules.Marketing` (`MarketingModule`, domain, audience/campaign/dashboard features, number generation and inactive-audience guard), `marketing` schema |
+| Workspace | `Rems.Modules.Workspace` (`WorkspaceModule`, domain, project/task/snag/diary/dashboard features, number generation and cancelled-project guard), `workspace` schema |
 | Cross-module safety | `ICustomerProvisioner`, `ISalesInventoryCoordinator`, `SalesDirectory`, Dapper |
 | Client | `Rems.Web` (pages, `ApiClient`, `Models`, design system in `wwwroot/css/app.css`) |
 | Quality | `Rems.UnitTests` (domain invariants), `Rems.ArchitectureTests` (layering and boundaries) |
@@ -2368,6 +2529,7 @@ rows for existing users, and never deletes audit history.
 | OD-12 | E-signature provider, approval routing beyond a single review decision, retention destruction and external sharing policy for documents | Document Controller / Legal / Product | Phase 2 documents workflow |
 | OD-13 | Email, SMS and WhatsApp gateway providers, sender identities and delivery-receipt handling | Messaging Officer / IT | Live message dispatch and webhooks |
 | OD-14 | Campaign attribution model and consent policy for marketing audiences and messages | Marketing Officer / Compliance | Attribution reporting and consent-aware campaign targeting |
+| OD-15 | Project scheduling, cost integration, snag attachments and field evidence policy for Workspace | Workspace Manager / Engineering / Product | Phase 3 workspace extensions and contractor collaboration |
 
 ---
 

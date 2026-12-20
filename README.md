@@ -4,12 +4,12 @@ A working, modular real-estate platform built with **ASP.NET Core Web API (.NET 
 standalone **Blazor WebAssembly** client. The product name, theme, roles, permissions and
 per-user module access are configuration, not code.
 
-The repository currently implements fourteen full business modules — **Properties**, **CRM**,
+The repository currently implements fifteen full business modules — **Properties**, **CRM**,
 **Customers**, **Sales / Revenue Operations**, **Accounting**, **Procurement**, **Inventory**,
-**Investment**, **Budgeting**, **Assets**, **People / HR**, **Documents**, **Messaging** and
-**Marketing** — plus the **Administration** core (users, roles, permissions, branding, audit). The
-remaining four modules exist in the module catalogue, permission catalogue and navigation, and are
-routed to a roadmap screen until they are built.
+**Investment**, **Budgeting**, **Assets**, **People / HR**, **Documents**, **Messaging**,
+**Marketing** and **Workspace** — plus the **Administration** core (users, roles, permissions,
+branding, audit). The remaining three modules exist in the module catalogue, permission
+catalogue and navigation, and are routed to a roadmap screen until they are built.
 
 The full business requirements document is in [`docs/BRD.md`](docs/BRD.md).
 
@@ -36,8 +36,8 @@ dotnet run --launch-profile http
 
 On first start the API applies EF Core migrations and seeds the module catalogue, permissions,
 roles, branding, demo users and demo estate, CRM, customer, sales, accounting, procurement,
-inventory, investment, budgeting, asset, people, document, messaging and marketing data. The
-seeder is idempotent.
+inventory, investment, budgeting, asset, people, document, messaging, marketing and workspace
+data. The seeder is idempotent and removes obsolete permission codes it previously seeded.
 
 ### Run the client
 
@@ -62,7 +62,7 @@ Demo accounts use the password **`Admin#12345`** unless the table states otherwi
 |---|---|---|
 | `admin@rems.local` | System Administrator | all |
 | `sales@rems.local` | Sales Representative | `properties`, `crm`, `sales` (Customers explicitly denied) |
-| `estate@rems.local` | Estate Manager | `properties` |
+| `estate@rems.local` | Estate Manager | `properties`, `workspace` |
 | `auditor@rems.local` | Auditor | `core` (read-only) |
 | `fund@rems.local` | Fund Manager | `investment` |
 | `budget@rems.local` | Budget Manager | `budgeting` |
@@ -71,6 +71,7 @@ Demo accounts use the password **`Admin#12345`** unless the table states otherwi
 | `documents@rems.local` | Document Controller | `documents` |
 | `messaging@rems.local` | Messaging Officer | `messaging` |
 | `marketing@rems.local` | Marketing Officer | `marketing` |
+| `workspace@rems.local` | Workspace Manager | `workspace` |
 | `care@rems.local` | Sales Representative (module-scoped) | `customers` only — password **`Care#12345`** |
 
 Sign in as `sales@rems.local` to see the revenue desk: Properties, CRM and Sales appear, while
@@ -106,12 +107,22 @@ while documents, HR and other module APIs return **403**.
 
 `marketing@rems.local` is the marketing desk: only Marketing appears in navigation, so the
 marketing officer can manage audiences, plan and run campaigns, capture results and monitor
-attribution while messaging, documents and other module APIs return **403**.
+attribution while messaging, documents and other module APIs return **403**. The marketing home
+dashboard is role-rich: four stat cards in one row, channel, spend and audience charts, recent
+and top campaigns, latest activity and the app module list.
+
+`workspace@rems.local` is the delivery desk: only Workspace appears in navigation, so the
+workspace manager can run projects, tasks, snags and site diaries and watch the workspace
+dashboard while marketing, messaging and other module APIs return **403**. Its home dashboard is
+also role-rich, and `estate@rems.local` sees the same Workspace tools alongside Properties.
+Marketing dashboards take priority over Workspace when a user has both; everyone else keeps the
+generic platform dashboard.
 
 The seeder also creates six demo customers (individuals and a company), KYC documents,
 interactions, a linked reservation and a converted CRM lead so the 360° view has real data. It
 also seeds five marketing audiences and ten campaigns across completed, active, scheduled, draft
-and cancelled states.
+and cancelled states, plus six workspace projects, fourteen tasks, twelve snags and eight site
+diaries across active, planned, on-hold, completed and cancelled work.
 
 ---
 
@@ -145,6 +156,7 @@ rems/
 │  ├─ Rems.Modules.Documents/     # document library, file versions, review workflow, retention watch
 │  ├─ Rems.Modules.Messaging/     # message templates, outbox composition, delivery tracking, dashboard
 │  ├─ Rems.Modules.Marketing/     # audiences, campaigns, lifecycle workflow, attribution, dashboard
+│  ├─ Rems.Modules.Workspace/     # projects, tasks, snags, site diaries, lifecycle workflow, dashboard
 │  ├─ Rems.Api/                   # minimal API host, JWT, CORS, OpenAPI/Scalar, exception mapping
 │  └─ Rems.Web/                   # Blazor WASM UI, design system, pages, API client
 └─ tests/
@@ -155,7 +167,7 @@ rems/
 ### Dependency direction
 
 ```
-SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing)
+SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing, Workspace)
                      ↑
                 Infrastructure
                      ↑
@@ -538,12 +550,56 @@ module-assignment policy. The client applies the colours at runtime through CSS 
   `marketing.campaigns.*` (read, create, update, schedule, start, complete, cancel, results) and
   `marketing.dashboard.read`
 
+### Workspace (`/workspace`, schema `workspace`)
+
+- Projects (`PRJ-YYYY-####`) with name, site, optional manager, start and target end dates (target
+  on or after start), budget, description and notes (at most 600 each); new projects start
+  Planned, and cancelled projects reject new tasks, snags and diaries
+- Project lifecycle `Planned → Active → Completed`, with Active ⇄ On hold via Hold/Resume and
+  cancellation from Planned, Active or On hold with an optional reason of at most 300 characters;
+  Completed and Cancelled are terminal and locked from editing
+- Tasks (`TSK-YYYY-####`) against a project with title, description, assignee, priority (`Low`,
+  `Medium`, `High`, `Critical`) and due date; lifecycle `Todo → InProgress → Done`, with
+  `InProgress ⇄ Blocked` requiring a blocked reason of at most 300 characters and Done reopening
+  to InProgress; completed tasks are locked from editing
+- Snags (`SNG-YYYY-####`) with location, raised-by, assignee, severity, raised and due dates (due
+  on or after raised); lifecycle `Open → InProgress → Resolved → Closed`, resolution requires
+  notes of at most 600 characters, Resolved or Closed can be reopened to Open (clearing
+  resolution and closure data), and Resolved or Closed snags are locked from editing
+- Site diaries (`SD-YYYY-####`) with entry date, weather (`Sunny`, `Cloudy`, `Rainy`, `Windy`),
+  workforce count, work done, issues and author; entries can be created, edited and soft-deleted
+- Dashboard with project, task, snag and diary totals derived live, project budget totals,
+  donut/bar/line projects by status, tasks by status (line-first), open snags by severity donut,
+  site diaries by month as a bar/line chart, recent projects (five) and priority open snags
+  (critical/high first, five)
+- Tabbed UI: Overview, Projects, Tasks, Snags and Site diaries, with single-line search and
+  status/project/priority/severity/weather filters, five-column tables with a View action,
+  lifecycle modals with required blocked reason and resolution notes, and overview cards with
+  one-click tab switching
+- Permissions are split per sub-area: `workspace.projects.*` (read, create, update, activate,
+  hold, resume, complete, cancel), `workspace.tasks.*` (read, create, update, start, block,
+  complete, reopen), `workspace.snags.*` (read, create, update, start, resolve, close, reopen),
+  `workspace.diaries.*` (read, create, update, delete) and `workspace.dashboard.read`
+
+### Role-aware home dashboard
+
+The `/` home dashboard is tailored to role accounts instead of showing a sparse generic page:
+
+- Accounts with the Marketing module and `marketing.dashboard.read` get the marketing view: four
+  stat cards in one row (active campaigns, leads generated, attributed revenue, marketing
+  budget), campaigns by channel, spend by month and audience health charts (donut/bar/line with
+  toggles), recent and top campaigns tables, latest activity and a module access list
+- Accounts without Marketing that have Workspace and `workspace.dashboard.read` get the workspace
+  view: four stat cards in one row (active projects, open tasks, open snags, site diaries), four
+  charts, recent projects and priority snags tables, and latest activity
+- Every other account keeps the existing generic dashboard; stat cards always sit four per row
+
 ### Module catalogue
 
 `core`, `properties`, `crm`, `customers`, `sales`, `accounting`, `procurement`, `inventory`,
 `investment`, `budgeting`, `assets`, `hr`, `documents`, `messaging`, `marketing`, `workspace`,
-`helpdesk`, `reports`, `settings` — 19 modules in total. Fourteen business modules plus the core
-are implemented; the other four are visible only when granted and lead to a roadmap screen.
+`helpdesk`, `reports`, `settings` — 19 modules in total. Fifteen business modules plus the core
+are implemented; the other three are visible only when granted and lead to a roadmap screen.
 
 ---
 
@@ -572,6 +628,7 @@ are implemented; the other four are visible only when granted and lead to a road
 | Documents | `/api/v1/documents/dashboard`, `/documents`, `/documents/{id}`, `/documents/{id}/submit`, `/approve`, `/reject`, `/archive`, `/documents/{id}/versions`, `/documents/{id}/versions/{versionId}/download` |
 | Messaging | `/api/v1/messaging/dashboard`, `/templates`, `/templates/options`, `/templates/{id}`, `/templates/{id}/status`, `/messages`, `/messages/{id}`, `/messages/{id}/send`, `/messages/{id}/fail`, `/messages/{id}/retry`, `/messages/{id}/cancel` |
 | Marketing | `/api/v1/marketing/dashboard`, `/audiences`, `/audiences/options`, `/audiences/{id}`, `/audiences/{id}/status`, `/campaigns`, `/campaigns/{id}`, `/campaigns/{id}/schedule`, `/campaigns/{id}/start`, `/campaigns/{id}/complete`, `/campaigns/{id}/cancel`, `/campaigns/{id}/results` |
+| Workspace | `/api/v1/workspace/dashboard`, `/projects`, `/projects/options`, `/projects/{id}`, `/projects/{id}/activate`, `/hold`, `/resume`, `/complete`, `/cancel`, `/tasks`, `/tasks/{id}`, `/tasks/{id}/start`, `/block`, `/unblock`, `/complete`, `/reopen`, `/snags`, `/snags/{id}`, `/snags/{id}/start`, `/resolve`, `/close`, `/reopen`, `/diaries`, `/diaries/{id}` |
 
 All list endpoints are paginated (`page`, `pageSize`, `search`, module-specific filters).
 
@@ -608,7 +665,10 @@ queued-only editing, send/fail/retry/cancel transition guards, failure and cance
 placeholder rendering and template channel matching), marketing audience and campaign invariants
 (audience code and field validation, campaign number/field/date/budget validation,
 draft-or-scheduled-only editing, schedule/start/complete/cancel lifecycle guards, cancellation
-reasons and results capture guards), and
+reasons and results capture guards), workspace project/task/snag/diary invariants (generated
+number format and field validation, date and budget guards, project activate/hold/resume/complete/
+cancel guards, task start/block/unblock/complete/reopen guards, snag start/resolve/close/reopen
+guards with required resolution notes, diary validation and workflow), and
 EF Core aggregate-child tracking (new status-history, reservation-extension, KYC, instalment,
 purchase-order-line, receipt-line and message-delivery-event rows are inserted, never updated). The architecture tests enforce:
 
@@ -662,7 +722,7 @@ current key is committed only so the demo runs out of the box.
 - **Multitenancy is out of scope** for this phase; the data model is single-organisation.
 - One shared `RemsDbContext` is used; module schemas keep boundaries enforceable and a split
   into per-module contexts remains possible without changing handlers.
-- Four catalogue modules are planned, not built. They are navigable to a roadmap page and
+- Three catalogue modules are planned, not built. They are navigable to a roadmap page and
   their permissions can already be granted.
 - Automated instalment invoicing from sales contracts, revenue-recognition schedules, the
   configurable approval engine, contract amendments, cancellations/refunds, document
@@ -695,6 +755,10 @@ current key is committed only so the demo runs out of the box.
   publishing integrations, multi-touch attribution modelling and A/B testing are deliberately
   deferred; audience management, campaign planning and lifecycle tracking, results capture and the
   marketing dashboard are complete.
+- Project milestones, dependencies, Gantt scheduling, resource levelling and time tracking,
+  snag photos/attachments, RFIs, submittals, variations and contractor billing are deliberately
+  deferred; the project register, task board, snag lifecycle, site diaries and workspace
+  dashboard are complete.
 - No git history is included; the repository is a plain working tree.
 
 ---

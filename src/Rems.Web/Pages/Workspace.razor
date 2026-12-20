@@ -1,0 +1,2432 @@
+@page "/workspace"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Workspace</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Workspace"
+                Subtitle="Projects, tasks, snags and site diaries.">
+        <Actions>
+            @if (!_forbidden)
+            {
+                @if (_tab is "overview" or "projects" && State.Can("workspace.projects.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenCreateProjectForm">
+                        <AppIcon Name="plus" Size="16" /> New project
+                    </button>
+                }
+                else if (_tab == "tasks" && State.Can("workspace.tasks.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenCreateTaskForm">
+                        <AppIcon Name="plus" Size="16" /> New task
+                    </button>
+                }
+                else if (_tab == "snags" && State.Can("workspace.snags.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenCreateSnagForm">
+                        <AppIcon Name="plus" Size="16" /> New snag
+                    </button>
+                }
+                else if (_tab == "diaries" && State.Can("workspace.diaries.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenCreateDiaryForm">
+                        <AppIcon Name="plus" Size="16" /> New diary entry
+                    </button>
+                }
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Workspace is not enabled for you</h1>
+            <p>Your account has not been assigned the Workspace module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            <button class="tab @(_tab == "projects" ? "active" : "")" @onclick='() => _tab = "projects"'>Projects</button>
+            <button class="tab @(_tab == "tasks" ? "active" : "")" @onclick='() => _tab = "tasks"'>Tasks</button>
+            <button class="tab @(_tab == "snags" ? "active" : "")" @onclick='() => _tab = "snags"'>Snags</button>
+            <button class="tab @(_tab == "diaries" ? "active" : "")" @onclick='() => _tab = "diaries"'>Site diaries</button>
+        </div>
+
+        @if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading workspace dashboard…</div>
+            }
+            else
+            {
+                <div class="stat-grid">
+                    <StatCard Label="Active projects" Value="@_dashboard.ActiveProjects.ToString("N0")"
+                              Icon="kanban" Hint="@($"{_dashboard.PlannedProjects} planned · {_dashboard.OnHoldProjects} on hold")"
+                              Tone="@(_dashboard.ActiveProjects > 0 ? "accent" : string.Empty)" />
+                    <StatCard Label="Open tasks" Value="@_dashboard.OpenTasks.ToString("N0")"
+                              Icon="clipboard-check" Hint="@($"{_dashboard.BlockedTasks} blocked · {_dashboard.CompletedTasks} done")"
+                              Tone="@(_dashboard.BlockedTasks > 0 ? "accent" : "info")" />
+                    <StatCard Label="Open snags" Value="@_dashboard.OpenSnags.ToString("N0")"
+                              Icon="warning" Hint="@($"{_dashboard.CriticalSnags} critical · {_dashboard.ResolvedSnags} resolved")"
+                              Tone="@(_dashboard.CriticalSnags > 0 ? "danger" : "info")" />
+                    <StatCard Label="Site diaries" Value="@_dashboard.TotalDiaries.ToString("N0")"
+                              Icon="file-text" Hint="@($"{_dashboard.DiariesThisMonth} recorded this month")"
+                              Tone="info" />
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Projects by status</h2>
+                                <p>Delivery portfolio across every project stage.</p>
+                            </div>
+                            <span class="pill">@_dashboard.TotalProjects projects</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.ProjectsByStatus.Count > 0)
+                            {
+                                <DonutChart Points="ProjectStatusPoints" CenterValue="@_dashboard.TotalProjects.ToString("N0")"
+                                            CenterLabel="projects" AriaLabel="Projects by status" />
+                            }
+                            else
+                            {
+                                <p class="muted small">No projects have been created yet.</p>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Tasks by status</h2>
+                                <p>Work in flight across the project teams.</p>
+                            </div>
+                            <span class="pill">@_dashboard.TotalTasks tasks</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="TaskStatusPoints" InitialMode="line" />
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Open snags by severity</h2>
+                                <p>Outstanding defects ranked by impact.</p>
+                            </div>
+                            <span class="pill">@_dashboard.OpenSnags open</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.OpenSnags > 0)
+                            {
+                                <DonutChart Points="SnagSeverityPoints" CenterValue="@_dashboard.OpenSnags.ToString("N0")"
+                                            CenterLabel="snags" AriaLabel="Open snags by severity" />
+                            }
+                            else
+                            {
+                                <p class="muted small">No open snags right now.</p>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Site diaries by month</h2>
+                                <p>Daily site records entered in @_dashboard.AsOf.Year.</p>
+                            </div>
+                            <span class="pill">@_dashboard.DiariesThisMonth this month</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="DiaryMonthPoints" InitialMode="line" />
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Recent projects</h2>
+                                <p>The latest project activity.</p>
+                            </div>
+                            <button class="btn btn-ghost btn-sm" @onclick='() => _tab = "projects"'>View all</button>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.RecentProjects.Count == 0)
+                            {
+                                <p class="muted small">No projects have been created yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table workspace-mini workspace-mini-list">
+                                    <thead><tr><th>Project</th><th>Status</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var project in _dashboard.RecentProjects)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@project.Name</div>
+                                                    <div class="muted small">@project.Number · @project.Site</div>
+                                                </td>
+                                                <td><span class="badge @ProjectStatusClass(project.Status)">@project.Status</span></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Priority snags</h2>
+                                <p>Open defects needing the fastest response.</p>
+                            </div>
+                            <span class="pill">@_dashboard.PrioritySnags.Count shown</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.PrioritySnags.Count == 0)
+                            {
+                                <p class="muted small">No open snags have been logged.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table workspace-mini workspace-mini-list">
+                                    <thead><tr><th>Snag</th><th>Severity</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var snag in _dashboard.PrioritySnags)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@snag.Title</div>
+                                                    <div class="muted small">@snag.Number · @snag.Location</div>
+                                                </td>
+                                                <td><span class="badge @SeverityClass(snag.Severity)">@snag.Severity</span></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        }
+        else if (_tab == "projects")
+        {
+            <section class="card">
+                <div class="table-toolbar workspace-toolbar">
+                    <input class="search" type="search" placeholder="Search number, name, site or manager…"
+                           @bind="_projectSearch" @bind:event="oninput" @onkeyup="OnProjectSearchKey" />
+                    <select @bind="_projectStatus" @bind:after="ApplyProjectFiltersAsync"
+                            aria-label="Filter projects by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in ProjectStatuses)
+                        {
+                            <option value="@status">@ProjectStatusLabel(status)</option>
+                        }
+                    </select>
+                    @if (State.Can("workspace.projects.create"))
+                    {
+                        <button class="btn btn-primary btn-sm workspace-new" aria-label="New project"
+                                title="New project" @onclick="OpenCreateProjectForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingProjects)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading projects…</div>
+                }
+                else if (_projects is null || _projects.Items.Count == 0)
+                {
+                    <div class="table-empty">No projects match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table workspace-table">
+                            <thead>
+                                <tr>
+                                    <th>Project</th>
+                                    <th>Manager</th>
+                                    <th>Budget</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var project in _projects.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@project.Name</div>
+                                            <div class="muted small">@project.Number · @project.Site</div>
+                                        </td>
+                                        <td class="small nowrap">@OrDash(project.Manager)</td>
+                                        <td class="small nowrap">@MoneyCompact(project.Budget)</td>
+                                        <td><span class="badge @ProjectStatusClass(project.Status)">@ProjectStatusLabel(project.Status)</span></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenProjectDetailAsync(project.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_projects.Page" TotalPages="_projects.TotalPages" TotalCount="_projects.TotalCount"
+                           OnChange="LoadProjects" />
+                }
+            </section>
+        }
+        else if (_tab == "tasks")
+        {
+            <section class="card">
+                <div class="table-toolbar workspace-toolbar">
+                    <input class="search" type="search" placeholder="Search number, title, assignee or description…"
+                           @bind="_taskSearch" @bind:event="oninput" @onkeyup="OnTaskSearchKey" />
+                    <select @bind="_taskProject" @bind:after="ApplyTaskFiltersAsync"
+                            aria-label="Filter tasks by project">
+                        <option value="">Any project</option>
+                        @foreach (var option in _projectOptions)
+                        {
+                            <option value="@option.Id">@option.Number</option>
+                        }
+                    </select>
+                    <select @bind="_taskStatus" @bind:after="ApplyTaskFiltersAsync"
+                            aria-label="Filter tasks by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in TaskStatuses)
+                        {
+                            <option value="@status">@TaskStatusLabel(status)</option>
+                        }
+                    </select>
+                    <select @bind="_taskPriority" @bind:after="ApplyTaskFiltersAsync"
+                            aria-label="Filter tasks by priority">
+                        <option value="">Any priority</option>
+                        @foreach (var priority in Priorities)
+                        {
+                            <option value="@priority">@priority</option>
+                        }
+                    </select>
+                    @if (State.Can("workspace.tasks.create"))
+                    {
+                        <button class="btn btn-primary btn-sm workspace-new" aria-label="New task"
+                                title="New task" @onclick="OpenCreateTaskForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingTasks)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading tasks…</div>
+                }
+                else if (_tasks is null || _tasks.Items.Count == 0)
+                {
+                    <div class="table-empty">No tasks match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table workspace-table">
+                            <thead>
+                                <tr>
+                                    <th>Task</th>
+                                    <th>Assignee</th>
+                                    <th>Due date</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var task in _tasks.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@task.Title</div>
+                                            <div class="muted small">@task.Number · @task.ProjectNumber</div>
+                                        </td>
+                                        <td class="small nowrap">@OrDash(task.Assignee)</td>
+                                        <td class="small nowrap">@Day(task.DueDate)</td>
+                                        <td><span class="badge @TaskStatusClass(task.Status)">@TaskStatusLabel(task.Status)</span></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenTaskDetailAsync(task.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_tasks.Page" TotalPages="_tasks.TotalPages" TotalCount="_tasks.TotalCount"
+                           OnChange="LoadTasks" />
+                }
+            </section>
+        }
+        else if (_tab == "snags")
+        {
+            <section class="card">
+                <div class="table-toolbar workspace-toolbar">
+                    <input class="search" type="search" placeholder="Search number, title, location or assignee…"
+                           @bind="_snagSearch" @bind:event="oninput" @onkeyup="OnSnagSearchKey" />
+                    <select @bind="_snagProject" @bind:after="ApplySnagFiltersAsync"
+                            aria-label="Filter snags by project">
+                        <option value="">Any project</option>
+                        @foreach (var option in _projectOptions)
+                        {
+                            <option value="@option.Id">@option.Number</option>
+                        }
+                    </select>
+                    <select @bind="_snagSeverity" @bind:after="ApplySnagFiltersAsync"
+                            aria-label="Filter snags by severity">
+                        <option value="">Any severity</option>
+                        @foreach (var severity in Priorities)
+                        {
+                            <option value="@severity">@severity</option>
+                        }
+                    </select>
+                    <select @bind="_snagStatus" @bind:after="ApplySnagFiltersAsync"
+                            aria-label="Filter snags by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in SnagStatuses)
+                        {
+                            <option value="@status">@SnagStatusLabel(status)</option>
+                        }
+                    </select>
+                    @if (State.Can("workspace.snags.create"))
+                    {
+                        <button class="btn btn-primary btn-sm workspace-new" aria-label="New snag"
+                                title="New snag" @onclick="OpenCreateSnagForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingSnags)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading snags…</div>
+                }
+                else if (_snags is null || _snags.Items.Count == 0)
+                {
+                    <div class="table-empty">No snags match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table workspace-table">
+                            <thead>
+                                <tr>
+                                    <th>Snag</th>
+                                    <th>Severity</th>
+                                    <th>Due date</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var snag in _snags.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@snag.Title</div>
+                                            <div class="muted small">@snag.Number · @snag.Location</div>
+                                        </td>
+                                        <td><span class="badge @SeverityClass(snag.Severity)">@snag.Severity</span></td>
+                                        <td class="small nowrap">@Day(snag.DueDate)</td>
+                                        <td><span class="badge @SnagStatusClass(snag.Status)">@SnagStatusLabel(snag.Status)</span></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenSnagDetailAsync(snag.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_snags.Page" TotalPages="_snags.TotalPages" TotalCount="_snags.TotalCount"
+                           OnChange="LoadSnags" />
+                }
+            </section>
+        }
+        else if (_tab == "diaries")
+        {
+            <section class="card">
+                <div class="table-toolbar workspace-toolbar">
+                    <input class="search" type="search" placeholder="Search number, work done, issues or author…"
+                           @bind="_diarySearch" @bind:event="oninput" @onkeyup="OnDiarySearchKey" />
+                    <select @bind="_diaryProject" @bind:after="ApplyDiaryFiltersAsync"
+                            aria-label="Filter site diaries by project">
+                        <option value="">Any project</option>
+                        @foreach (var option in _projectOptions)
+                        {
+                            <option value="@option.Id">@option.Number</option>
+                        }
+                    </select>
+                    <select @bind="_diaryWeather" @bind:after="ApplyDiaryFiltersAsync"
+                            aria-label="Filter site diaries by weather">
+                        <option value="">Any weather</option>
+                        @foreach (var weather in WeatherConditions)
+                        {
+                            <option value="@weather">@weather</option>
+                        }
+                    </select>
+                    @if (State.Can("workspace.diaries.create"))
+                    {
+                        <button class="btn btn-primary btn-sm workspace-new" aria-label="New diary entry"
+                                title="New diary entry" @onclick="OpenCreateDiaryForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingDiaries)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading site diaries…</div>
+                }
+                else if (_diaries is null || _diaries.Items.Count == 0)
+                {
+                    <div class="table-empty">No site diaries match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table workspace-table">
+                            <thead>
+                                <tr>
+                                    <th>Diary entry</th>
+                                    <th>Date</th>
+                                    <th>Weather</th>
+                                    <th>Workforce</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var diary in _diaries.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@diary.WorkDone</div>
+                                            <div class="muted small">@diary.Number · @diary.ProjectNumber</div>
+                                        </td>
+                                        <td class="small nowrap">@Day(diary.EntryDate)</td>
+                                        <td><span class="badge @WeatherClass(diary.Weather)">@diary.Weather</span></td>
+                                        <td class="small nowrap">@diary.WorkforceCount.ToString("N0")</td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenDiaryDetailAsync(diary.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_diaries.Page" TotalPages="_diaries.TotalPages" TotalCount="_diaries.TotalCount"
+                           OnChange="LoadDiaries" />
+                }
+            </section>
+        }
+    }
+
+    @* ---------- project form ---------- *@
+    @if (_showProjectForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseProjectForm">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingProjectId is null ? "New project" : "Edit project")</h2>
+                        <p>@(_editingProjectId is null
+                            ? "Set up a delivery project with its site, dates and budget."
+                            : "Only planned, active or on-hold projects can be edited.")</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseProjectForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Name</span>
+                            <input type="text" @bind="_projectForm.Name" maxlength="140" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Site</span>
+                            <input type="text" @bind="_projectForm.Site" maxlength="160" />
+                        </label>
+                        <label class="field">
+                            <span>Manager</span>
+                            <input type="text" @bind="_projectForm.Manager" maxlength="120" placeholder="Project manager" />
+                        </label>
+                        <label class="field">
+                            <span>Budget</span>
+                            <input type="number" step="0.01" min="0" @bind="_projectForm.Budget" />
+                        </label>
+                        <label class="field">
+                            <span>Start date</span>
+                            <input type="date" @bind="_projectForm.StartDate" />
+                        </label>
+                        <label class="field">
+                            <span>Target end date</span>
+                            <input type="date" @bind="_projectForm.TargetEndDate" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Description</span>
+                            <textarea @bind="_projectForm.Description" maxlength="600" rows="3"></textarea>
+                        </label>
+                        <label class="field span-2">
+                            <span>Notes</span>
+                            <textarea @bind="_projectForm.Notes" maxlength="600" rows="2"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseProjectForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveProjectAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save project")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- project detail ---------- *@
+    @if (_projectDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseProjectDetail">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_projectDetail.Name</h2>
+                        <p>@_projectDetail.Number · @_projectDetail.Site</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseProjectDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="detail-grid">
+                        <DetailItem Label="Status" Value="@ProjectStatusLabel(_projectDetail.Status)" />
+                        <DetailItem Label="Manager" Value="@OrDash(_projectDetail.Manager)" />
+                        <DetailItem Label="Start date" Value="@Day(_projectDetail.StartDate)" />
+                        <DetailItem Label="Target end date" Value="@Day(_projectDetail.TargetEndDate)" />
+                        <DetailItem Label="Budget" Value="@Money(_projectDetail.Budget)" />
+                        <DetailItem Label="Tasks" Value="@($"{_projectDetail.TaskCount} total · {_projectDetail.OpenTaskCount} open")" />
+                        <DetailItem Label="Snags" Value="@($"{_projectDetail.SnagCount} total · {_projectDetail.OpenSnagCount} open")" />
+                        <DetailItem Label="Started" Value="@Date(_projectDetail.StartedAt)" />
+                        <DetailItem Label="Completed" Value="@Date(_projectDetail.CompletedAt)" />
+                        <DetailItem Label="Cancelled" Value="@Date(_projectDetail.CancelledAt)" />
+                        <DetailItem Label="Updated" Value="@Date(_projectDetail.ModifiedAt ?? _projectDetail.CreatedAt)" />
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_projectDetail.Description))
+                    {
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Description</div>
+                            <div class="small workspace-body">@_projectDetail.Description</div>
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_projectDetail.Notes))
+                    {
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Notes</div>
+                            <div class="small workspace-body">@_projectDetail.Notes</div>
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_projectDetail.CancelReason))
+                    {
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Cancellation reason</div>
+                            <div class="small">@_projectDetail.CancelReason</div>
+                        </div>
+                    }
+
+                    @if (_showCancelProject)
+                    {
+                        <div class="subtle-box" style="margin-top:1rem;">
+                            <h3 class="small" style="font-weight:600; margin-bottom:.5rem;">Cancel project</h3>
+                            <label class="field">
+                                <span>Cancellation reason (optional)</span>
+                                <textarea @bind="_cancelProjectReason" maxlength="300"
+                                          placeholder="Why is this project being cancelled?"></textarea>
+                            </label>
+                            <div class="workspace-detail-actions" style="margin-top:.75rem;">
+                                <button class="btn btn-ghost btn-sm" @onclick="CloseCancelProject">Keep project</button>
+                                <button class="btn btn-danger btn-sm" @onclick="CancelProjectAsync" disabled="@_saving">
+                                    @(_saving ? "Saving…" : "Confirm cancellation")
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="modal-foot workspace-modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseProjectDetail">Close</button>
+                    @if ((_projectDetail.Status is "Planned" or "Active" or "OnHold") && State.Can("workspace.projects.update"))
+                    {
+                        <button class="btn btn-ghost" @onclick="OpenEditProjectFromDetail" disabled="@_saving">Edit</button>
+                    }
+                    @if (_projectDetail.Status == "Planned" && State.Can("workspace.projects.activate"))
+                    {
+                        <button class="btn btn-primary" @onclick='() => RunProjectActionAsync("activate", "Project activated.")'
+                                disabled="@_saving">Activate</button>
+                    }
+                    @if (_projectDetail.Status == "Active" && State.Can("workspace.projects.hold"))
+                    {
+                        <button class="btn btn-ghost" @onclick='() => RunProjectActionAsync("hold", "Project placed on hold.")'
+                                disabled="@_saving">Hold</button>
+                    }
+                    @if (_projectDetail.Status == "OnHold" && State.Can("workspace.projects.resume"))
+                    {
+                        <button class="btn btn-primary" @onclick='() => RunProjectActionAsync("resume", "Project resumed.")'
+                                disabled="@_saving">Resume</button>
+                    }
+                    @if (_projectDetail.Status == "Active" && State.Can("workspace.projects.complete"))
+                    {
+                        <button class="btn btn-primary" @onclick='() => RunProjectActionAsync("complete", "Project completed.")'
+                                disabled="@_saving">Complete</button>
+                    }
+                    @if ((_projectDetail.Status is "Planned" or "Active" or "OnHold") && State.Can("workspace.projects.cancel"))
+                    {
+                        <button class="btn btn-danger" @onclick="OpenCancelProject" disabled="@_saving">Cancel project</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- task form ---------- *@
+    @if (_showTaskForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseTaskForm">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingTaskId is null ? "New task" : "Edit task")</h2>
+                        <p>@(_editingTaskId is null
+                            ? "Assign a task to a project team with a priority and due date."
+                            : "Completed tasks are locked and cannot be edited.")</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseTaskForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Project</span>
+                            <select @bind="_taskForm.ProjectId">
+                                @foreach (var option in _projectOptions)
+                                {
+                                    <option value="@option.Id">@option.Number · @option.Name</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field span-2">
+                            <span>Title</span>
+                            <input type="text" @bind="_taskForm.Title" maxlength="160" />
+                        </label>
+                        <label class="field">
+                            <span>Assignee</span>
+                            <input type="text" @bind="_taskForm.Assignee" maxlength="120" placeholder="Task assignee" />
+                        </label>
+                        <label class="field">
+                            <span>Priority</span>
+                            <select @bind="_taskForm.Priority">
+                                @foreach (var priority in Priorities)
+                                {
+                                    <option value="@priority">@priority</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Due date</span>
+                            <input type="date" @bind="_taskForm.DueDate" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Description</span>
+                            <textarea @bind="_taskForm.Description" maxlength="600" rows="3"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseTaskForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveTaskAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save task")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- task detail ---------- *@
+    @if (_taskDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseTaskDetail">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_taskDetail.Title</h2>
+                        <p>@_taskDetail.Number · @_taskDetail.ProjectNumber · @_taskDetail.ProjectName</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseTaskDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="detail-grid">
+                        <DetailItem Label="Status" Value="@TaskStatusLabel(_taskDetail.Status)" />
+                        <DetailItem Label="Priority" Value="@_taskDetail.Priority" />
+                        <DetailItem Label="Assignee" Value="@OrDash(_taskDetail.Assignee)" />
+                        <DetailItem Label="Due date" Value="@Day(_taskDetail.DueDate)" />
+                        <DetailItem Label="Completed" Value="@Date(_taskDetail.CompletedAt)" />
+                        <DetailItem Label="Updated" Value="@Date(_taskDetail.ModifiedAt ?? _taskDetail.CreatedAt)" />
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_taskDetail.BlockedReason))
+                    {
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Blocked reason</div>
+                            <div class="small workspace-body">@_taskDetail.BlockedReason</div>
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_taskDetail.Description))
+                    {
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Description</div>
+                            <div class="small workspace-body">@_taskDetail.Description</div>
+                        </div>
+                    }
+
+                    @if (_showBlockTask)
+                    {
+                        <div class="subtle-box" style="margin-top:1rem;">
+                            <h3 class="small" style="font-weight:600; margin-bottom:.5rem;">Block task</h3>
+                            <label class="field">
+                                <span>Blocked reason (required)</span>
+                                <textarea @bind="_blockTaskReason" maxlength="300"
+                                          placeholder="What is stopping progress?"></textarea>
+                            </label>
+                            <div class="workspace-detail-actions" style="margin-top:.75rem;">
+                                <button class="btn btn-ghost btn-sm" @onclick="CloseBlockTask">Keep working</button>
+                                <button class="btn btn-danger btn-sm" @onclick="BlockTaskAsync" disabled="@_saving">
+                                    @(_saving ? "Saving…" : "Confirm block")
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="modal-foot workspace-modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseTaskDetail">Close</button>
+                    @if (_taskDetail.Status != "Done" && State.Can("workspace.tasks.update"))
+                    {
+                        <button class="btn btn-ghost" @onclick="OpenEditTaskFromDetail" disabled="@_saving">Edit</button>
+                    }
+                    @if (_taskDetail.Status == "Todo" && State.Can("workspace.tasks.start"))
+                    {
+                        <button class="btn btn-primary" @onclick='() => RunTaskActionAsync("start", "Task started.")'
+                                disabled="@_saving">Start</button>
+                    }
+                    @if (_taskDetail.Status == "InProgress" && State.Can("workspace.tasks.block"))
+                    {
+                        <button class="btn btn-ghost" @onclick="OpenBlockTask" disabled="@_saving">Block</button>
+                    }
+                    @if (_taskDetail.Status == "Blocked" && State.Can("workspace.tasks.block"))
+                    {
+                        <button class="btn btn-primary" @onclick='() => RunTaskActionAsync("unblock", "Task unblocked.")'
+                                disabled="@_saving">Unblock</button>
+                    }
+                    @if (_taskDetail.Status == "InProgress" && State.Can("workspace.tasks.complete"))
+                    {
+                        <button class="btn btn-primary" @onclick='() => RunTaskActionAsync("complete", "Task completed.")'
+                                disabled="@_saving">Complete</button>
+                    }
+                    @if (_taskDetail.Status == "Done" && State.Can("workspace.tasks.reopen"))
+                    {
+                        <button class="btn btn-ghost" @onclick='() => RunTaskActionAsync("reopen", "Task reopened.")'
+                                disabled="@_saving">Reopen</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- snag form ---------- *@
+    @if (_showSnagForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseSnagForm">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingSnagId is null ? "New snag" : "Edit snag")</h2>
+                        <p>@(_editingSnagId is null
+                            ? "Log a defect against a project with its location, owner and severity."
+                            : "Resolved or closed snags are locked and cannot be edited.")</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseSnagForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Project</span>
+                            <select @bind="_snagForm.ProjectId">
+                                @foreach (var option in _projectOptions)
+                                {
+                                    <option value="@option.Id">@option.Number · @option.Name</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field span-2">
+                            <span>Title</span>
+                            <input type="text" @bind="_snagForm.Title" maxlength="160" />
+                        </label>
+                        <label class="field">
+                            <span>Location</span>
+                            <input type="text" @bind="_snagForm.Location" maxlength="120" />
+                        </label>
+                        <label class="field">
+                            <span>Severity</span>
+                            <select @bind="_snagForm.Severity">
+                                @foreach (var severity in Priorities)
+                                {
+                                    <option value="@severity">@severity</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Raised by</span>
+                            <input type="text" @bind="_snagForm.RaisedBy" maxlength="120" />
+                        </label>
+                        <label class="field">
+                            <span>Assignee</span>
+                            <input type="text" @bind="_snagForm.Assignee" maxlength="120" />
+                        </label>
+                        <label class="field">
+                            <span>Raised date</span>
+                            <input type="date" @bind="_snagForm.RaisedDate" />
+                        </label>
+                        <label class="field">
+                            <span>Due date</span>
+                            <input type="date" @bind="_snagForm.DueDate" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Description</span>
+                            <textarea @bind="_snagForm.Description" maxlength="600" rows="3"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseSnagForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveSnagAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save snag")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- snag detail ---------- *@
+    @if (_snagDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseSnagDetail">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_snagDetail.Title</h2>
+                        <p>@_snagDetail.Number · @_snagDetail.ProjectNumber · @_snagDetail.ProjectName</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseSnagDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="detail-grid">
+                        <DetailItem Label="Status" Value="@SnagStatusLabel(_snagDetail.Status)" />
+                        <DetailItem Label="Severity" Value="@_snagDetail.Severity" />
+                        <DetailItem Label="Location" Value="@_snagDetail.Location" />
+                        <DetailItem Label="Raised by" Value="@OrDash(_snagDetail.RaisedBy)" />
+                        <DetailItem Label="Assignee" Value="@OrDash(_snagDetail.Assignee)" />
+                        <DetailItem Label="Raised date" Value="@Day(_snagDetail.RaisedDate)" />
+                        <DetailItem Label="Due date" Value="@Day(_snagDetail.DueDate)" />
+                        <DetailItem Label="Resolved" Value="@Date(_snagDetail.ResolvedAt)" />
+                        <DetailItem Label="Closed" Value="@Date(_snagDetail.ClosedAt)" />
+                        <DetailItem Label="Updated" Value="@Date(_snagDetail.ModifiedAt ?? _snagDetail.CreatedAt)" />
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_snagDetail.Description))
+                    {
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Description</div>
+                            <div class="small workspace-body">@_snagDetail.Description</div>
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_snagDetail.ResolutionNotes))
+                    {
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Resolution notes</div>
+                            <div class="small workspace-body">@_snagDetail.ResolutionNotes</div>
+                        </div>
+                    }
+
+                    @if (_showResolveSnag)
+                    {
+                        <div class="subtle-box" style="margin-top:1rem;">
+                            <h3 class="small" style="font-weight:600; margin-bottom:.5rem;">Resolve snag</h3>
+                            <label class="field">
+                                <span>Resolution notes (required)</span>
+                                <textarea @bind="_resolveSnagNotes" maxlength="600"
+                                          placeholder="Describe how the snag was resolved."></textarea>
+                            </label>
+                            <div class="workspace-detail-actions" style="margin-top:.75rem;">
+                                <button class="btn btn-ghost btn-sm" @onclick="CloseResolveSnag">Cancel</button>
+                                <button class="btn btn-primary btn-sm" @onclick="ResolveSnagAsync" disabled="@_saving">
+                                    @(_saving ? "Saving…" : "Confirm resolution")
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="modal-foot workspace-modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseSnagDetail">Close</button>
+                    @if ((_snagDetail.Status is "Open" or "InProgress") && State.Can("workspace.snags.update"))
+                    {
+                        <button class="btn btn-ghost" @onclick="OpenEditSnagFromDetail" disabled="@_saving">Edit</button>
+                    }
+                    @if (_snagDetail.Status == "Open" && State.Can("workspace.snags.start"))
+                    {
+                        <button class="btn btn-primary" @onclick='() => RunSnagActionAsync("start", "Snag started.")'
+                                disabled="@_saving">Start</button>
+                    }
+                    @if (_snagDetail.Status == "InProgress" && State.Can("workspace.snags.resolve"))
+                    {
+                        <button class="btn btn-primary" @onclick="OpenResolveSnag" disabled="@_saving">Resolve</button>
+                    }
+                    @if (_snagDetail.Status == "Resolved" && State.Can("workspace.snags.close"))
+                    {
+                        <button class="btn btn-primary" @onclick='() => RunSnagActionAsync("close", "Snag closed.")'
+                                disabled="@_saving">Close snag</button>
+                    }
+                    @if ((_snagDetail.Status is "Resolved" or "Closed") && State.Can("workspace.snags.reopen"))
+                    {
+                        <button class="btn btn-ghost" @onclick='() => RunSnagActionAsync("reopen", "Snag reopened.")'
+                                disabled="@_saving">Reopen</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- diary form ---------- *@
+    @if (_showDiaryForm)
+    {
+        <div class="modal-backdrop" @onclick="CloseDiaryForm">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@(_editingDiaryId is null ? "New diary entry" : "Edit diary entry")</h2>
+                        <p>Record daily site progress, weather, workforce and any issues.</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseDiaryForm">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="form-grid">
+                        <label class="field span-2">
+                            <span>Project</span>
+                            <select @bind="_diaryForm.ProjectId">
+                                @foreach (var option in _projectOptions)
+                                {
+                                    <option value="@option.Id">@option.Number · @option.Name</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Entry date</span>
+                            <input type="date" @bind="_diaryForm.EntryDate" />
+                        </label>
+                        <label class="field">
+                            <span>Weather</span>
+                            <select @bind="_diaryForm.Weather">
+                                @foreach (var weather in WeatherConditions)
+                                {
+                                    <option value="@weather">@weather</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Workforce count</span>
+                            <input type="number" min="0" step="1" @bind="_diaryForm.WorkforceCount" />
+                        </label>
+                        <label class="field">
+                            <span>Author</span>
+                            <input type="text" @bind="_diaryForm.Author" maxlength="120" placeholder="Diary author" />
+                        </label>
+                        <label class="field span-2">
+                            <span>Work done</span>
+                            <textarea @bind="_diaryForm.WorkDone" maxlength="1000" rows="3"
+                                      placeholder="Describe the work completed on site today."></textarea>
+                        </label>
+                        <label class="field span-2">
+                            <span>Issues</span>
+                            <textarea @bind="_diaryForm.Issues" maxlength="600" rows="2"
+                                      placeholder="Any delays, weather stoppages or other issues?"></textarea>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseDiaryForm">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveDiaryAsync" disabled="@_saving">
+                        @(_saving ? "Saving…" : "Save diary entry")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- diary detail ---------- *@
+    @if (_diaryDetail is not null)
+    {
+        <div class="modal-backdrop" @onclick="CloseDiaryDetail">
+            <div class="modal wide" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <div>
+                        <h2>@_diaryDetail.Number</h2>
+                        <p>@_diaryDetail.ProjectNumber · @_diaryDetail.ProjectName</p>
+                    </div>
+                    <button class="icon-button" @onclick="CloseDiaryDetail">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (_formError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                    }
+
+                    <div class="detail-grid">
+                        <DetailItem Label="Entry date" Value="@Day(_diaryDetail.EntryDate)" />
+                        <DetailItem Label="Weather" Value="@_diaryDetail.Weather" />
+                        <DetailItem Label="Workforce count" Value="@_diaryDetail.WorkforceCount.ToString("N0")" />
+                        <DetailItem Label="Author" Value="@OrDash(_diaryDetail.Author)" />
+                        <DetailItem Label="Updated" Value="@Date(_diaryDetail.ModifiedAt ?? _diaryDetail.CreatedAt)" />
+                    </div>
+
+                    <div class="subtle-box" style="margin-top:.9rem;">
+                        <div class="muted small" style="margin-bottom:.35rem;">Work done</div>
+                        <div class="small workspace-body">@_diaryDetail.WorkDone</div>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_diaryDetail.Issues))
+                    {
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Issues</div>
+                            <div class="small workspace-body">@_diaryDetail.Issues</div>
+                        </div>
+                    }
+                </div>
+                <div class="modal-foot workspace-modal-foot">
+                    <button class="btn btn-ghost" @onclick="CloseDiaryDetail">Close</button>
+                    @if (State.Can("workspace.diaries.update"))
+                    {
+                        <button class="btn btn-ghost" @onclick="OpenEditDiaryFromDetail" disabled="@_saving">Edit</button>
+                    }
+                    @if (State.Can("workspace.diaries.delete"))
+                    {
+                        <button class="btn btn-danger" @onclick="DeleteDiaryAsync" disabled="@_saving">
+                            @(_saving ? "Deleting…" : "Delete")
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+</div>
+
+@code {
+    private static readonly string[] ProjectStatuses = ["Planned", "Active", "OnHold", "Completed", "Cancelled"];
+    private static readonly string[] TaskStatuses = ["Todo", "InProgress", "Blocked", "Done"];
+    private static readonly string[] SnagStatuses = ["Open", "InProgress", "Resolved", "Closed"];
+    private static readonly string[] Priorities = ["Low", "Medium", "High", "Critical"];
+    private static readonly string[] WeatherConditions = ["Sunny", "Cloudy", "Rainy", "Windy"];
+
+    private bool _forbidden;
+    private string? _error;
+    private string _tab = "overview";
+    private bool _saving;
+
+    private WorkspaceDashboardDto? _dashboard;
+
+    private PagedResult<ProjectListItemDto>? _projects;
+    private bool _loadingProjects;
+    private string _projectSearch = string.Empty;
+    private string _projectStatus = string.Empty;
+
+    private PagedResult<TaskListItemDto>? _tasks;
+    private bool _loadingTasks;
+    private string _taskSearch = string.Empty;
+    private string _taskProject = string.Empty;
+    private string _taskStatus = string.Empty;
+    private string _taskPriority = string.Empty;
+
+    private PagedResult<SnagListItemDto>? _snags;
+    private bool _loadingSnags;
+    private string _snagSearch = string.Empty;
+    private string _snagProject = string.Empty;
+    private string _snagSeverity = string.Empty;
+    private string _snagStatus = string.Empty;
+
+    private PagedResult<SiteDiaryListItemDto>? _diaries;
+    private bool _loadingDiaries;
+    private string _diarySearch = string.Empty;
+    private string _diaryProject = string.Empty;
+    private string _diaryWeather = string.Empty;
+
+    private IReadOnlyList<ProjectOptionDto> _projectOptions = [];
+
+    private bool _showProjectForm;
+    private Guid? _editingProjectId;
+    private ProjectForm _projectForm = new();
+    private ProjectDto? _projectDetail;
+    private bool _showCancelProject;
+    private string _cancelProjectReason = string.Empty;
+
+    private bool _showTaskForm;
+    private Guid? _editingTaskId;
+    private TaskForm _taskForm = new();
+    private TaskDto? _taskDetail;
+    private bool _showBlockTask;
+    private string _blockTaskReason = string.Empty;
+
+    private bool _showSnagForm;
+    private Guid? _editingSnagId;
+    private SnagForm _snagForm = new();
+    private SnagDto? _snagDetail;
+    private bool _showResolveSnag;
+    private string _resolveSnagNotes = string.Empty;
+
+    private bool _showDiaryForm;
+    private Guid? _editingDiaryId;
+    private DiaryForm _diaryForm = new();
+    private SiteDiaryDto? _diaryDetail;
+
+    private string? _formError;
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private IReadOnlyList<ChartPoint> ProjectStatusPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.ProjectsByStatus
+                .Select(p => new ChartPoint(ProjectStatusLabel(p.Label), (int)p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> TaskStatusPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.TasksByStatus
+                .Select(p => new ChartPoint(p.Label, (int)p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> SnagSeverityPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.OpenSnagsBySeverity
+                .Where(p => p.Value > 0)
+                .Select(p => new ChartPoint(p.Label, (int)p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> DiaryMonthPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.DiariesByMonth
+                .Select(p => new ChartPoint(p.Label, (int)p.Value))
+                .ToArray();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        if (!State.HasModule("workspace"))
+        {
+            _forbidden = true;
+            return;
+        }
+
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        var tasks = new List<Task>();
+        if (State.Can("workspace.dashboard.read")) tasks.Add(LoadDashboardAsync());
+        if (State.Can("workspace.projects.read"))
+        {
+            tasks.Add(LoadProjects(1));
+            tasks.Add(LoadProjectOptionsAsync());
+        }
+        if (State.Can("workspace.tasks.read")) tasks.Add(LoadTasks(1));
+        if (State.Can("workspace.snags.read")) tasks.Add(LoadSnags(1));
+        if (State.Can("workspace.diaries.read")) tasks.Add(LoadDiaries(1));
+
+        await Task.WhenAll(tasks);
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<WorkspaceDashboardDto>("/api/v1/workspace/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadProjects(int page)
+    {
+        _loadingProjects = true;
+        try
+        {
+            var url = $"/api/v1/workspace/projects?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_projectSearch))
+                url += $"&search={Uri.EscapeDataString(_projectSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_projectStatus)) url += $"&status={_projectStatus}";
+
+            _projects = await Api.GetAsync<PagedResult<ProjectListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingProjects = false;
+        }
+    }
+
+    private async Task LoadProjectOptionsAsync()
+    {
+        try
+        {
+            _projectOptions = await Api.GetAsync<List<ProjectOptionDto>>("/api/v1/workspace/projects/options");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadTasks(int page)
+    {
+        _loadingTasks = true;
+        try
+        {
+            var url = $"/api/v1/workspace/tasks?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_taskSearch))
+                url += $"&search={Uri.EscapeDataString(_taskSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_taskProject)) url += $"&projectId={_taskProject}";
+            if (!string.IsNullOrWhiteSpace(_taskStatus)) url += $"&status={_taskStatus}";
+            if (!string.IsNullOrWhiteSpace(_taskPriority)) url += $"&priority={_taskPriority}";
+
+            _tasks = await Api.GetAsync<PagedResult<TaskListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingTasks = false;
+        }
+    }
+
+    private async Task LoadSnags(int page)
+    {
+        _loadingSnags = true;
+        try
+        {
+            var url = $"/api/v1/workspace/snags?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_snagSearch))
+                url += $"&search={Uri.EscapeDataString(_snagSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_snagProject)) url += $"&projectId={_snagProject}";
+            if (!string.IsNullOrWhiteSpace(_snagSeverity)) url += $"&severity={_snagSeverity}";
+            if (!string.IsNullOrWhiteSpace(_snagStatus)) url += $"&status={_snagStatus}";
+
+            _snags = await Api.GetAsync<PagedResult<SnagListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingSnags = false;
+        }
+    }
+
+    private async Task LoadDiaries(int page)
+    {
+        _loadingDiaries = true;
+        try
+        {
+            var url = $"/api/v1/workspace/diaries?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_diarySearch))
+                url += $"&search={Uri.EscapeDataString(_diarySearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_diaryProject)) url += $"&projectId={_diaryProject}";
+            if (!string.IsNullOrWhiteSpace(_diaryWeather)) url += $"&weather={_diaryWeather}";
+
+            _diaries = await Api.GetAsync<PagedResult<SiteDiaryListItemDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _forbidden = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingDiaries = false;
+        }
+    }
+
+    private async Task ApplyProjectFiltersAsync() => await LoadProjects(1);
+
+    private async Task ApplyTaskFiltersAsync() => await LoadTasks(1);
+
+    private async Task ApplySnagFiltersAsync() => await LoadSnags(1);
+
+    private async Task ApplyDiaryFiltersAsync() => await LoadDiaries(1);
+
+    private async Task OnProjectSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadProjects(1);
+    }
+
+    private async Task OnTaskSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadTasks(1);
+    }
+
+    private async Task OnSnagSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadSnags(1);
+    }
+
+    private async Task OnDiarySearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadDiaries(1);
+    }
+
+    private async Task RefreshAsync()
+    {
+        var tasks = new List<Task>();
+        if (State.Can("workspace.dashboard.read")) tasks.Add(LoadDashboardAsync());
+        if (State.Can("workspace.projects.read"))
+        {
+            tasks.Add(LoadProjects(_projects?.Page ?? 1));
+            tasks.Add(LoadProjectOptionsAsync());
+        }
+        if (State.Can("workspace.tasks.read")) tasks.Add(LoadTasks(_tasks?.Page ?? 1));
+        if (State.Can("workspace.snags.read")) tasks.Add(LoadSnags(_snags?.Page ?? 1));
+        if (State.Can("workspace.diaries.read")) tasks.Add(LoadDiaries(_diaries?.Page ?? 1));
+
+        await Task.WhenAll(tasks);
+    }
+
+    // ----- projects ------------------------------------------------------
+
+    private async Task OpenProjectDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _showCancelProject = false;
+            _cancelProjectReason = string.Empty;
+            _projectDetail = await Api.GetAsync<ProjectDto>($"/api/v1/workspace/projects/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseProjectDetail()
+    {
+        _projectDetail = null;
+        _formError = null;
+        _showCancelProject = false;
+        _cancelProjectReason = string.Empty;
+    }
+
+    private void OpenCreateProjectForm()
+    {
+        _editingProjectId = null;
+        _projectForm = new ProjectForm();
+        _formError = null;
+        _projectDetail = null;
+        _showProjectForm = true;
+    }
+
+    private void OpenEditProjectFromDetail()
+    {
+        if (_projectDetail is null) return;
+
+        _editingProjectId = _projectDetail.Id;
+        _projectForm = new ProjectForm
+        {
+            Name = _projectDetail.Name,
+            Site = _projectDetail.Site,
+            Manager = _projectDetail.Manager,
+            StartDate = _projectDetail.StartDate,
+            TargetEndDate = _projectDetail.TargetEndDate,
+            Budget = _projectDetail.Budget,
+            Description = _projectDetail.Description,
+            Notes = _projectDetail.Notes
+        };
+        _formError = null;
+        _projectDetail = null;
+        _showProjectForm = true;
+    }
+
+    private void CloseProjectForm()
+    {
+        _showProjectForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveProjectAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_projectForm.Name))
+        {
+            _formError = "Enter a project name.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_projectForm.Site))
+        {
+            _formError = "Enter the project site.";
+            return;
+        }
+        if (_projectForm.StartDate is null || _projectForm.TargetEndDate is null)
+        {
+            _formError = "Enter a start date and a target end date.";
+            return;
+        }
+        if (_projectForm.TargetEndDate < _projectForm.StartDate)
+        {
+            _formError = "The target end date cannot be before the start date.";
+            return;
+        }
+        if (_projectForm.Budget < 0)
+        {
+            _formError = "Budget cannot be negative.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var startDate = _projectForm.StartDate.Value.ToString("yyyy-MM-dd");
+            var targetEndDate = _projectForm.TargetEndDate.Value.ToString("yyyy-MM-dd");
+
+            if (_editingProjectId is null)
+            {
+                var created = await Api.PostAsync<ProjectDto>("/api/v1/workspace/projects", new
+                {
+                    name = _projectForm.Name.Trim(),
+                    site = _projectForm.Site.Trim(),
+                    manager = Clean(_projectForm.Manager),
+                    startDate,
+                    targetEndDate,
+                    budget = _projectForm.Budget,
+                    description = Clean(_projectForm.Description),
+                    notes = Clean(_projectForm.Notes)
+                });
+                _showProjectForm = false;
+                _projectDetail = created;
+                Notify($"Project {created.Number} created.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingProjectId.Value;
+                var updated = await Api.PutAsync<ProjectDto>(
+                    $"/api/v1/workspace/projects/{editingId}", new
+                    {
+                        id = editingId,
+                        name = _projectForm.Name.Trim(),
+                        site = _projectForm.Site.Trim(),
+                        manager = Clean(_projectForm.Manager),
+                        startDate,
+                        targetEndDate,
+                        budget = _projectForm.Budget,
+                        description = Clean(_projectForm.Description),
+                        notes = Clean(_projectForm.Notes)
+                    });
+                _showProjectForm = false;
+                _projectDetail = updated;
+                Notify("Project updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunProjectActionAsync(string action, string successMessage)
+    {
+        if (_projectDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _projectDetail = await Api.PostAsync<ProjectDto>(
+                $"/api/v1/workspace/projects/{_projectDetail.Id}/{action}", new { });
+            Notify(successMessage);
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenCancelProject()
+    {
+        _showCancelProject = true;
+        _cancelProjectReason = string.Empty;
+        _formError = null;
+    }
+
+    private void CloseCancelProject()
+    {
+        _showCancelProject = false;
+        _cancelProjectReason = string.Empty;
+        _formError = null;
+    }
+
+    private async Task CancelProjectAsync()
+    {
+        if (_projectDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _projectDetail = await Api.PostAsync<ProjectDto>(
+                $"/api/v1/workspace/projects/{_projectDetail.Id}/cancel",
+                new { reason = Clean(_cancelProjectReason) });
+            _showCancelProject = false;
+            _cancelProjectReason = string.Empty;
+            Notify("Project cancelled.", "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- tasks ---------------------------------------------------------
+
+    private async Task OpenTaskDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _showBlockTask = false;
+            _blockTaskReason = string.Empty;
+            _taskDetail = await Api.GetAsync<TaskDto>($"/api/v1/workspace/tasks/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseTaskDetail()
+    {
+        _taskDetail = null;
+        _formError = null;
+        _showBlockTask = false;
+        _blockTaskReason = string.Empty;
+    }
+
+    private void OpenCreateTaskForm()
+    {
+        _editingTaskId = null;
+        _taskForm = new TaskForm
+        {
+            ProjectId = _projectOptions.FirstOrDefault()?.Id.ToString() ?? string.Empty
+        };
+        _formError = null;
+        _taskDetail = null;
+        _showTaskForm = true;
+    }
+
+    private void OpenEditTaskFromDetail()
+    {
+        if (_taskDetail is null) return;
+
+        _editingTaskId = _taskDetail.Id;
+        _taskForm = new TaskForm
+        {
+            ProjectId = _taskDetail.ProjectId.ToString(),
+            Title = _taskDetail.Title,
+            Description = _taskDetail.Description,
+            Assignee = _taskDetail.Assignee,
+            Priority = _taskDetail.Priority,
+            DueDate = _taskDetail.DueDate
+        };
+        _formError = null;
+        _taskDetail = null;
+        _showTaskForm = true;
+    }
+
+    private void CloseTaskForm()
+    {
+        _showTaskForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveTaskAsync()
+    {
+        var projectId = ParseId(_taskForm.ProjectId);
+        if (projectId is null)
+        {
+            _formError = "Select a project for the task.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_taskForm.Title))
+        {
+            _formError = "Enter a task title.";
+            return;
+        }
+        if (_taskForm.DueDate is null)
+        {
+            _formError = "Enter a due date.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var dueDate = _taskForm.DueDate.Value.ToString("yyyy-MM-dd");
+
+            if (_editingTaskId is null)
+            {
+                var created = await Api.PostAsync<TaskDto>("/api/v1/workspace/tasks", new
+                {
+                    projectId,
+                    title = _taskForm.Title.Trim(),
+                    description = Clean(_taskForm.Description),
+                    assignee = Clean(_taskForm.Assignee),
+                    priority = _taskForm.Priority,
+                    dueDate
+                });
+                _showTaskForm = false;
+                _taskDetail = created;
+                Notify($"Task {created.Number} created.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingTaskId.Value;
+                var updated = await Api.PutAsync<TaskDto>(
+                    $"/api/v1/workspace/tasks/{editingId}", new
+                    {
+                        id = editingId,
+                        projectId,
+                        title = _taskForm.Title.Trim(),
+                        description = Clean(_taskForm.Description),
+                        assignee = Clean(_taskForm.Assignee),
+                        priority = _taskForm.Priority,
+                        dueDate
+                    });
+                _showTaskForm = false;
+                _taskDetail = updated;
+                Notify("Task updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunTaskActionAsync(string action, string successMessage)
+    {
+        if (_taskDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _taskDetail = await Api.PostAsync<TaskDto>(
+                $"/api/v1/workspace/tasks/{_taskDetail.Id}/{action}", new { });
+            Notify(successMessage);
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenBlockTask()
+    {
+        _showBlockTask = true;
+        _blockTaskReason = string.Empty;
+        _formError = null;
+    }
+
+    private void CloseBlockTask()
+    {
+        _showBlockTask = false;
+        _blockTaskReason = string.Empty;
+        _formError = null;
+    }
+
+    private async Task BlockTaskAsync()
+    {
+        if (_taskDetail is null) return;
+
+        if (string.IsNullOrWhiteSpace(_blockTaskReason))
+        {
+            _formError = "Enter a reason for blocking the task.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _taskDetail = await Api.PostAsync<TaskDto>(
+                $"/api/v1/workspace/tasks/{_taskDetail.Id}/block",
+                new { reason = _blockTaskReason.Trim() });
+            _showBlockTask = false;
+            _blockTaskReason = string.Empty;
+            Notify("Task blocked.", "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- snags ---------------------------------------------------------
+
+    private async Task OpenSnagDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _showResolveSnag = false;
+            _resolveSnagNotes = string.Empty;
+            _snagDetail = await Api.GetAsync<SnagDto>($"/api/v1/workspace/snags/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseSnagDetail()
+    {
+        _snagDetail = null;
+        _formError = null;
+        _showResolveSnag = false;
+        _resolveSnagNotes = string.Empty;
+    }
+
+    private void OpenCreateSnagForm()
+    {
+        _editingSnagId = null;
+        _snagForm = new SnagForm
+        {
+            ProjectId = _projectOptions.FirstOrDefault()?.Id.ToString() ?? string.Empty
+        };
+        _formError = null;
+        _snagDetail = null;
+        _showSnagForm = true;
+    }
+
+    private void OpenEditSnagFromDetail()
+    {
+        if (_snagDetail is null) return;
+
+        _editingSnagId = _snagDetail.Id;
+        _snagForm = new SnagForm
+        {
+            ProjectId = _snagDetail.ProjectId.ToString(),
+            Title = _snagDetail.Title,
+            Description = _snagDetail.Description,
+            Location = _snagDetail.Location,
+            RaisedBy = _snagDetail.RaisedBy,
+            Assignee = _snagDetail.Assignee,
+            Severity = _snagDetail.Severity,
+            RaisedDate = _snagDetail.RaisedDate,
+            DueDate = _snagDetail.DueDate
+        };
+        _formError = null;
+        _snagDetail = null;
+        _showSnagForm = true;
+    }
+
+    private void CloseSnagForm()
+    {
+        _showSnagForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveSnagAsync()
+    {
+        var projectId = ParseId(_snagForm.ProjectId);
+        if (projectId is null)
+        {
+            _formError = "Select a project for the snag.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_snagForm.Title))
+        {
+            _formError = "Enter a snag title.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_snagForm.Location))
+        {
+            _formError = "Enter the snag location.";
+            return;
+        }
+        if (_snagForm.RaisedDate is null || _snagForm.DueDate is null)
+        {
+            _formError = "Enter the raised date and due date.";
+            return;
+        }
+        if (_snagForm.DueDate < _snagForm.RaisedDate)
+        {
+            _formError = "The due date cannot be before the raised date.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var raisedDate = _snagForm.RaisedDate.Value.ToString("yyyy-MM-dd");
+            var dueDate = _snagForm.DueDate.Value.ToString("yyyy-MM-dd");
+
+            if (_editingSnagId is null)
+            {
+                var created = await Api.PostAsync<SnagDto>("/api/v1/workspace/snags", new
+                {
+                    projectId,
+                    title = _snagForm.Title.Trim(),
+                    description = Clean(_snagForm.Description),
+                    location = _snagForm.Location.Trim(),
+                    raisedBy = Clean(_snagForm.RaisedBy),
+                    assignee = Clean(_snagForm.Assignee),
+                    severity = _snagForm.Severity,
+                    raisedDate,
+                    dueDate
+                });
+                _showSnagForm = false;
+                _snagDetail = created;
+                Notify($"Snag {created.Number} created.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingSnagId.Value;
+                var updated = await Api.PutAsync<SnagDto>(
+                    $"/api/v1/workspace/snags/{editingId}", new
+                    {
+                        id = editingId,
+                        projectId,
+                        title = _snagForm.Title.Trim(),
+                        description = Clean(_snagForm.Description),
+                        location = _snagForm.Location.Trim(),
+                        raisedBy = Clean(_snagForm.RaisedBy),
+                        assignee = Clean(_snagForm.Assignee),
+                        severity = _snagForm.Severity,
+                        raisedDate,
+                        dueDate
+                    });
+                _showSnagForm = false;
+                _snagDetail = updated;
+                Notify("Snag updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunSnagActionAsync(string action, string successMessage)
+    {
+        if (_snagDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _snagDetail = await Api.PostAsync<SnagDto>(
+                $"/api/v1/workspace/snags/{_snagDetail.Id}/{action}", new { });
+            Notify(successMessage);
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenResolveSnag()
+    {
+        _showResolveSnag = true;
+        _resolveSnagNotes = string.Empty;
+        _formError = null;
+    }
+
+    private void CloseResolveSnag()
+    {
+        _showResolveSnag = false;
+        _resolveSnagNotes = string.Empty;
+        _formError = null;
+    }
+
+    private async Task ResolveSnagAsync()
+    {
+        if (_snagDetail is null) return;
+
+        if (string.IsNullOrWhiteSpace(_resolveSnagNotes))
+        {
+            _formError = "Resolution notes are required.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _snagDetail = await Api.PostAsync<SnagDto>(
+                $"/api/v1/workspace/snags/{_snagDetail.Id}/resolve",
+                new { resolutionNotes = _resolveSnagNotes.Trim() });
+            _showResolveSnag = false;
+            _resolveSnagNotes = string.Empty;
+            Notify("Snag resolved.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- site diaries --------------------------------------------------
+
+    private async Task OpenDiaryDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _diaryDetail = await Api.GetAsync<SiteDiaryDto>($"/api/v1/workspace/diaries/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseDiaryDetail()
+    {
+        _diaryDetail = null;
+        _formError = null;
+    }
+
+    private void OpenCreateDiaryForm()
+    {
+        _editingDiaryId = null;
+        _diaryForm = new DiaryForm
+        {
+            ProjectId = _projectOptions.FirstOrDefault()?.Id.ToString() ?? string.Empty
+        };
+        _formError = null;
+        _diaryDetail = null;
+        _showDiaryForm = true;
+    }
+
+    private void OpenEditDiaryFromDetail()
+    {
+        if (_diaryDetail is null) return;
+
+        _editingDiaryId = _diaryDetail.Id;
+        _diaryForm = new DiaryForm
+        {
+            ProjectId = _diaryDetail.ProjectId.ToString(),
+            EntryDate = _diaryDetail.EntryDate,
+            Weather = _diaryDetail.Weather,
+            WorkforceCount = _diaryDetail.WorkforceCount,
+            WorkDone = _diaryDetail.WorkDone,
+            Issues = _diaryDetail.Issues,
+            Author = _diaryDetail.Author
+        };
+        _formError = null;
+        _diaryDetail = null;
+        _showDiaryForm = true;
+    }
+
+    private void CloseDiaryForm()
+    {
+        _showDiaryForm = false;
+        _formError = null;
+    }
+
+    private async Task SaveDiaryAsync()
+    {
+        var projectId = ParseId(_diaryForm.ProjectId);
+        if (projectId is null)
+        {
+            _formError = "Select a project for the diary entry.";
+            return;
+        }
+        if (_diaryForm.EntryDate is null)
+        {
+            _formError = "Enter the diary entry date.";
+            return;
+        }
+        if (_diaryForm.WorkforceCount < 0)
+        {
+            _formError = "Workforce count cannot be negative.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_diaryForm.WorkDone))
+        {
+            _formError = "Describe the work completed on site.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var entryDate = _diaryForm.EntryDate.Value.ToString("yyyy-MM-dd");
+
+            if (_editingDiaryId is null)
+            {
+                var created = await Api.PostAsync<SiteDiaryDto>("/api/v1/workspace/diaries", new
+                {
+                    projectId,
+                    entryDate,
+                    weather = _diaryForm.Weather,
+                    workforceCount = _diaryForm.WorkforceCount,
+                    workDone = _diaryForm.WorkDone.Trim(),
+                    issues = Clean(_diaryForm.Issues),
+                    author = Clean(_diaryForm.Author)
+                });
+                _showDiaryForm = false;
+                _diaryDetail = created;
+                Notify($"Diary entry {created.Number} created.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingDiaryId.Value;
+                var updated = await Api.PutAsync<SiteDiaryDto>(
+                    $"/api/v1/workspace/diaries/{editingId}", new
+                    {
+                        id = editingId,
+                        projectId,
+                        entryDate,
+                        weather = _diaryForm.Weather,
+                        workforceCount = _diaryForm.WorkforceCount,
+                        workDone = _diaryForm.WorkDone.Trim(),
+                        issues = Clean(_diaryForm.Issues),
+                        author = Clean(_diaryForm.Author)
+                    });
+                _showDiaryForm = false;
+                _diaryDetail = updated;
+                Notify("Diary entry updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task DeleteDiaryAsync()
+    {
+        if (_diaryDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var number = _diaryDetail.Number;
+            await Api.DeleteAsync($"/api/v1/workspace/diaries/{_diaryDetail.Id}");
+            _diaryDetail = null;
+            Notify($"Diary entry {number} deleted.", "toast-info");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- helpers -------------------------------------------------------
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string OrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value!;
+
+    private static string ProjectStatusLabel(string status) => status switch
+    {
+        "OnHold" => "On hold",
+        _ => status
+    };
+
+    private static string ProjectStatusClass(string status) => status switch
+    {
+        "Active" => "badge-success",
+        "Planned" => "badge-info",
+        "OnHold" => "badge-warning",
+        "Completed" => "badge-brand",
+        "Cancelled" => "badge-danger",
+        _ => "badge-neutral"
+    };
+
+    private static string TaskStatusLabel(string status) => status switch
+    {
+        "Todo" => "To do",
+        "InProgress" => "In progress",
+        _ => status
+    };
+
+    private static string TaskStatusClass(string status) => status switch
+    {
+        "InProgress" => "badge-info",
+        "Done" => "badge-success",
+        "Blocked" => "badge-danger",
+        _ => "badge-neutral"
+    };
+
+    private static string SnagStatusLabel(string status) => status switch
+    {
+        "InProgress" => "In progress",
+        _ => status
+    };
+
+    private static string SnagStatusClass(string status) => status switch
+    {
+        "Open" => "badge-warning",
+        "InProgress" => "badge-info",
+        "Resolved" => "badge-success",
+        "Closed" => "badge-neutral",
+        _ => "badge-neutral"
+    };
+
+    private static string SeverityClass(string severity) => severity switch
+    {
+        "Critical" => "badge-danger",
+        "High" => "badge-warning",
+        "Medium" => "badge-info",
+        _ => "badge-neutral"
+    };
+
+    private static string WeatherClass(string weather) => weather switch
+    {
+        "Sunny" => "badge-success",
+        "Cloudy" => "badge-neutral",
+        "Rainy" => "badge-info",
+        "Windy" => "badge-warning",
+        _ => "badge-neutral"
+    };
+
+    private static string Date(DateTimeOffset? value) =>
+        value is null ? "—" : value.Value.ToString("dd MMM yyyy");
+
+    private static string Day(DateOnly value) => value.ToString("dd MMM yyyy");
+
+    private static Guid? ParseId(string? value) =>
+        Guid.TryParse(value, out var id) && id != Guid.Empty ? id : null;
+
+    private static string Money(decimal value) => value.ToString("N2");
+
+    private static string MoneyCompact(decimal value)
+    {
+        var abs = Math.Abs(value);
+        if (abs >= 1_000_000_000)
+            return (value / 1_000_000_000m).ToString("0.##") + "B";
+        if (abs >= 1_000_000)
+            return (value / 1_000_000m).ToString("0.##") + "M";
+        if (abs >= 10_000)
+            return (value / 1_000m).ToString("0.#") + "K";
+        return value.ToString("N2");
+    }
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class ProjectForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Site { get; set; } = string.Empty;
+        public string? Manager { get; set; }
+        public DateOnly? StartDate { get; set; }
+        public DateOnly? TargetEndDate { get; set; }
+        public decimal Budget { get; set; }
+        public string? Description { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class TaskForm
+    {
+        public string ProjectId { get; set; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public string? Assignee { get; set; }
+        public string Priority { get; set; } = "Medium";
+        public DateOnly? DueDate { get; set; } = DateOnly.FromDateTime(DateTime.Today.AddDays(7));
+    }
+
+    private sealed class SnagForm
+    {
+        public string ProjectId { get; set; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public string Location { get; set; } = string.Empty;
+        public string? RaisedBy { get; set; }
+        public string? Assignee { get; set; }
+        public string Severity { get; set; } = "Medium";
+        public DateOnly? RaisedDate { get; set; }
+        public DateOnly? DueDate { get; set; }
+    }
+
+    private sealed class DiaryForm
+    {
+        public string ProjectId { get; set; } = string.Empty;
+        public DateOnly? EntryDate { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+        public string Weather { get; set; } = "Sunny";
+        public int WorkforceCount { get; set; }
+        public string WorkDone { get; set; } = string.Empty;
+        public string? Issues { get; set; }
+        public string? Author { get; set; }
+    }
+}

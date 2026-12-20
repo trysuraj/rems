@@ -60,6 +60,10 @@
             {
                 <a class="btn btn-ghost" href="/marketing"><AppIcon Name="megaphone" Size="16" /> Open marketing</a>
             }
+            @if (State.HasModule("workspace"))
+            {
+                <a class="btn btn-ghost" href="/workspace"><AppIcon Name="kanban" Size="16" /> Open workspace</a>
+            }
         </Actions>
     </PageHeader>
 
@@ -88,38 +92,373 @@
     else if (_data is not null)
     {
         <div class="stat-grid">
-            @if (State.HasModule("properties"))
+            @if (_marketing is not null)
             {
-                <StatCard Label="Available plots" Value="@_data.AvailablePlots.ToString("N0")" Icon="buildings" Hint="@($"{_data.Developments:N0} developments")" />
-                <StatCard Label="Reserved" Value="@_data.ReservedPlots.ToString("N0")" Icon="calendar" Tone="accent" Hint="@($"{_data.ActiveReservations:N0} holds running")" />
-                <StatCard Label="Sold" Value="@_data.SoldPlots.ToString("N0")" Icon="check" Tone="info" Hint="Completed sales" />
+                <StatCard Label="Active campaigns" Value="@_marketing.ActiveCampaigns.ToString("N0")" Icon="target" Tone="accent" Hint="@($"{_marketing.CompletedCampaigns} completed of {_marketing.TotalCampaigns} total")" />
+                <StatCard Label="Leads generated" Value="@_marketing.LeadsGenerated.ToString("N0")" Icon="trend" Tone="info" Hint="@($"{_marketing.Conversions:N0} conversions attributed")" />
+                <StatCard Label="Attributed revenue" Value="@MoneyCompact(_marketing.AttributedRevenue)" Icon="graph-up-arrow" Tone="success" Hint="@($"{MoneyCompact(_marketing.TotalSpend)} spent")" />
+                <StatCard Label="Marketing budget" Value="@MoneyCompact(_marketing.TotalBudget)" Icon="wallet2" Hint="@($"{_marketing.ActiveAudiences:N0} of {_marketing.TotalAudiences:N0} audiences active")" />
             }
-            @if (State.HasModule("crm"))
+            else if (_workspace is not null)
             {
-                <StatCard Label="Open leads" Value="@_data.OpenLeads.ToString("N0")" Icon="crm" Tone="info" Hint="@($"{_data.Leads:N0} leads · {_data.WonLeads:N0} won")" />
+                <StatCard Label="Active projects" Value="@_workspace.ActiveProjects.ToString("N0")" Icon="kanban" Tone="accent" Hint="@($"{_workspace.PlannedProjects} planned · {_workspace.OnHoldProjects} on hold")" />
+                <StatCard Label="Open tasks" Value="@_workspace.OpenTasks.ToString("N0")" Icon="clipboard-check" Tone="info" Hint="@($"{_workspace.BlockedTasks} blocked · {_workspace.CompletedTasks} done")" />
+                <StatCard Label="Open snags" Value="@_workspace.OpenSnags.ToString("N0")" Icon="warning" Tone="@(_workspace.CriticalSnags > 0 ? "danger" : "info")" Hint="@($"{_workspace.CriticalSnags} critical · {_workspace.ResolvedSnags} resolved")" />
+                <StatCard Label="Site diaries" Value="@_workspace.TotalDiaries.ToString("N0")" Icon="file-text" Tone="info" Hint="@($"{_workspace.DiariesThisMonth} recorded this month")" />
             }
-            else if (State.HasModule("customers"))
+            else
             {
-                <StatCard Label="Customers" Value="@_data.Customers.ToString("N0")" Icon="people" Tone="info" Hint="@($"{_data.ActiveCustomers:N0} active · {_data.PendingKyc:N0} awaiting KYC")" />
+                @if (State.HasModule("properties"))
+                {
+                    <StatCard Label="Available plots" Value="@_data.AvailablePlots.ToString("N0")" Icon="buildings" Hint="@($"{_data.Developments:N0} developments")" />
+                    <StatCard Label="Reserved" Value="@_data.ReservedPlots.ToString("N0")" Icon="calendar" Tone="accent" Hint="@($"{_data.ActiveReservations:N0} holds running")" />
+                    <StatCard Label="Sold" Value="@_data.SoldPlots.ToString("N0")" Icon="check" Tone="info" Hint="Completed sales" />
+                }
+                @if (State.HasModule("crm"))
+                {
+                    <StatCard Label="Open leads" Value="@_data.OpenLeads.ToString("N0")" Icon="crm" Tone="info" Hint="@($"{_data.Leads:N0} leads · {_data.WonLeads:N0} won")" />
+                }
+                else if (State.HasModule("customers"))
+                {
+                    <StatCard Label="Customers" Value="@_data.Customers.ToString("N0")" Icon="people" Tone="info" Hint="@($"{_data.ActiveCustomers:N0} active · {_data.PendingKyc:N0} awaiting KYC")" />
+                }
             }
         </div>
 
-        <div class="dash-grid">
-            @if (State.HasModule("properties") && _data.PlotsByStatus.Count > 0)
-            {
+        @if (_marketing is not null)
+        {
+            <div class="dash-grid">
+                @if (_marketing.TotalCampaigns > 0)
+                {
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Campaigns by channel</h2>
+                                <p>Campaign count across every marketing channel.</p>
+                            </div>
+                            <span class="badge badge-brand">@_marketing.TotalCampaigns.ToString("N0") campaigns</span>
+                        </div>
+                        <div class="card-body">
+                            <DonutChart Points="MarketingChannelPoints" CenterValue="@_marketing.TotalCampaigns.ToString("N0")" CenterLabel="campaigns" AriaLabel="Campaigns by channel" />
+                        </div>
+                    </section>
+                }
+
                 <section class="card chart-card">
                     <div class="card-head">
                         <div>
-                            <h2>Portfolio by status</h2>
-                            <p>Live plot inventory across every development.</p>
+                            <h2>Spend by month</h2>
+                            <p>Actual campaign spend in @_marketing.AsOf.Year.</p>
                         </div>
-                        <span class="badge badge-brand">@_data.Plots.ToString("N0") plots</span>
+                        <span class="badge badge-info">@MoneyCompact(_marketing.TotalSpend) spent</span>
                     </div>
                     <div class="card-body">
-                        <DonutChart Points="_data.PlotsByStatus" CenterValue="@_data.Plots.ToString("N0")" CenterLabel="plots" AriaLabel="Plot inventory by status" />
+                        <BarChart Points="MarketingMonthPoints" InitialMode="line" />
                     </div>
                 </section>
-            }
+
+                @if (State.HasModule("properties") && _data.PlotsByStatus.Count > 0)
+                {
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Portfolio by status</h2>
+                                <p>Live plot inventory across every development.</p>
+                            </div>
+                            <span class="badge badge-brand">@_data.Plots.ToString("N0") plots</span>
+                        </div>
+                        <div class="card-body">
+                            <DonutChart Points="_data.PlotsByStatus" CenterValue="@_data.Plots.ToString("N0")" CenterLabel="plots" AriaLabel="Plot inventory by status" />
+                        </div>
+                    </section>
+                }
+
+                @if (State.HasModule("crm") && _data.LeadsByStatus.Count > 0)
+                {
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Leads by stage</h2>
+                                <p>Where the sales conversation is today.</p>
+                            </div>
+                            <span class="badge badge-info">@_data.Leads.ToString("N0") leads</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="_data.LeadsByStatus" />
+                        </div>
+                    </section>
+                }
+
+                @if (State.HasModule("properties") && _data.PlotsByStatus.Count > 0)
+                {
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Status breakdown</h2>
+                                <p>How the estate is distributed.</p>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="_data.PlotsByStatus" />
+                        </div>
+                    </section>
+                }
+            </div>
+
+            <div class="dash-grid">
+                <section class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Recent campaigns</h2>
+                            <p>The latest campaign activity.</p>
+                        </div>
+                        <a class="btn btn-ghost btn-sm" href="/marketing">View all</a>
+                    </div>
+                    <div class="card-body">
+                        @if (_marketing.RecentCampaigns.Count == 0)
+                        {
+                            <p class="muted small">No campaigns have been created yet.</p>
+                        }
+                        else
+                        {
+                            <table class="mini-table marketing-mini marketing-mini-list">
+                                <thead><tr><th>Campaign</th><th>Status</th></tr></thead>
+                                <tbody>
+                                    @foreach (var campaign in _marketing.RecentCampaigns)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <div class="primary-cell">@campaign.Name</div>
+                                                <div class="muted small">@campaign.Number · @ChannelLabel(campaign.Channel)</div>
+                                            </td>
+                                            <td><span class="badge @CampaignStatusClass(campaign.Status)">@campaign.Status</span></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Top campaigns</h2>
+                            <p>Highest attributed revenue campaigns.</p>
+                        </div>
+                        <span class="badge badge-success">@MoneyCompact(_marketing.AttributedRevenue) total</span>
+                    </div>
+                    <div class="card-body">
+                        @if (_marketing.TopCampaigns.Count == 0)
+                        {
+                            <p class="muted small">No attributed revenue has been recorded yet.</p>
+                        }
+                        else
+                        {
+                            <table class="mini-table marketing-mini marketing-mini-list">
+                                <thead><tr><th>Campaign</th><th>Revenue</th></tr></thead>
+                                <tbody>
+                                    @foreach (var campaign in _marketing.TopCampaigns)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <div class="primary-cell">@campaign.Name</div>
+                                                <div class="muted small">@campaign.Number · @ChannelLabel(campaign.Channel)</div>
+                                            </td>
+                                            <td class="small nowrap">@MoneyCompact(campaign.AttributedRevenue)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+                </section>
+            </div>
+
+            <div class="dash-grid">
+                <section class="card chart-card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Audience health</h2>
+                            <p>Active audiences ready for targeting versus inactive.</p>
+                        </div>
+                        <span class="badge badge-brand">@_marketing.TotalAudiences.ToString("N0") audiences</span>
+                    </div>
+                    <div class="card-body">
+                        @if (_marketing.TotalAudiences > 0)
+                        {
+                            <DonutChart Points="MarketingAudiencePoints" CenterValue="@_marketing.TotalAudiences.ToString("N0")" CenterLabel="audiences" AriaLabel="Audience health" />
+                        }
+                        else
+                        {
+                            <p class="muted small">No audiences have been created yet.</p>
+                        }
+                    </div>
+                </section>
+
+                <section class="card feed-card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Latest activity</h2>
+                            <p>Signals from across your workspace.</p>
+                        </div>
+                        <span class="feed-icon"><AppIcon Name="history" Size="18" /></span>
+                    </div>
+                    <div class="card-body">
+                        <ul class="feed-list">
+                            @foreach (var row in FeedRows)
+                            {
+                                <li>
+                                    <span class="feed-dot @row.Tone"><AppIcon Name="@row.Icon" Size="16" /></span>
+                                    <div class="feed-copy">
+                                        <strong>@row.Title</strong>
+                                        <small>@row.Detail</small>
+                                    </div>
+                                    <span class="feed-value">@row.Value</span>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                </section>
+            </div>
+        }
+        else if (_workspace is not null)
+        {
+            <div class="dash-grid">
+                @if (_workspace.TotalProjects > 0)
+                {
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Projects by status</h2>
+                                <p>Delivery portfolio across every project stage.</p>
+                            </div>
+                            <span class="badge badge-brand">@_workspace.TotalProjects.ToString("N0") projects</span>
+                        </div>
+                        <div class="card-body">
+                            <DonutChart Points="WorkspaceProjectPoints" CenterValue="@_workspace.TotalProjects.ToString("N0")" CenterLabel="projects" AriaLabel="Projects by status" />
+                        </div>
+                    </section>
+                }
+
+                <section class="card chart-card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Tasks by status</h2>
+                            <p>Work in flight across the project teams.</p>
+                        </div>
+                        <span class="badge badge-info">@_workspace.TotalTasks.ToString("N0") tasks</span>
+                    </div>
+                    <div class="card-body">
+                        <BarChart Points="WorkspaceTaskPoints" InitialMode="line" />
+                    </div>
+                </section>
+            </div>
+
+            <div class="dash-grid">
+                <section class="card chart-card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Open snags by severity</h2>
+                            <p>Outstanding defects ranked by impact.</p>
+                        </div>
+                        <span class="badge badge-brand">@_workspace.OpenSnags.ToString("N0") open</span>
+                    </div>
+                    <div class="card-body">
+                        @if (_workspace.OpenSnags > 0)
+                        {
+                            <DonutChart Points="WorkspaceSnagPoints" CenterValue="@_workspace.OpenSnags.ToString("N0")" CenterLabel="snags" AriaLabel="Open snags by severity" />
+                        }
+                        else
+                        {
+                            <p class="muted small">No open snags right now.</p>
+                        }
+                    </div>
+                </section>
+
+                <section class="card chart-card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Site diaries by month</h2>
+                            <p>Daily site records entered in @_workspace.AsOf.Year.</p>
+                        </div>
+                        <span class="badge badge-info">@_workspace.DiariesThisMonth this month</span>
+                    </div>
+                    <div class="card-body">
+                        <BarChart Points="WorkspaceDiaryPoints" InitialMode="line" />
+                    </div>
+                </section>
+            </div>
+
+            <div class="dash-grid">
+                <section class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Recent projects</h2>
+                            <p>The latest project activity.</p>
+                        </div>
+                        <a class="btn btn-ghost btn-sm" href="/workspace">View all</a>
+                    </div>
+                    <div class="card-body">
+                        @if (_workspace.RecentProjects.Count == 0)
+                        {
+                            <p class="muted small">No projects have been created yet.</p>
+                        }
+                        else
+                        {
+                            <table class="mini-table workspace-mini workspace-mini-list">
+                                <thead><tr><th>Project</th><th>Status</th></tr></thead>
+                                <tbody>
+                                    @foreach (var project in _workspace.RecentProjects)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <div class="primary-cell">@project.Name</div>
+                                                <div class="muted small">@project.Number · @project.Site</div>
+                                            </td>
+                                            <td><span class="badge @ProjectStatusClass(project.Status)">@ProjectStatusLabel(project.Status)</span></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Priority snags</h2>
+                            <p>Open defects needing the fastest response.</p>
+                        </div>
+                        <span class="badge badge-danger">@_workspace.OpenSnags.ToString("N0") open</span>
+                    </div>
+                    <div class="card-body">
+                        @if (_workspace.PrioritySnags.Count == 0)
+                        {
+                            <p class="muted small">No open snags have been logged.</p>
+                        }
+                        else
+                        {
+                            <table class="mini-table workspace-mini workspace-mini-list">
+                                <thead><tr><th>Snag</th><th>Severity</th></tr></thead>
+                                <tbody>
+                                    @foreach (var snag in _workspace.PrioritySnags)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <div class="primary-cell">@snag.Title</div>
+                                                <div class="muted small">@snag.Number · @snag.Location</div>
+                                            </td>
+                                            <td><span class="badge @SnagSeverityClass(snag.Severity)">@snag.Severity</span></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+                </section>
+            </div>
 
             <section class="card feed-card">
                 <div class="card-head">
@@ -145,40 +484,85 @@
                     </ul>
                 </div>
             </section>
-        </div>
+        }
+        else
+        {
+            <div class="dash-grid">
+                @if (State.HasModule("properties") && _data.PlotsByStatus.Count > 0)
+                {
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Portfolio by status</h2>
+                                <p>Live plot inventory across every development.</p>
+                            </div>
+                            <span class="badge badge-brand">@_data.Plots.ToString("N0") plots</span>
+                        </div>
+                        <div class="card-body">
+                            <DonutChart Points="_data.PlotsByStatus" CenterValue="@_data.Plots.ToString("N0")" CenterLabel="plots" AriaLabel="Plot inventory by status" />
+                        </div>
+                    </section>
+                }
 
-        <div class="dash-grid">
-            @if (State.HasModule("crm") && _data.LeadsByStatus.Count > 0)
-            {
-                <section class="card chart-card">
+                <section class="card feed-card">
                     <div class="card-head">
                         <div>
-                            <h2>Leads by stage</h2>
-                            <p>Where the sales conversation is today.</p>
+                            <h2>Latest activity</h2>
+                            <p>Signals from across your workspace.</p>
                         </div>
-                        <span class="badge badge-info">@_data.Leads.ToString("N0") leads</span>
+                        <span class="feed-icon"><AppIcon Name="history" Size="18" /></span>
                     </div>
                     <div class="card-body">
-                        <BarChart Points="_data.LeadsByStatus" />
+                        <ul class="feed-list">
+                            @foreach (var row in FeedRows)
+                            {
+                                <li>
+                                    <span class="feed-dot @row.Tone"><AppIcon Name="@row.Icon" Size="16" /></span>
+                                    <div class="feed-copy">
+                                        <strong>@row.Title</strong>
+                                        <small>@row.Detail</small>
+                                    </div>
+                                    <span class="feed-value">@row.Value</span>
+                                </li>
+                            }
+                        </ul>
                     </div>
                 </section>
-            }
+            </div>
 
-            @if (State.HasModule("properties") && _data.PlotsByStatus.Count > 0)
-            {
-                <section class="card chart-card">
-                    <div class="card-head">
-                        <div>
-                            <h2>Status breakdown</h2>
-                            <p>How the estate is distributed.</p>
+            <div class="dash-grid">
+                @if (State.HasModule("crm") && _data.LeadsByStatus.Count > 0)
+                {
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Leads by stage</h2>
+                                <p>Where the sales conversation is today.</p>
+                            </div>
+                            <span class="badge badge-info">@_data.Leads.ToString("N0") leads</span>
                         </div>
-                    </div>
-                    <div class="card-body">
-                        <BarChart Points="_data.PlotsByStatus" />
-                    </div>
-                </section>
-            }
-        </div>
+                        <div class="card-body">
+                            <BarChart Points="_data.LeadsByStatus" />
+                        </div>
+                    </section>
+                }
+
+                @if (State.HasModule("properties") && _data.PlotsByStatus.Count > 0)
+                {
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Status breakdown</h2>
+                                <p>How the estate is distributed.</p>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="_data.PlotsByStatus" />
+                        </div>
+                    </section>
+                }
+            </div>
+        }
 
         <section class="card">
             <div class="card-head">
@@ -268,6 +652,8 @@
 
 @code {
     private DashboardDto? _data;
+    private MarketingDashboardDto? _marketing;
+    private WorkspaceDashboardDto? _workspace;
     private bool _loading = true;
     private string? _error;
     private string _moduleFilter = string.Empty;
@@ -276,7 +662,7 @@
     private const int ModulePreviewCount = 8;
 
     private static readonly HashSet<string> Implemented =
-        new(StringComparer.OrdinalIgnoreCase) { "properties", "crm", "customers", "sales", "accounting", "procurement", "inventory", "investment", "budgeting", "assets", "hr", "documents", "messaging", "marketing" };
+        new(StringComparer.OrdinalIgnoreCase) { "properties", "crm", "customers", "sales", "accounting", "procurement", "inventory", "investment", "budgeting", "assets", "hr", "documents", "messaging", "marketing", "workspace" };
 
     private static string IconFor(NavigationItem item) =>
         string.IsNullOrWhiteSpace(item.Icon) ? item.Code : item.Icon;
@@ -304,6 +690,58 @@
             : FilteredModules;
 
     private sealed record FeedRow(string Icon, string Title, string Detail, string Value, string Tone);
+
+    private IReadOnlyList<ChartPoint> MarketingChannelPoints =>
+        _marketing is null
+            ? []
+            : _marketing.CampaignsByChannel
+                .Select(p => new ChartPoint(ChannelLabel(p.Label), (int)p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> MarketingMonthPoints =>
+        _marketing is null
+            ? []
+            : _marketing.SpendByMonth
+                .Select(p => new ChartPoint(p.Label, (int)p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> MarketingAudiencePoints =>
+        _marketing is null || _marketing.TotalAudiences == 0
+            ? []
+            : new[]
+            {
+                new ChartPoint("Active", _marketing.ActiveAudiences),
+                new ChartPoint("Inactive", _marketing.TotalAudiences - _marketing.ActiveAudiences)
+            }.Where(p => p.Value > 0).ToArray();
+
+    private IReadOnlyList<ChartPoint> WorkspaceProjectPoints =>
+        _workspace is null
+            ? []
+            : _workspace.ProjectsByStatus
+                .Select(p => new ChartPoint(ProjectStatusLabel(p.Label), (int)p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> WorkspaceTaskPoints =>
+        _workspace is null
+            ? []
+            : _workspace.TasksByStatus
+                .Select(p => new ChartPoint(p.Label, (int)p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> WorkspaceSnagPoints =>
+        _workspace is null
+            ? []
+            : _workspace.OpenSnagsBySeverity
+                .Where(p => p.Value > 0)
+                .Select(p => new ChartPoint(p.Label, (int)p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> WorkspaceDiaryPoints =>
+        _workspace is null
+            ? []
+            : _workspace.DiariesByMonth
+                .Select(p => new ChartPoint(p.Label, (int)p.Value))
+                .ToArray();
 
     private IReadOnlyList<FeedRow> FeedRows
     {
@@ -349,15 +787,121 @@
                     "warning"));
             }
 
-            rows.Add(new FeedRow(
-                "grid",
-                "Modules granted",
-                "Access assigned to your account",
-                State.Navigation.Count.ToString("N0"),
-                "brand"));
+            if (_marketing is not null)
+            {
+                rows.Add(new FeedRow(
+                    "megaphone",
+                    "Active campaigns",
+                    $"{_marketing.CompletedCampaigns} completed of {_marketing.TotalCampaigns} total",
+                    _marketing.ActiveCampaigns.ToString("N0"),
+                    "accent"));
+                rows.Add(new FeedRow(
+                    "trend",
+                    "Leads generated",
+                    $"{_marketing.Conversions:N0} conversions attributed",
+                    _marketing.LeadsGenerated.ToString("N0"),
+                    "info"));
+                rows.Add(new FeedRow(
+                    "graph-up-arrow",
+                    "Attributed revenue",
+                    $"{MoneyCompact(_marketing.TotalSpend)} campaign spend",
+                    MoneyCompact(_marketing.AttributedRevenue),
+                    "success"));
+                rows.Add(new FeedRow(
+                    "people",
+                    "Active audiences",
+                    $"{_marketing.TotalAudiences - _marketing.ActiveAudiences} inactive of {_marketing.TotalAudiences} total",
+                    _marketing.ActiveAudiences.ToString("N0"),
+                    "brand"));
+            }
+
+            if (_workspace is not null)
+            {
+                rows.Add(new FeedRow(
+                    "kanban",
+                    "Active projects",
+                    $"{_workspace.PlannedProjects} planned · {_workspace.OnHoldProjects} on hold",
+                    _workspace.ActiveProjects.ToString("N0"),
+                    "accent"));
+                rows.Add(new FeedRow(
+                    "clipboard-check",
+                    "Open tasks",
+                    $"{_workspace.BlockedTasks} blocked · {_workspace.CompletedTasks} done",
+                    _workspace.OpenTasks.ToString("N0"),
+                    "info"));
+                rows.Add(new FeedRow(
+                    "warning",
+                    "Open snags",
+                    $"{_workspace.CriticalSnags} critical · {_workspace.ResolvedSnags} resolved",
+                    _workspace.OpenSnags.ToString("N0"),
+                    "warning"));
+                rows.Add(new FeedRow(
+                    "file-text",
+                    "Site diaries",
+                    $"{_workspace.DiariesThisMonth} recorded this month",
+                    _workspace.TotalDiaries.ToString("N0"),
+                    "brand"));
+            }
+
+            if (rows.Count < 4)
+            {
+                rows.Add(new FeedRow(
+                    "grid",
+                    "Modules granted",
+                    "Access assigned to your account",
+                    State.Navigation.Count.ToString("N0"),
+                    "brand"));
+            }
 
             return rows.Take(4).ToArray();
         }
+    }
+
+    private static string ChannelLabel(string channel) => channel == "Sms" ? "SMS" : channel;
+
+    private static string CampaignStatusClass(string status) => status switch
+    {
+        "Active" => "badge-success",
+        "Completed" => "badge-info",
+        "Scheduled" => "badge-warning",
+        "Cancelled" => "badge-danger",
+        _ => "badge-neutral"
+    };
+
+    private static string ProjectStatusLabel(string status) => status switch
+    {
+        "OnHold" => "On hold",
+        _ => status
+    };
+
+    private static string ProjectStatusClass(string status) => status switch
+    {
+        "Active" => "badge-success",
+        "Planned" => "badge-info",
+        "OnHold" => "badge-warning",
+        "Completed" => "badge-brand",
+        "Cancelled" => "badge-danger",
+        _ => "badge-neutral"
+    };
+
+    private static string SnagSeverityClass(string severity) => severity switch
+    {
+        "Critical" => "badge-danger",
+        "High" => "badge-warning",
+        "Medium" => "badge-info",
+        _ => "badge-neutral"
+    };
+
+    private static string MoneyCompact(decimal value)
+    {
+        var abs = Math.Abs(value);
+        if (abs >= 1_000_000_000)
+            return (value / 1_000_000_000m).ToString("0.##") + "B";
+        if (abs >= 1_000_000)
+            return (value / 1_000_000m).ToString("0.##") + "M";
+        if (abs >= 10_000)
+            return (value / 1_000m).ToString("0.#") + "K";
+        return value.ToString("N2");
     }
 
     private string Greeting
@@ -380,6 +924,28 @@
         {
             await State.LoadAsync();
             _data = await Api.GetAsync<DashboardDto>("/api/v1/core/dashboard");
+            if (State.HasModule("marketing") && State.Can("marketing.dashboard.read"))
+            {
+                try
+                {
+                    _marketing = await Api.GetAsync<MarketingDashboardDto>("/api/v1/marketing/dashboard");
+                }
+                catch (ApiException)
+                {
+                    _marketing = null;
+                }
+            }
+            if (_marketing is null && State.HasModule("workspace") && State.Can("workspace.dashboard.read"))
+            {
+                try
+                {
+                    _workspace = await Api.GetAsync<WorkspaceDashboardDto>("/api/v1/workspace/dashboard");
+                }
+                catch (ApiException)
+                {
+                    _workspace = null;
+                }
+            }
         }
         catch (ApiException ex)
         {

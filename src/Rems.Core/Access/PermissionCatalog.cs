@@ -147,6 +147,13 @@ public static class PermissionCatalog
         Add("marketing", "campaigns", "read", "create", "update", "schedule", "start", "complete", "cancel", "results");
         Add("marketing", "dashboard", "read");
 
+        // Workspace (WSP)
+        Add("workspace", "projects", "read", "create", "update", "activate", "hold", "resume", "complete", "cancel");
+        Add("workspace", "tasks", "read", "create", "update", "start", "block", "complete", "reopen");
+        Add("workspace", "snags", "read", "create", "update", "start", "resolve", "close", "reopen");
+        Add("workspace", "diaries", "read", "create", "update", "delete");
+        Add("workspace", "dashboard", "read");
+
         // Every other shipped module gets a read + manage baseline so role composition works
         // before the module is implemented.
         foreach (var module in ModuleCatalog.All.Where(m => !m.IsCore))
@@ -167,6 +174,7 @@ public static class PermissionCatalog
                 "documents" => null,
                 "messaging" => null,
                 "marketing" => null,
+                "workspace" => null,
                 "settings" => "lookups",
                 _ => module.Code + "-records"
             };
