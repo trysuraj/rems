@@ -1,0 +1,2202 @@
+@page "/reports"
+@attribute [Authorize]
+@using System.Text.Json
+@inject AppState State
+@inject ApiClient Api
+@inject IJSRuntime JS
+
+<PageTitle>Reports</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Reports"
+                Subtitle="KPI library, saved views, scheduled exports and run history.">
+        <Actions>
+            @if (!_forbidden)
+            {
+                @if (_tab == "kpis" && State.Can("reports.kpis.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenCreateKpiForm">
+                        <AppIcon Name="plus" Size="16" /> New KPI
+                    </button>
+                }
+                else if (_tab == "views" && State.Can("reports.views.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenCreateViewForm">
+                        <AppIcon Name="plus" Size="16" /> New view
+                    </button>
+                }
+                else if (_tab == "schedules" && State.Can("reports.schedules.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenCreateScheduleForm">
+                        <AppIcon Name="plus" Size="16" /> New schedule
+                    </button>
+                }
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (!_ready)
+    {
+        <div class="card card-pad">
+            <div class="loading-row"><span class="spinner"></span> Loading reports…</div>
+        </div>
+    }
+    else if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Reports is not enabled for you</h1>
+            <p>Your account has not been assigned the Reports module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            @if (CanDashboard)
+            {
+                <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            }
+            @if (CanKpis)
+            {
+                <button class="tab @(_tab == "kpis" ? "active" : "")" @onclick='() => _tab = "kpis"'>KPI library</button>
+            }
+            @if (CanViews)
+            {
+                <button class="tab @(_tab == "views" ? "active" : "")" @onclick='() => _tab = "views"'>Saved views</button>
+            }
+            @if (CanSchedules)
+            {
+                <button class="tab @(_tab == "schedules" ? "active" : "")" @onclick='() => _tab = "schedules"'>Schedules</button>
+            }
+            @if (CanRuns)
+            {
+                <button class="tab @(_tab == "runs" ? "active" : "")" @onclick='() => _tab = "runs"'>Run history</button>
+            }
+        </div>
+
+        @if (!AnyTab)
+        {
+            <div class="card empty-card">
+                <span class="empty-icon"><AppIcon Name="bar-chart" Size="26" /></span>
+                <h2>No reports permissions assigned</h2>
+                <p>Your account has the Reports module but none of its permissions. Ask an administrator to grant access to the KPI library, saved views, schedules or run history.</p>
+            </div>
+        }
+        else if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading reports dashboard…</div>
+            }
+            else
+            {
+                <div class="stat-grid reports-stat-grid">
+                    <StatCard Label="Active KPIs" Value="@_dashboard.ActiveKpis.ToString("N0")"
+                              Icon="target" Tone="accent"
+                              Hint="@($"{_dashboard.ArchivedKpis} archived · {_dashboard.KpisOffTrack} off track")" />
+                    <StatCard Label="Saved views" Value="@_dashboard.ActiveViews.ToString("N0")"
+                              Icon="file-text" Tone="info"
+                              Hint="@($"{_dashboard.ArchivedViews} archived · {_dashboard.SharedViews} shared")" />
+                    <StatCard Label="Active schedules" Value="@_dashboard.ActiveSchedules.ToString("N0")"
+                              Icon="clock" Tone="@(_dashboard.ActiveSchedules > 0 ? "success" : "info")"
+                              Hint="@($"{_dashboard.PausedSchedules} paused · {_dashboard.TotalSchedules} total")" />
+                    <StatCard Label="Runs this month" Value="@_dashboard.RunsThisMonth.ToString("N0")"
+                              Icon="refresh" Tone="success"
+                              Hint="@($"{_dashboard.TotalRuns} captured in total")" />
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>KPIs by category</h2>
+                                <p>Active key performance indicators across the business.</p>
+                            </div>
+                            <span class="pill">@_dashboard.ActiveKpis active KPIs</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.ActiveKpis > 0)
+                            {
+                                <DonutChart Points="KpiCategoryPoints" CenterValue="@_dashboard.ActiveKpis.ToString("N0")"
+                                            CenterLabel="active" AriaLabel="KPIs by category" />
+                            }
+                            else
+                            {
+                                <p class="muted small">No active KPIs have been defined yet.</p>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>KPI health</h2>
+                                <p>Active KPIs measured against their targets.</p>
+                            </div>
+                            <span class="pill">@_dashboard.KpisOnTrack on track</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.ActiveKpis > 0)
+                            {
+                                <DonutChart Points="KpiHealthPoints" CenterValue="@_dashboard.KpisOnTrack.ToString("N0")"
+                                            CenterLabel="on track" AriaLabel="KPI health" />
+                            }
+                            else
+                            {
+                                <p class="muted small">No active KPIs have been defined yet.</p>
+                            }
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Schedules by frequency</h2>
+                                <p>How often saved datasets are captured and exported.</p>
+                            </div>
+                            <span class="pill">@_dashboard.TotalSchedules schedules</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.TotalSchedules > 0)
+                            {
+                                <DonutChart Points="ScheduleFrequencyPoints" CenterValue="@_dashboard.ActiveSchedules.ToString("N0")"
+                                            CenterLabel="active" AriaLabel="Schedules by frequency" />
+                            }
+                            else
+                            {
+                                <p class="muted small">No report schedules have been created yet.</p>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Runs by month</h2>
+                                <p>Report captures recorded in @_dashboard.AsOf.Year.</p>
+                            </div>
+                            <span class="pill">@_dashboard.RunsThisMonth this month</span>
+                        </div>
+                        <div class="card-body">
+                            <BarChart Points="RunMonthPoints" InitialMode="line" />
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Priority KPIs</h2>
+                                <p>Off-track and active KPIs needing attention first.</p>
+                            </div>
+                            @if (CanKpis)
+                            {
+                                <button class="btn btn-ghost btn-sm" @onclick='() => _tab = "kpis"'>View all</button>
+                            }
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.PriorityKpis.Count == 0)
+                            {
+                                <p class="muted small">No active KPIs have been defined yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table reports-mini reports-mini-list">
+                                    <thead><tr><th>KPI</th><th>Health</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var kpi in _dashboard.PriorityKpis)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@kpi.Name</div>
+                                                    <div class="muted small">@kpi.Number · @FormatMetric(kpi.CurrentValue, kpi.Unit) / @FormatMetric(kpi.TargetValue, kpi.Unit)</div>
+                                                </td>
+                                                <td><span class="badge @KpiHealthClass(kpi.Health)">@kpi.Health</span></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Recent runs</h2>
+                                <p>The latest report captures across every schedule.</p>
+                            </div>
+                            @if (CanRuns)
+                            {
+                                <button class="btn btn-ghost btn-sm" @onclick='() => _tab = "runs"'>View all</button>
+                            }
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.RecentRuns.Count == 0)
+                            {
+                                <p class="muted small">No report runs have been captured yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table reports-mini reports-mini-list">
+                                    <thead><tr><th>Run</th><th>Rows</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var run in _dashboard.RecentRuns)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@run.ScheduleName</div>
+                                                    <div class="muted small">@run.ScheduleNumber · @Date(run.RunAt)</div>
+                                                </td>
+                                                <td><span class="badge badge-brand">@run.RowCount.ToString("N0") rows</span></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        }
+        else if (_tab == "kpis")
+        {
+            <section class="card">
+                <div class="table-toolbar reports-toolbar">
+                    <input class="search" type="search" placeholder="Search KPI number, name, category or metric…"
+                           @bind="_kpiSearch" @bind:event="oninput" @onkeyup="OnKpiSearchKey" />
+                    <select @bind="_kpiCategory" @bind:after="ApplyKpiFiltersAsync"
+                            aria-label="Filter KPIs by category">
+                        <option value="">Any category</option>
+                        @foreach (var category in KpiCategories)
+                        {
+                            <option value="@category">@category</option>
+                        }
+                    </select>
+                    <select @bind="_kpiStatus" @bind:after="ApplyKpiFiltersAsync"
+                            aria-label="Filter KPIs by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in KpiStatuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                    @if (State.Can("reports.kpis.create"))
+                    {
+                        <button class="btn btn-primary btn-sm reports-new" aria-label="New KPI"
+                                title="New KPI" @onclick="OpenCreateKpiForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingKpis)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading KPI library…</div>
+                }
+                else if (_kpis is null || _kpis.Items.Count == 0)
+                {
+                    <div class="table-empty">No KPIs match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table reports-table reports-kpi-table">
+                            <thead>
+                                <tr>
+                                    <th>KPI</th>
+                                    <th>Category</th>
+                                    <th>Current / target</th>
+                                    <th>Health</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var kpi in _kpis.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@kpi.Name</div>
+                                            <div class="muted small">@kpi.Number · @kpi.Status</div>
+                                        </td>
+                                        <td>@kpi.Category</td>
+                                        <td>
+                                            <div class="reports-cell-value">@FormatMetric(kpi.CurrentValue, kpi.Unit)</div>
+                                            <div class="muted small">@(kpi.TargetValue is null ? "No target" : $"Target: {FormatMetric(kpi.TargetValue, kpi.Unit)}")</div>
+                                        </td>
+                                        <td><span class="badge @KpiHealthClass(kpi.Health)">@kpi.Health</span></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenKpiDetailAsync(kpi.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_kpis.Page" TotalPages="_kpis.TotalPages" TotalCount="_kpis.TotalCount"
+                           OnChange="LoadKpis" />
+                }
+            </section>
+        }
+        else if (_tab == "views")
+        {
+            <section class="card">
+                <div class="table-toolbar reports-toolbar">
+                    <input class="search" type="search" placeholder="Search view number, name, dataset or owner…"
+                           @bind="_viewSearch" @bind:event="oninput" @onkeyup="OnViewSearchKey" />
+                    <select @bind="_viewDataset" @bind:after="ApplyViewFiltersAsync"
+                            aria-label="Filter views by dataset">
+                        <option value="">Any dataset</option>
+                        @foreach (var dataset in _datasets)
+                        {
+                            <option value="@dataset.Code">@dataset.Name</option>
+                        }
+                    </select>
+                    <select @bind="_viewStatus" @bind:after="ApplyViewFiltersAsync"
+                            aria-label="Filter views by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in ViewStatuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                    @if (State.Can("reports.views.create"))
+                    {
+                        <button class="btn btn-primary btn-sm reports-new" aria-label="New view"
+                                title="New view" @onclick="OpenCreateViewForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingViews)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading saved views…</div>
+                }
+                else if (_views is null || _views.Items.Count == 0)
+                {
+                    <div class="table-empty">No saved views match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table reports-table reports-views-table">
+                            <thead>
+                                <tr>
+                                    <th>View</th>
+                                    <th>Dataset</th>
+                                    <th>Owner</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var view in _views.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@view.Name</div>
+                                            <div class="muted small">@view.Number · @(view.IsShared ? "Shared" : "Private")</div>
+                                        </td>
+                                        <td>
+                                            <div class="reports-cell-value">@view.DatasetName</div>
+                                            <div class="muted small">@view.Dataset</div>
+                                        </td>
+                                        <td>@view.Owner</td>
+                                        <td><span class="badge @ViewStatusClass(view.Status)">@view.Status</span></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenViewDetailAsync(view.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_views.Page" TotalPages="_views.TotalPages" TotalCount="_views.TotalCount"
+                           OnChange="LoadViews" />
+                }
+            </section>
+        }
+        else if (_tab == "schedules")
+        {
+            <section class="card">
+                <div class="table-toolbar reports-toolbar">
+                    <input class="search" type="search" placeholder="Search schedule number, name, dataset or recipients…"
+                           @bind="_scheduleSearch" @bind:event="oninput" @onkeyup="OnScheduleSearchKey" />
+                    <select @bind="_scheduleFrequency" @bind:after="ApplyScheduleFiltersAsync"
+                            aria-label="Filter schedules by frequency">
+                        <option value="">Any frequency</option>
+                        @foreach (var frequency in ScheduleFrequencies)
+                        {
+                            <option value="@frequency">@frequency</option>
+                        }
+                    </select>
+                    <select @bind="_scheduleStatus" @bind:after="ApplyScheduleFiltersAsync"
+                            aria-label="Filter schedules by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in ScheduleStatuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                    @if (State.Can("reports.schedules.create"))
+                    {
+                        <button class="btn btn-primary btn-sm reports-new" aria-label="New schedule"
+                                title="New schedule" @onclick="OpenCreateScheduleForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingSchedules)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading schedules…</div>
+                }
+                else if (_schedules is null || _schedules.Items.Count == 0)
+                {
+                    <div class="table-empty">No schedules match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table reports-table reports-schedules-table">
+                            <thead>
+                                <tr>
+                                    <th>Schedule</th>
+                                    <th>Cadence</th>
+                                    <th>Next run</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var schedule in _schedules.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@schedule.Name</div>
+                                            <div class="muted small">@schedule.Number · @schedule.DatasetName</div>
+                                        </td>
+                                        <td>
+                                            <div class="reports-cell-value">@schedule.Frequency</div>
+                                            <div class="muted small">@FormatLabel(schedule.Format)</div>
+                                        </td>
+                                        <td>
+                                            <div class="reports-cell-value">@(schedule.Status == "Paused" ? "Paused" : Date(schedule.NextRunAt))</div>
+                                            <div class="muted small">@(schedule.LastRunAt is null ? "Not run yet" : $"Last run {Date(schedule.LastRunAt)}")</div>
+                                        </td>
+                                        <td><span class="badge @ScheduleStatusClass(schedule.Status)">@schedule.Status</span></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenScheduleDetailAsync(schedule.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_schedules.Page" TotalPages="_schedules.TotalPages" TotalCount="_schedules.TotalCount"
+                           OnChange="LoadSchedules" />
+                }
+            </section>
+        }
+        else if (_tab == "runs")
+        {
+            <section class="card">
+                <div class="table-toolbar reports-toolbar">
+                    <input class="search" type="search" placeholder="Search schedule, dataset, recipients or trigger…"
+                           @bind="_runSearch" @bind:event="oninput" @onkeyup="OnRunSearchKey" />
+                    <select @bind="_runScheduleId" @bind:after="ApplyRunFiltersAsync"
+                            aria-label="Filter runs by schedule">
+                        <option value="">All schedules</option>
+                        @if (_schedules is not null)
+                        {
+                            @foreach (var schedule in _schedules.Items)
+                            {
+                                <option value="@schedule.Id">@schedule.Number · @schedule.Name</option>
+                            }
+                        }
+                    </select>
+                    <span class="muted small reports-count">@((_runs?.TotalCount ?? 0).ToString("N0")) runs</span>
+                </div>
+
+                @if (_loadingRuns)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading run history…</div>
+                }
+                else if (_runs is null || _runs.Items.Count == 0)
+                {
+                    <div class="table-empty">No runs match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table reports-table reports-runs-table">
+                            <thead>
+                                <tr>
+                                    <th>Schedule</th>
+                                    <th>Dataset</th>
+                                    <th>Rows</th>
+                                    <th>Run at</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var run in _runs.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@run.ScheduleName</div>
+                                            <div class="muted small">@run.ScheduleNumber · @(run.TriggeredBy ?? "Scheduler")</div>
+                                        </td>
+                                        <td>
+                                            <div class="reports-cell-value">@run.DatasetName</div>
+                                            <div class="muted small">@FormatLabel(run.Format) · @run.Frequency</div>
+                                        </td>
+                                        <td>@run.RowCount.ToString("N0")</td>
+                                        <td>
+                                            <div class="reports-cell-value">@Date(run.RunAt)</div>
+                                            <div class="muted small">@run.RunAt.ToString("HH:mm") UTC</div>
+                                        </td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenRunDetailAsync(run.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_runs.Page" TotalPages="_runs.TotalPages" TotalCount="_runs.TotalCount"
+                           OnChange="LoadRuns" />
+                }
+            </section>
+        }
+
+        @* ---------- KPI form ---------- *@
+        @if (_showKpiForm)
+        {
+            <div class="modal-backdrop" @onclick="CloseKpiForm">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@(_editingKpiId is null ? "New KPI" : "Edit KPI")</h2>
+                            <p>@(_editingKpiId is null
+                                ? "Define a KPI against a live metric from the catalogue."
+                                : "Update the definition and target; health recalculates immediately.")</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseKpiForm">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+
+                        <div class="form-grid">
+                            <label class="field span-2">
+                                <span>Name</span>
+                                <input type="text" @bind="_kpiForm.Name" maxlength="120" />
+                            </label>
+                            <label class="field">
+                                <span>Category</span>
+                                <select @bind="_kpiForm.Category">
+                                    @foreach (var category in KpiCategories)
+                                    {
+                                        <option value="@category">@category</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Direction</span>
+                                <select @bind="_kpiForm.Direction">
+                                    @foreach (var direction in DirectionOptions)
+                                    {
+                                        <option value="@direction">@DirectionLabel(direction)</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field span-2">
+                                <span>Metric</span>
+                                <select @bind="_kpiForm.Metric">
+                                    <option value="">Select a metric…</option>
+                                    @foreach (var metric in MetricOptions)
+                                    {
+                                        <option value="@metric.Code">@metric.Name — @MetricUnitLabel(metric.Unit)</option>
+                                    }
+                                </select>
+                                @if (SelectedMetric is not null)
+                                {
+                                    <span class="hint">@SelectedMetric.Description Source: @SelectedMetric.Source.</span>
+                                }
+                            </label>
+                            <label class="field">
+                                <span>Target value</span>
+                                <input type="number" min="0" step="0.01" @bind="_kpiForm.TargetValue" placeholder="Optional" />
+                            </label>
+                            <div class="field">
+                                <span>Unit</span>
+                                <span class="reports-unit-hint">@(SelectedMetric is null ? "Selected from the metric" : MetricUnitLabel(SelectedMetric.Unit))</span>
+                            </div>
+                            <label class="field span-2">
+                                <span>Description</span>
+                                <textarea @bind="_kpiForm.Description" maxlength="400" rows="3"
+                                          placeholder="What this KPI measures and why it matters."></textarea>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseKpiForm">Cancel</button>
+                        <button class="btn btn-primary" @onclick="SaveKpiAsync" disabled="@_saving">
+                            @(_saving ? "Saving…" : "Save KPI")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- KPI detail ---------- *@
+        @if (_kpiDetail is not null)
+        {
+            <div class="modal-backdrop" @onclick="CloseKpiDetail">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@_kpiDetail.Name</h2>
+                            <p>@_kpiDetail.Number · @_kpiDetail.Category · @DirectionLabel(_kpiDetail.Direction)</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseKpiDetail">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+
+                        <div class="detail-grid">
+                            <DetailItem Label="Status" Value="@_kpiDetail.Status" />
+                            <DetailItem Label="Category" Value="@_kpiDetail.Category" />
+                            <DetailItem Label="Metric" Value="@($"{_kpiDetail.MetricName} ({_kpiDetail.Metric})")" />
+                            <DetailItem Label="Unit" Value="@MetricUnitLabel(_kpiDetail.Unit)" />
+                            <DetailItem Label="Current value" Value="@FormatMetricFull(_kpiDetail.CurrentValue, _kpiDetail.Unit)" />
+                            <DetailItem Label="Target" Value="@FormatMetricFull(_kpiDetail.TargetValue, _kpiDetail.Unit)" />
+                            <DetailItem Label="Health" Value="@_kpiDetail.Health" />
+                            <DetailItem Label="Direction" Value="@DirectionLabel(_kpiDetail.Direction)" />
+                            <DetailItem Label="Source" Value="@OrDash(_kpiDetail.Source)" />
+                            <DetailItem Label="Archived" Value="@Moment(_kpiDetail.ArchivedAt)" />
+                            <DetailItem Label="Updated" Value="@Moment(_kpiDetail.ModifiedAt ?? _kpiDetail.CreatedAt)" />
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(_kpiDetail.Description))
+                        {
+                            <div class="subtle-box" style="margin-top:.9rem;">
+                                <div class="muted small" style="margin-bottom:.35rem;">Description</div>
+                                <div class="small reports-body">@_kpiDetail.Description</div>
+                            </div>
+                        }
+                        @if (_kpiDetail.Status == "Archived" && State.Can("reports.kpis.update"))
+                        {
+                            <p class="muted small" style="margin-top:.75rem;">Archived KPIs must be reactivated before editing.</p>
+                        }
+                    </div>
+                    <div class="modal-foot reports-modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseKpiDetail">Close</button>
+                        @if (_kpiDetail.Status == "Active" && State.Can("reports.kpis.update"))
+                        {
+                            <button class="btn btn-ghost" @onclick="OpenEditKpiFromDetail" disabled="@_saving">Edit</button>
+                        }
+                        @if (_kpiDetail.Status == "Active" && State.Can("reports.kpis.archive"))
+                        {
+                            <button class="btn btn-danger" @onclick='() => RunKpiActionAsync("archive", "KPI archived.", "toast-info")'
+                                    disabled="@_saving">Archive</button>
+                        }
+                        @if (_kpiDetail.Status == "Archived" && State.Can("reports.kpis.reactivate"))
+                        {
+                            <button class="btn btn-primary" @onclick='() => RunKpiActionAsync("reactivate", "KPI reactivated.")'
+                                    disabled="@_saving">Reactivate</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- saved view form ---------- *@
+        @if (_showViewForm)
+        {
+            <div class="modal-backdrop" @onclick="CloseViewForm">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@(_editingViewId is null ? "New saved view" : "Edit saved view")</h2>
+                            <p>@(_editingViewId is null
+                                ? "Save a named view over one of the report datasets."
+                                : "Update the view name, dataset, owner or sharing.")</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseViewForm">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+
+                        <div class="form-grid">
+                            <label class="field span-2">
+                                <span>Name</span>
+                                <input type="text" @bind="_viewForm.Name" maxlength="120" />
+                            </label>
+                            @if (_datasets.Count > 0)
+                            {
+                                <label class="field">
+                                    <span>Dataset</span>
+                                    <select @bind="_viewForm.Dataset">
+                                        <option value="">Select a dataset…</option>
+                                        @foreach (var dataset in _datasets)
+                                        {
+                                            <option value="@dataset.Code">@dataset.Name</option>
+                                        }
+                                    </select>
+                                </label>
+                            }
+                            else
+                            {
+                                <label class="field">
+                                    <span>Dataset code</span>
+                                    <input type="text" @bind="_viewForm.Dataset" maxlength="60" placeholder="sales-contracts" />
+                                </label>
+                            }
+                            <label class="field">
+                                <span>Owner</span>
+                                <input type="text" @bind="_viewForm.Owner" maxlength="120" />
+                            </label>
+                            <div class="field span-2">
+                                <label class="check">
+                                    <input type="checkbox" @bind="_viewForm.IsShared" />
+                                    <span>Shared with the rest of the team.</span>
+                                </label>
+                            </div>
+                            <label class="field span-2">
+                                <span>Description</span>
+                                <textarea @bind="_viewForm.Description" maxlength="400" rows="3"
+                                          placeholder="What this view shows and when to use it."></textarea>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseViewForm">Cancel</button>
+                        <button class="btn btn-primary" @onclick="SaveViewAsync" disabled="@_saving">
+                            @(_saving ? "Saving…" : "Save view")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- saved view detail ---------- *@
+        @if (_viewDetail is not null)
+        {
+            <div class="modal-backdrop" @onclick="CloseViewDetail">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@_viewDetail.Name</h2>
+                            <p>@_viewDetail.Number · @_viewDetail.DatasetName · @_viewDetail.Dataset</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseViewDetail">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+
+                        <div class="detail-grid">
+                            <DetailItem Label="Status" Value="@_viewDetail.Status" />
+                            <DetailItem Label="Dataset" Value="@_viewDetail.DatasetName" />
+                            <DetailItem Label="Owner" Value="@_viewDetail.Owner" />
+                            <DetailItem Label="Sharing" Value="@(_viewDetail.IsShared ? "Shared" : "Private")" />
+                            <DetailItem Label="Archived" Value="@Moment(_viewDetail.ArchivedAt)" />
+                            <DetailItem Label="Updated" Value="@Moment(_viewDetail.ModifiedAt ?? _viewDetail.CreatedAt)" />
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(_viewDetail.Description))
+                        {
+                            <div class="subtle-box" style="margin-top:.9rem;">
+                                <div class="muted small" style="margin-bottom:.35rem;">Description</div>
+                                <div class="small reports-body">@_viewDetail.Description</div>
+                            </div>
+                        }
+
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="reports-preview-head">
+                                <div>
+                                    <div class="muted small">Result preview</div>
+                                    <div class="small reports-preview-meta">
+                                        @if (_viewResult is not null)
+                                        {
+                                            <span>@ResultNote</span>
+                                        }
+                                        else if (_loadingViewResult)
+                                        {
+                                            <span>Loading live result…</span>
+                                        }
+                                        else
+                                        {
+                                            <span>The live result could not be loaded.</span>
+                                        }
+                                    </div>
+                                </div>
+                                @if (State.Can("reports.views.export"))
+                                {
+                                    <div class="reports-export-actions">
+                                        <button class="btn btn-ghost btn-sm" @onclick='() => ExportViewAsync("csv")'
+                                                disabled="@_exporting">
+                                            <AppIcon Name="download" Size="14" /> CSV
+                                        </button>
+                                        <button class="btn btn-ghost btn-sm" @onclick='() => ExportViewAsync("excel")'
+                                                disabled="@_exporting">
+                                            <AppIcon Name="download" Size="14" /> Excel
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+
+                            @if (_loadingViewResult)
+                            {
+                                <div class="loading-row"><span class="spinner"></span> Loading result…</div>
+                            }
+                            else if (_viewResultError is not null)
+                            {
+                                <div class="alert alert-danger" style="margin-top:.6rem;">@_viewResultError</div>
+                            }
+                            else if (_viewResult is not null && _viewResult.Rows.Count > 0)
+                            {
+                                <div class="reports-result-wrap" style="margin-top:.6rem;">
+                                    <table class="mini-table reports-result-table">
+                                        <thead>
+                                            <tr>
+                                                @foreach (var column in _viewResult.Columns)
+                                                {
+                                                    <th>@column.Label</th>
+                                                }
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var row in _viewResult.Rows.Take(PreviewRowLimit))
+                                            {
+                                                <tr>
+                                                    @foreach (var column in _viewResult.Columns)
+                                                    {
+                                                        <td>@FormatCell(row, column.Key)</td>
+                                                    }
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                            else if (_viewResult is not null)
+                            {
+                                <p class="muted small" style="margin-top:.6rem;">This dataset returned no rows.</p>
+                            }
+                        </div>
+
+                        @if (_viewDetail.Status == "Archived" && State.Can("reports.views.update"))
+                        {
+                            <p class="muted small" style="margin-top:.75rem;">Archived views must be restored before editing.</p>
+                        }
+                    </div>
+                    <div class="modal-foot reports-modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseViewDetail">Close</button>
+                        @if (_viewDetail.Status == "Active" && State.Can("reports.views.update"))
+                        {
+                            <button class="btn btn-ghost" @onclick="OpenEditViewFromDetail" disabled="@_saving">Edit</button>
+                        }
+                        @if (_viewDetail.Status == "Active" && State.Can("reports.views.archive"))
+                        {
+                            <button class="btn btn-danger" @onclick='() => RunViewActionAsync("archive", "View archived.", "toast-info")'
+                                    disabled="@_saving">Archive</button>
+                        }
+                        @if (_viewDetail.Status == "Archived" && State.Can("reports.views.restore"))
+                        {
+                            <button class="btn btn-primary" @onclick='() => RunViewActionAsync("restore", "View restored.")'
+                                    disabled="@_saving">Restore</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- schedule form ---------- *@
+        @if (_showScheduleForm)
+        {
+            <div class="modal-backdrop" @onclick="CloseScheduleForm">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@(_editingScheduleId is null ? "New schedule" : "Edit schedule")</h2>
+                            <p>@(_editingScheduleId is null
+                                ? "Schedule a dataset to be captured and exported for recipients."
+                                : "Changes to the frequency recompute the next run while the schedule is active.")</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseScheduleForm">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+
+                        <div class="form-grid">
+                            <label class="field span-2">
+                                <span>Name</span>
+                                <input type="text" @bind="_scheduleForm.Name" maxlength="120" />
+                            </label>
+                            @if (_datasets.Count > 0)
+                            {
+                                <label class="field span-2">
+                                    <span>Dataset</span>
+                                    <select @bind="_scheduleForm.Dataset">
+                                        <option value="">Select a dataset…</option>
+                                        @foreach (var dataset in _datasets)
+                                        {
+                                            <option value="@dataset.Code">@dataset.Name</option>
+                                        }
+                                    </select>
+                                </label>
+                            }
+                            else
+                            {
+                                <label class="field span-2">
+                                    <span>Dataset code</span>
+                                    <input type="text" @bind="_scheduleForm.Dataset" maxlength="60" placeholder="sales-contracts" />
+                                </label>
+                            }
+                            <label class="field">
+                                <span>Format</span>
+                                <select @bind="_scheduleForm.Format">
+                                    @foreach (var format in Formats)
+                                    {
+                                        <option value="@format">@FormatLabel(format)</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Frequency</span>
+                                <select @bind="_scheduleForm.Frequency">
+                                    @foreach (var frequency in ScheduleFrequencies)
+                                    {
+                                        <option value="@frequency">@frequency</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field span-2">
+                                <span>Recipients</span>
+                                <input type="text" @bind="_scheduleForm.Recipients" maxlength="400"
+                                       placeholder="Comma or semicolon separated email addresses" />
+                                <span class="hint">@ScheduleRecipientHint</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseScheduleForm">Cancel</button>
+                        <button class="btn btn-primary" @onclick="SaveScheduleAsync" disabled="@_saving">
+                            @(_saving ? "Saving…" : "Save schedule")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- schedule detail ---------- *@
+        @if (_scheduleDetail is not null)
+        {
+            <div class="modal-backdrop" @onclick="CloseScheduleDetail">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@_scheduleDetail.Name</h2>
+                            <p>@_scheduleDetail.Number · @_scheduleDetail.DatasetName · @_scheduleDetail.Dataset</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseScheduleDetail">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+
+                        <div class="detail-grid">
+                            <DetailItem Label="Status" Value="@_scheduleDetail.Status" />
+                            <DetailItem Label="Dataset" Value="@_scheduleDetail.DatasetName" />
+                            <DetailItem Label="Format" Value="@FormatLabel(_scheduleDetail.Format)" />
+                            <DetailItem Label="Frequency" Value="@_scheduleDetail.Frequency" />
+                            <DetailItem Label="Next run" Value="@( _scheduleDetail.Status == "Paused" ? "Paused" : Moment(_scheduleDetail.NextRunAt))" />
+                            <DetailItem Label="Last run" Value="@Moment(_scheduleDetail.LastRunAt)" />
+                            <DetailItem Label="Created" Value="@Moment(_scheduleDetail.CreatedAt)" />
+                            <DetailItem Label="Updated" Value="@Moment(_scheduleDetail.ModifiedAt ?? _scheduleDetail.CreatedAt)" />
+                        </div>
+
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Recipients</div>
+                            <div class="small reports-body">@_scheduleDetail.Recipients</div>
+                        </div>
+
+                        @if (_scheduleDetail.Status == "Paused")
+                        {
+                            <p class="muted small" style="margin-top:.75rem;">This schedule is paused. Resume it to compute the next run, or run it once now.</p>
+                        }
+                    </div>
+                    <div class="modal-foot reports-modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseScheduleDetail">Close</button>
+                        @if (State.Can("reports.runs.read"))
+                        {
+                            <button class="btn btn-ghost" @onclick="ViewRunsForScheduleAsync" disabled="@_saving">View runs</button>
+                        }
+                        @if (State.Can("reports.schedules.update"))
+                        {
+                            <button class="btn btn-ghost" @onclick="OpenEditScheduleFromDetail" disabled="@_saving">Edit</button>
+                        }
+                        @if (_scheduleDetail.Status == "Active" && State.Can("reports.schedules.pause"))
+                        {
+                            <button class="btn btn-ghost" @onclick='() => RunScheduleActionAsync("pause", "Schedule paused.", "toast-info")'
+                                    disabled="@_saving">Pause</button>
+                        }
+                        @if (_scheduleDetail.Status == "Paused" && State.Can("reports.schedules.resume"))
+                        {
+                            <button class="btn btn-ghost" @onclick='() => RunScheduleActionAsync("resume", "Schedule resumed.")'
+                                    disabled="@_saving">Resume</button>
+                        }
+                        @if (State.Can("reports.schedules.run"))
+                        {
+                            <button class="btn btn-primary" @onclick="RunScheduleNowAsync" disabled="@_saving">
+                                @(_saving ? "Running…" : "Run now")
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- run detail ---------- *@
+        @if (_runDetail is not null)
+        {
+            <div class="modal-backdrop" @onclick="CloseRunDetail">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@_runDetail.ScheduleName</h2>
+                            <p>@_runDetail.ScheduleNumber · @_runDetail.DatasetName · run captured @Moment(_runDetail.RunAt)</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseRunDetail">×</button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="detail-grid">
+                            <DetailItem Label="Schedule" Value="@_runDetail.ScheduleName" />
+                            <DetailItem Label="Schedule number" Value="@_runDetail.ScheduleNumber" />
+                            <DetailItem Label="Dataset" Value="@_runDetail.DatasetName" />
+                            <DetailItem Label="Format" Value="@FormatLabel(_runDetail.Format)" />
+                            <DetailItem Label="Frequency" Value="@_runDetail.Frequency" />
+                            <DetailItem Label="Rows captured" Value="@_runDetail.RowCount.ToString("N0")" />
+                            <DetailItem Label="Run at" Value="@Moment(_runDetail.RunAt)" />
+                            <DetailItem Label="Triggered by" Value="@OrDash(_runDetail.TriggeredBy)" />
+                            <DetailItem Label="Captured" Value="@Moment(_runDetail.CreatedAt ?? _runDetail.RunAt)" />
+                        </div>
+
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Recipients at capture time</div>
+                            <div class="small reports-body">@_runDetail.Recipients</div>
+                        </div>
+                    </div>
+                    <div class="modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseRunDetail">Close</button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+    }
+</div>
+
+@code {
+    private const int PreviewRowLimit = 25;
+
+    private static readonly string[] DefaultCategories = ["Sales", "Finance", "Operations", "Customer", "Marketing", "People"];
+    private static readonly string[] DefaultDirections = ["HigherIsBetter", "LowerIsBetter"];
+    private static readonly string[] KpiStatuses = ["Active", "Archived"];
+    private static readonly string[] ViewStatuses = ["Active", "Archived"];
+    private static readonly string[] ScheduleFrequencies = ["Daily", "Weekly", "Monthly"];
+    private static readonly string[] ScheduleStatuses = ["Active", "Paused"];
+    private static readonly string[] Formats = ["Csv", "Excel"];
+
+    private bool _ready;
+    private bool _forbidden;
+    private string? _error;
+    private string _tab = "overview";
+    private bool _saving;
+    private bool _exporting;
+
+    private ReportsDashboardDto? _dashboard;
+    private KpiCatalogDto? _catalog;
+    private IReadOnlyList<ReportDatasetDto> _datasets = [];
+
+    private PagedResult<KpiDto>? _kpis;
+    private bool _loadingKpis;
+    private string _kpiSearch = string.Empty;
+    private string _kpiCategory = string.Empty;
+    private string _kpiStatus = string.Empty;
+
+    private PagedResult<SavedViewDto>? _views;
+    private bool _loadingViews;
+    private string _viewSearch = string.Empty;
+    private string _viewDataset = string.Empty;
+    private string _viewStatus = string.Empty;
+
+    private PagedResult<ReportScheduleDto>? _schedules;
+    private bool _loadingSchedules;
+    private string _scheduleSearch = string.Empty;
+    private string _scheduleFrequency = string.Empty;
+    private string _scheduleStatus = string.Empty;
+
+    private PagedResult<ReportRunDto>? _runs;
+    private bool _loadingRuns;
+    private string _runSearch = string.Empty;
+    private string _runScheduleId = string.Empty;
+
+    private KpiDto? _kpiDetail;
+    private bool _showKpiForm;
+    private Guid? _editingKpiId;
+    private KpiForm _kpiForm = new();
+
+    private SavedViewDto? _viewDetail;
+    private ReportDatasetResultDto? _viewResult;
+    private bool _loadingViewResult;
+    private string? _viewResultError;
+    private bool _showViewForm;
+    private Guid? _editingViewId;
+    private ViewForm _viewForm = new();
+
+    private ReportScheduleDto? _scheduleDetail;
+    private bool _showScheduleForm;
+    private Guid? _editingScheduleId;
+    private ScheduleForm _scheduleForm = new();
+
+    private ReportRunDto? _runDetail;
+
+    private string? _formError;
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private bool CanDashboard => State.Can("reports.dashboard.read");
+    private bool CanKpis => State.Can("reports.kpis.read");
+    private bool CanViews => State.Can("reports.views.read");
+    private bool CanSchedules => State.Can("reports.schedules.read");
+    private bool CanRuns => State.Can("reports.runs.read");
+    private bool AnyTab => CanDashboard || CanKpis || CanViews || CanSchedules || CanRuns;
+
+    private IReadOnlyList<string> KpiCategories => _catalog?.Categories ?? DefaultCategories;
+    private IReadOnlyList<string> DirectionOptions => _catalog?.Directions ?? DefaultDirections;
+    private IReadOnlyList<ReportMetricOptionDto> MetricOptions => _catalog?.Metrics ?? [];
+    private ReportMetricOptionDto? SelectedMetric =>
+        MetricOptions.FirstOrDefault(m => m.Code.Equals(_kpiForm.Metric, StringComparison.OrdinalIgnoreCase));
+
+    private string ScheduleRecipientHint
+    {
+        get
+        {
+            var count = SplitAddresses(_scheduleForm.Recipients).Count;
+            return count == 0
+                ? "Recipients receive the exported file for each scheduled run."
+                : $"{count} recipient{(count == 1 ? "" : "s")} will be notified on each run.";
+        }
+    }
+
+    private IReadOnlyList<ChartPoint> KpiCategoryPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.KpisByCategory
+                .Select(p => new ChartPoint(p.Label, p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> KpiHealthPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.KpiHealth
+                .Where(p => p.Value > 0)
+                .Select(p => new ChartPoint(p.Label, p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> ScheduleFrequencyPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.SchedulesByFrequency
+                .Select(p => new ChartPoint(p.Label, p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> RunMonthPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.RunsByMonth
+                .Select(p => new ChartPoint(p.Label, p.Value))
+                .ToArray();
+
+    private string ResultNote => _viewResult is null
+        ? string.Empty
+        : _viewResult.RowCount > PreviewRowLimit
+            ? $"Showing the first {PreviewRowLimit} of {_viewResult.RowCount:N0} rows. Export for the full dataset."
+            : $"{_viewResult.RowCount:N0} row{(_viewResult.RowCount == 1 ? "" : "s")} returned.";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        if (!State.HasModule("reports"))
+        {
+            _forbidden = true;
+            _ready = true;
+            return;
+        }
+
+        _tab = CanDashboard ? "overview"
+            : CanKpis ? "kpis"
+            : CanViews ? "views"
+            : CanSchedules ? "schedules"
+            : CanRuns ? "runs"
+            : "overview";
+        _ready = true;
+
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        var tasks = new List<Task>();
+        if (CanDashboard) tasks.Add(LoadDashboardAsync());
+        if (CanKpis) tasks.Add(LoadKpiCatalogAsync());
+        if (CanViews || CanSchedules) tasks.Add(LoadDatasetsAsync());
+        if (CanKpis) tasks.Add(LoadKpis(1));
+        if (CanViews) tasks.Add(LoadViews(1));
+        if (CanSchedules) tasks.Add(LoadSchedules(1));
+        if (CanRuns) tasks.Add(LoadRuns(1));
+
+        await Task.WhenAll(tasks);
+    }
+
+    private async Task RefreshAsync()
+    {
+        var tasks = new List<Task>();
+        if (CanDashboard) tasks.Add(LoadDashboardAsync());
+        if (CanKpis) tasks.Add(LoadKpis(_kpis?.Page ?? 1));
+        if (CanViews) tasks.Add(LoadViews(_views?.Page ?? 1));
+        if (CanSchedules) tasks.Add(LoadSchedules(_schedules?.Page ?? 1));
+        if (CanRuns) tasks.Add(LoadRuns(_runs?.Page ?? 1));
+
+        await Task.WhenAll(tasks);
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<ReportsDashboardDto>("/api/v1/reports/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _dashboard = null;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadKpiCatalogAsync()
+    {
+        try
+        {
+            _catalog = await Api.GetAsync<KpiCatalogDto>("/api/v1/reports/kpis/catalog");
+        }
+        catch (ApiException)
+        {
+            _catalog = null;
+        }
+    }
+
+    private async Task LoadDatasetsAsync()
+    {
+        try
+        {
+            _datasets = await Api.GetAsync<List<ReportDatasetDto>>("/api/v1/reports/datasets");
+        }
+        catch (ApiException)
+        {
+            _datasets = [];
+        }
+    }
+
+    private async Task LoadKpis(int page)
+    {
+        _loadingKpis = true;
+        try
+        {
+            var url = $"/api/v1/reports/kpis?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_kpiSearch))
+                url += $"&search={Uri.EscapeDataString(_kpiSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_kpiCategory)) url += $"&category={_kpiCategory}";
+            if (!string.IsNullOrWhiteSpace(_kpiStatus)) url += $"&status={_kpiStatus}";
+
+            _kpis = await Api.GetAsync<PagedResult<KpiDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _kpis = null;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingKpis = false;
+        }
+    }
+
+    private async Task LoadViews(int page)
+    {
+        _loadingViews = true;
+        try
+        {
+            var url = $"/api/v1/reports/views?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_viewSearch))
+                url += $"&search={Uri.EscapeDataString(_viewSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_viewDataset))
+                url += $"&dataset={Uri.EscapeDataString(_viewDataset)}";
+            if (!string.IsNullOrWhiteSpace(_viewStatus)) url += $"&status={_viewStatus}";
+
+            _views = await Api.GetAsync<PagedResult<SavedViewDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _views = null;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingViews = false;
+        }
+    }
+
+    private async Task LoadSchedules(int page)
+    {
+        _loadingSchedules = true;
+        try
+        {
+            var url = $"/api/v1/reports/schedules?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_scheduleSearch))
+                url += $"&search={Uri.EscapeDataString(_scheduleSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_scheduleFrequency)) url += $"&frequency={_scheduleFrequency}";
+            if (!string.IsNullOrWhiteSpace(_scheduleStatus)) url += $"&status={_scheduleStatus}";
+
+            _schedules = await Api.GetAsync<PagedResult<ReportScheduleDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _schedules = null;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingSchedules = false;
+        }
+    }
+
+    private async Task LoadRuns(int page)
+    {
+        _loadingRuns = true;
+        try
+        {
+            var url = $"/api/v1/reports/runs?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_runSearch))
+                url += $"&search={Uri.EscapeDataString(_runSearch.Trim())}";
+            var scheduleId = ParseId(_runScheduleId);
+            if (scheduleId.HasValue) url += $"&scheduleId={scheduleId.Value}";
+
+            _runs = await Api.GetAsync<PagedResult<ReportRunDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _runs = null;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingRuns = false;
+        }
+    }
+
+    private async Task ApplyKpiFiltersAsync() => await LoadKpis(1);
+
+    private async Task ApplyViewFiltersAsync() => await LoadViews(1);
+
+    private async Task ApplyScheduleFiltersAsync() => await LoadSchedules(1);
+
+    private async Task ApplyRunFiltersAsync() => await LoadRuns(1);
+
+    private async Task OnKpiSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadKpis(1);
+    }
+
+    private async Task OnViewSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadViews(1);
+    }
+
+    private async Task OnScheduleSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadSchedules(1);
+    }
+
+    private async Task OnRunSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadRuns(1);
+    }
+
+    // ----- KPI library ---------------------------------------------------
+
+    private async Task OpenKpiDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _kpiDetail = await Api.GetAsync<KpiDto>($"/api/v1/reports/kpis/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseKpiDetail()
+    {
+        _kpiDetail = null;
+        _formError = null;
+    }
+
+    private void OpenCreateKpiForm()
+    {
+        _editingKpiId = null;
+        _kpiForm = new KpiForm
+        {
+            Category = KpiCategories.FirstOrDefault() ?? "Sales",
+            Metric = MetricOptions.FirstOrDefault()?.Code ?? string.Empty,
+            Direction = DirectionOptions.FirstOrDefault() ?? "HigherIsBetter"
+        };
+        _formError = null;
+        _kpiDetail = null;
+        _showKpiForm = true;
+    }
+
+    private void OpenEditKpiFromDetail()
+    {
+        if (_kpiDetail is null) return;
+
+        _editingKpiId = _kpiDetail.Id;
+        _kpiForm = new KpiForm
+        {
+            Name = _kpiDetail.Name,
+            Category = _kpiDetail.Category,
+            Description = _kpiDetail.Description ?? string.Empty,
+            Metric = _kpiDetail.Metric,
+            Direction = _kpiDetail.Direction,
+            TargetValue = _kpiDetail.TargetValue
+        };
+        _kpiDetail = null;
+        _formError = null;
+        _showKpiForm = true;
+    }
+
+    private void CloseKpiForm()
+    {
+        _showKpiForm = false;
+        _editingKpiId = null;
+        _formError = null;
+    }
+
+    private async Task SaveKpiAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_kpiForm.Name))
+        {
+            _formError = "Enter a name for the KPI.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_kpiForm.Category))
+        {
+            _formError = "Select a KPI category.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_kpiForm.Metric))
+        {
+            _formError = "Select a metric for the KPI.";
+            return;
+        }
+        if (_kpiForm.TargetValue is < 0)
+        {
+            _formError = "The target value cannot be negative.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var payload = new
+            {
+                name = _kpiForm.Name.Trim(),
+                category = _kpiForm.Category,
+                description = Clean(_kpiForm.Description),
+                metric = _kpiForm.Metric,
+                direction = _kpiForm.Direction,
+                targetValue = _kpiForm.TargetValue
+            };
+
+            if (_editingKpiId is null)
+            {
+                var created = await Api.PostAsync<KpiDto>("/api/v1/reports/kpis", payload);
+                _showKpiForm = false;
+                _kpiDetail = created;
+                Notify($"{created.Number} created.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingKpiId.Value;
+                var updated = await Api.PutAsync<KpiDto>($"/api/v1/reports/kpis/{editingId}", new
+                {
+                    id = editingId,
+                    name = _kpiForm.Name.Trim(),
+                    category = _kpiForm.Category,
+                    description = Clean(_kpiForm.Description),
+                    metric = _kpiForm.Metric,
+                    direction = _kpiForm.Direction,
+                    targetValue = _kpiForm.TargetValue
+                });
+                _showKpiForm = false;
+                _editingKpiId = null;
+                _kpiDetail = updated;
+                Notify("KPI updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunKpiActionAsync(string action, string successMessage, string tone = "toast-success")
+    {
+        if (_kpiDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _kpiDetail = await Api.PostAsync<KpiDto>($"/api/v1/reports/kpis/{_kpiDetail.Id}/{action}", new { });
+            Notify(successMessage, tone);
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- saved views ---------------------------------------------------
+
+    private async Task OpenViewDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _viewResult = null;
+            _viewResultError = null;
+            _viewDetail = await Api.GetAsync<SavedViewDto>($"/api/v1/reports/views/{id}");
+            await LoadViewResultAsync(id);
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private async Task LoadViewResultAsync(Guid viewId)
+    {
+        _loadingViewResult = true;
+        _viewResult = null;
+        _viewResultError = null;
+        try
+        {
+            _viewResult = await Api.GetAsync<ReportDatasetResultDto>($"/api/v1/reports/views/{viewId}/result");
+        }
+        catch (ApiException ex)
+        {
+            _viewResultError = ex.Message;
+        }
+        finally
+        {
+            _loadingViewResult = false;
+        }
+    }
+
+    private void CloseViewDetail()
+    {
+        _viewDetail = null;
+        _viewResult = null;
+        _viewResultError = null;
+        _formError = null;
+    }
+
+    private void OpenCreateViewForm()
+    {
+        _editingViewId = null;
+        _viewForm = new ViewForm
+        {
+            Dataset = _datasets.FirstOrDefault()?.Code ?? string.Empty,
+            Owner = State.Me?.DisplayName ?? string.Empty,
+            IsShared = true
+        };
+        _formError = null;
+        _viewDetail = null;
+        _viewResult = null;
+        _viewResultError = null;
+        _showViewForm = true;
+    }
+
+    private void OpenEditViewFromDetail()
+    {
+        if (_viewDetail is null) return;
+
+        _editingViewId = _viewDetail.Id;
+        _viewForm = new ViewForm
+        {
+            Name = _viewDetail.Name,
+            Description = _viewDetail.Description ?? string.Empty,
+            Dataset = _viewDetail.Dataset,
+            Owner = _viewDetail.Owner,
+            IsShared = _viewDetail.IsShared
+        };
+        _viewDetail = null;
+        _viewResult = null;
+        _viewResultError = null;
+        _formError = null;
+        _showViewForm = true;
+    }
+
+    private void CloseViewForm()
+    {
+        _showViewForm = false;
+        _editingViewId = null;
+        _formError = null;
+    }
+
+    private async Task SaveViewAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_viewForm.Name))
+        {
+            _formError = "Enter a name for the saved view.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_viewForm.Dataset))
+        {
+            _formError = "Select a dataset for the view.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_viewForm.Owner))
+        {
+            _formError = "Enter an owner for the view.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            SavedViewDto saved;
+            if (_editingViewId is null)
+            {
+                saved = await Api.PostAsync<SavedViewDto>("/api/v1/reports/views", new
+                {
+                    name = _viewForm.Name.Trim(),
+                    description = Clean(_viewForm.Description),
+                    dataset = _viewForm.Dataset,
+                    owner = _viewForm.Owner.Trim(),
+                    isShared = _viewForm.IsShared
+                });
+                Notify($"View {saved.Number} created.");
+            }
+            else
+            {
+                var editingId = _editingViewId.Value;
+                saved = await Api.PutAsync<SavedViewDto>($"/api/v1/reports/views/{editingId}", new
+                {
+                    id = editingId,
+                    name = _viewForm.Name.Trim(),
+                    description = Clean(_viewForm.Description),
+                    dataset = _viewForm.Dataset,
+                    owner = _viewForm.Owner.Trim(),
+                    isShared = _viewForm.IsShared
+                });
+                Notify("View updated.");
+            }
+
+            _showViewForm = false;
+            _editingViewId = null;
+            _viewDetail = saved;
+            await LoadViewResultAsync(saved.Id);
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunViewActionAsync(string action, string successMessage, string tone = "toast-success")
+    {
+        if (_viewDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _viewDetail = await Api.PostAsync<SavedViewDto>($"/api/v1/reports/views/{_viewDetail.Id}/{action}", new { });
+            Notify(successMessage, tone);
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ExportViewAsync(string format)
+    {
+        if (_viewDetail is null) return;
+
+        _exporting = true;
+        try
+        {
+            var file = await Api.DownloadAsync($"/api/v1/reports/views/{_viewDetail.Id}/export?format={format}");
+            await JS.InvokeVoidAsync("remsDownload", file.FileName, file.ContentType,
+                Convert.ToBase64String(file.Content));
+            Notify($"Downloaded {file.FileName}.");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+        finally
+        {
+            _exporting = false;
+        }
+    }
+
+    // ----- schedules -----------------------------------------------------
+
+    private async Task OpenScheduleDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _scheduleDetail = await Api.GetAsync<ReportScheduleDto>($"/api/v1/reports/schedules/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseScheduleDetail()
+    {
+        _scheduleDetail = null;
+        _formError = null;
+    }
+
+    private void OpenCreateScheduleForm()
+    {
+        _editingScheduleId = null;
+        _scheduleForm = new ScheduleForm
+        {
+            Dataset = _datasets.FirstOrDefault()?.Code ?? string.Empty,
+            Format = "Csv",
+            Frequency = "Weekly"
+        };
+        _formError = null;
+        _scheduleDetail = null;
+        _showScheduleForm = true;
+    }
+
+    private void OpenEditScheduleFromDetail()
+    {
+        if (_scheduleDetail is null) return;
+
+        _editingScheduleId = _scheduleDetail.Id;
+        _scheduleForm = new ScheduleForm
+        {
+            Name = _scheduleDetail.Name,
+            Dataset = _scheduleDetail.Dataset,
+            Format = _scheduleDetail.Format,
+            Frequency = _scheduleDetail.Frequency,
+            Recipients = _scheduleDetail.Recipients
+        };
+        _scheduleDetail = null;
+        _formError = null;
+        _showScheduleForm = true;
+    }
+
+    private void CloseScheduleForm()
+    {
+        _showScheduleForm = false;
+        _editingScheduleId = null;
+        _formError = null;
+    }
+
+    private async Task SaveScheduleAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_scheduleForm.Name))
+        {
+            _formError = "Enter a name for the schedule.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_scheduleForm.Dataset))
+        {
+            _formError = "Select a dataset for the schedule.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_scheduleForm.Recipients))
+        {
+            _formError = "Enter at least one recipient email address.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            ReportScheduleDto saved;
+            if (_editingScheduleId is null)
+            {
+                saved = await Api.PostAsync<ReportScheduleDto>("/api/v1/reports/schedules", new
+                {
+                    name = _scheduleForm.Name.Trim(),
+                    dataset = _scheduleForm.Dataset,
+                    format = _scheduleForm.Format,
+                    frequency = _scheduleForm.Frequency,
+                    recipients = _scheduleForm.Recipients.Trim()
+                });
+                Notify($"Schedule {saved.Number} created.");
+            }
+            else
+            {
+                var editingId = _editingScheduleId.Value;
+                saved = await Api.PutAsync<ReportScheduleDto>($"/api/v1/reports/schedules/{editingId}", new
+                {
+                    id = editingId,
+                    name = _scheduleForm.Name.Trim(),
+                    dataset = _scheduleForm.Dataset,
+                    format = _scheduleForm.Format,
+                    frequency = _scheduleForm.Frequency,
+                    recipients = _scheduleForm.Recipients.Trim()
+                });
+                Notify("Schedule updated.");
+            }
+
+            _showScheduleForm = false;
+            _editingScheduleId = null;
+            _scheduleDetail = saved;
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunScheduleActionAsync(string action, string successMessage, string tone = "toast-success")
+    {
+        if (_scheduleDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _scheduleDetail = await Api.PostAsync<ReportScheduleDto>(
+                $"/api/v1/reports/schedules/{_scheduleDetail.Id}/{action}", new { });
+            Notify(successMessage, tone);
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunScheduleNowAsync()
+    {
+        if (_scheduleDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var scheduleId = _scheduleDetail.Id;
+            var run = await Api.PostAsync<ReportRunDto>($"/api/v1/reports/schedules/{scheduleId}/run", new { });
+            _scheduleDetail = await Api.GetAsync<ReportScheduleDto>($"/api/v1/reports/schedules/{scheduleId}");
+            Notify($"Run captured for {run.ScheduleNumber} ({run.RowCount:N0} rows).");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ViewRunsForScheduleAsync()
+    {
+        if (_scheduleDetail is null || !CanRuns) return;
+
+        _runScheduleId = _scheduleDetail.Id.ToString();
+        _runSearch = string.Empty;
+        _scheduleDetail = null;
+        _formError = null;
+        _tab = "runs";
+        await LoadRuns(1);
+    }
+
+    // ----- run history ---------------------------------------------------
+
+    private async Task OpenRunDetailAsync(Guid id)
+    {
+        try
+        {
+            _runDetail = await Api.GetAsync<ReportRunDto>($"/api/v1/reports/runs/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseRunDetail() => _runDetail = null;
+
+    // ----- formatting ----------------------------------------------------
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string OrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value!;
+
+    private static string Date(DateTimeOffset? value) =>
+        value is null ? "—" : value.Value.ToString("dd MMM yyyy");
+
+    private static string Moment(DateTimeOffset? value) =>
+        value is null ? "—" : value.Value.ToString("dd MMM yyyy HH:mm");
+
+    private static Guid? ParseId(string? value) =>
+        Guid.TryParse(value, out var id) && id != Guid.Empty ? id : null;
+
+    private static IReadOnlyList<string> SplitAddresses(string? value) =>
+        string.IsNullOrWhiteSpace(value)
+            ? []
+            : value.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static string KpiHealthClass(string health) => health switch
+    {
+        "On track" => "badge-success",
+        "Off track" => "badge-danger",
+        _ => "badge-neutral"
+    };
+
+    private static string ViewStatusClass(string status) => status switch
+    {
+        "Active" => "badge-success",
+        "Archived" => "badge-neutral",
+        _ => "badge-neutral"
+    };
+
+    private static string ScheduleStatusClass(string status) => status switch
+    {
+        "Active" => "badge-success",
+        "Paused" => "badge-warning",
+        _ => "badge-neutral"
+    };
+
+    private static string DirectionLabel(string direction) => direction switch
+    {
+        "HigherIsBetter" => "Higher is better",
+        "LowerIsBetter" => "Lower is better",
+        _ => direction
+    };
+
+    private static string FormatLabel(string format) => format switch
+    {
+        "Csv" => "CSV",
+        "Excel" => "Excel",
+        _ => format
+    };
+
+    private static string MetricUnitLabel(string unit) => unit switch
+    {
+        "Currency" => "currency",
+        "Percent" => "percent",
+        "Score" => "score",
+        "Number" => "number",
+        _ => unit
+    };
+
+    private static string CompactMoney(decimal value)
+    {
+        var abs = Math.Abs(value);
+        if (abs >= 1_000_000_000m)
+            return (value / 1_000_000_000m).ToString("0.##") + "B";
+        if (abs >= 1_000_000m)
+            return (value / 1_000_000m).ToString("0.##") + "M";
+        if (abs >= 10_000m)
+            return (value / 1_000m).ToString("0.#") + "K";
+        return value.ToString("N2");
+    }
+
+    private static string FormatMetric(decimal? value, string unit)
+    {
+        if (value is null) return "—";
+        var number = value.Value;
+        return unit switch
+        {
+            "Currency" => "$" + CompactMoney(number),
+            "Percent" => number.ToString("0.0") + "%",
+            "Score" => number.ToString("0.00"),
+            _ => number.ToString("N0")
+        };
+    }
+
+    private static string FormatMetricFull(decimal? value, string unit)
+    {
+        if (value is null) return "—";
+        var number = value.Value;
+        return unit switch
+        {
+            "Currency" => "$" + number.ToString("N2"),
+            "Percent" => number.ToString("0.0") + "%",
+            "Score" => number.ToString("0.00"),
+            _ => number.ToString("N0")
+        };
+    }
+
+    private static string FormatCell(Dictionary<string, JsonElement> row, string key)
+    {
+        if (!row.TryGetValue(key, out var element)) return "—";
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Null:
+            case JsonValueKind.Undefined:
+                return "—";
+            case JsonValueKind.String:
+                return OrDash(element.GetString());
+            case JsonValueKind.Number:
+                if (element.TryGetDecimal(out var number))
+                {
+                    return number == decimal.Truncate(number)
+                        ? number.ToString("N0")
+                        : number.ToString("N2");
+                }
+                return element.GetRawText();
+            case JsonValueKind.True:
+                return "Yes";
+            case JsonValueKind.False:
+                return "No";
+            default:
+                return element.GetRawText();
+        }
+    }
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class KpiForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Category { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public string Metric { get; set; } = string.Empty;
+        public string Direction { get; set; } = "HigherIsBetter";
+        public decimal? TargetValue { get; set; }
+    }
+
+    private sealed class ViewForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public string Dataset { get; set; } = string.Empty;
+        public string Owner { get; set; } = string.Empty;
+        public bool IsShared { get; set; }
+    }
+
+    private sealed class ScheduleForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Dataset { get; set; } = string.Empty;
+        public string Format { get; set; } = "Csv";
+        public string Frequency { get; set; } = "Weekly";
+        public string Recipients { get; set; } = string.Empty;
+    }
+}

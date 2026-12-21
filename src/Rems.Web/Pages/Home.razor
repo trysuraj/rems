@@ -68,6 +68,10 @@
             {
                 <a class="btn btn-ghost" href="/helpdesk"><AppIcon Name="life-preserver" Size="16" /> Open help desk</a>
             }
+            @if (State.HasModule("reports"))
+            {
+                <a class="btn btn-ghost" href="/reports"><AppIcon Name="bar-chart" Size="16" /> Open reports</a>
+            }
         </Actions>
     </PageHeader>
 
@@ -116,6 +120,13 @@
                 <StatCard Label="Open SLA breaches" Value="@_helpdesk.OpenSlaBreaches.ToString("N0")" Icon="clock" Tone="@(_helpdesk.OpenSlaBreaches > 0 ? "danger" : "info")" Hint="@($"{_helpdesk.SlaComplianceRate:0.0}% SLA compliance")" />
                 <StatCard Label="Published articles" Value="@_helpdesk.PublishedArticles.ToString("N0")" Icon="file-text" Tone="info" Hint="@($"{_helpdesk.DraftArticles} drafts · {_helpdesk.ArchivedArticles} archived")" />
                 <StatCard Label="CSAT score" Value="@_helpdesk.CsatAverage.ToString("0.00")" Icon="target" Tone="success" Hint="@($"{_helpdesk.CsatSatisfactionRate:0.0}% satisfied · {_helpdesk.CsatResponses} responses")" />
+            }
+            else if (_reports is not null)
+            {
+                <StatCard Label="Active KPIs" Value="@_reports.ActiveKpis.ToString("N0")" Icon="target" Tone="accent" Hint="@($"{_reports.ArchivedKpis} archived · {_reports.KpisOffTrack} off track")" />
+                <StatCard Label="Saved views" Value="@_reports.ActiveViews.ToString("N0")" Icon="file-text" Tone="info" Hint="@($"{_reports.ArchivedViews} archived · {_reports.SharedViews} shared")" />
+                <StatCard Label="Active schedules" Value="@_reports.ActiveSchedules.ToString("N0")" Icon="clock" Tone="@(_reports.ActiveSchedules > 0 ? "success" : "info")" Hint="@($"{_reports.PausedSchedules} paused · {_reports.TotalSchedules} total")" />
+                <StatCard Label="Runs this month" Value="@_reports.RunsThisMonth.ToString("N0")" Icon="refresh" Tone="success" Hint="@($"{_reports.TotalRuns} captured in total")" />
             }
             else
             {
@@ -659,6 +670,176 @@
                 </div>
             </section>
         }
+        else if (_reports is not null)
+        {
+            <div class="dash-grid">
+                @if (_reports.ActiveKpis > 0)
+                {
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>KPIs by category</h2>
+                                <p>Active key performance indicators across the business.</p>
+                            </div>
+                            <span class="badge badge-brand">@_reports.ActiveKpis.ToString("N0") active</span>
+                        </div>
+                        <div class="card-body">
+                            <DonutChart Points="ReportCategoryPoints" CenterValue="@_reports.ActiveKpis.ToString("N0")" CenterLabel="active" AriaLabel="KPIs by category" />
+                        </div>
+                    </section>
+                }
+
+                <section class="card chart-card">
+                    <div class="card-head">
+                        <div>
+                            <h2>KPI health</h2>
+                            <p>Active KPIs measured against their targets.</p>
+                        </div>
+                        <span class="badge badge-success">@_reports.KpisOnTrack.ToString("N0") on track</span>
+                    </div>
+                    <div class="card-body">
+                        @if (_reports.ActiveKpis > 0)
+                        {
+                            <DonutChart Points="ReportHealthPoints" CenterValue="@_reports.KpisOnTrack.ToString("N0")" CenterLabel="on track" AriaLabel="KPI health" />
+                        }
+                        else
+                        {
+                            <p class="muted small">No active KPIs have been defined yet.</p>
+                        }
+                    </div>
+                </section>
+            </div>
+
+            <div class="dash-grid">
+                <section class="card chart-card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Schedules by frequency</h2>
+                            <p>How often saved datasets are captured and exported.</p>
+                        </div>
+                        <span class="badge badge-info">@_reports.TotalSchedules.ToString("N0") schedules</span>
+                    </div>
+                    <div class="card-body">
+                        @if (_reports.TotalSchedules > 0)
+                        {
+                            <DonutChart Points="ReportFrequencyPoints" CenterValue="@_reports.ActiveSchedules.ToString("N0")" CenterLabel="active" AriaLabel="Schedules by frequency" />
+                        }
+                        else
+                        {
+                            <p class="muted small">No report schedules have been created yet.</p>
+                        }
+                    </div>
+                </section>
+
+                <section class="card chart-card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Runs by month</h2>
+                            <p>Report captures recorded in @_reports.AsOf.Year.</p>
+                        </div>
+                        <span class="badge badge-info">@_reports.RunsThisMonth.ToString("N0") this month</span>
+                    </div>
+                    <div class="card-body">
+                        <BarChart Points="ReportMonthPoints" InitialMode="line" />
+                    </div>
+                </section>
+            </div>
+
+            <div class="dash-grid">
+                <section class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Priority KPIs</h2>
+                            <p>Off-track and active KPIs needing attention first.</p>
+                        </div>
+                        <a class="btn btn-ghost btn-sm" href="/reports">View all</a>
+                    </div>
+                    <div class="card-body">
+                        @if (_reports.PriorityKpis.Count == 0)
+                        {
+                            <p class="muted small">No active KPIs have been defined yet.</p>
+                        }
+                        else
+                        {
+                            <table class="mini-table reports-mini reports-mini-list">
+                                <thead><tr><th>KPI</th><th>Health</th></tr></thead>
+                                <tbody>
+                                    @foreach (var kpi in _reports.PriorityKpis)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <div class="primary-cell">@kpi.Name</div>
+                                                <div class="muted small">@kpi.Number · @ReportMetric(kpi.CurrentValue, kpi.Unit) / @ReportMetric(kpi.TargetValue, kpi.Unit)</div>
+                                            </td>
+                                            <td><span class="badge @KpiHealthClass(kpi.Health)">@kpi.Health</span></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2>Recent runs</h2>
+                            <p>The latest report captures across every schedule.</p>
+                        </div>
+                        <a class="btn btn-ghost btn-sm" href="/reports">View all</a>
+                    </div>
+                    <div class="card-body">
+                        @if (_reports.RecentRuns.Count == 0)
+                        {
+                            <p class="muted small">No report runs have been captured yet.</p>
+                        }
+                        else
+                        {
+                            <table class="mini-table reports-mini reports-mini-list">
+                                <thead><tr><th>Run</th><th>Rows</th></tr></thead>
+                                <tbody>
+                                    @foreach (var run in _reports.RecentRuns)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <div class="primary-cell">@run.ScheduleName</div>
+                                                <div class="muted small">@run.ScheduleNumber · @run.RunAt.ToString("dd MMM yyyy")</div>
+                                            </td>
+                                            <td><span class="badge badge-brand">@run.RowCount.ToString("N0") rows</span></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+                </section>
+            </div>
+
+            <section class="card feed-card">
+                <div class="card-head">
+                    <div>
+                        <h2>Latest activity</h2>
+                        <p>Signals from across your reports.</p>
+                    </div>
+                    <span class="feed-icon"><AppIcon Name="history" Size="18" /></span>
+                </div>
+                <div class="card-body">
+                    <ul class="feed-list">
+                        @foreach (var row in FeedRows)
+                        {
+                            <li>
+                                <span class="feed-dot @row.Tone"><AppIcon Name="@row.Icon" Size="16" /></span>
+                                <div class="feed-copy">
+                                    <strong>@row.Title</strong>
+                                    <small>@row.Detail</small>
+                                </div>
+                                <span class="feed-value">@row.Value</span>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            </section>
+        }
         else
         {
             <div class="dash-grid">
@@ -829,6 +1010,7 @@
     private MarketingDashboardDto? _marketing;
     private WorkspaceDashboardDto? _workspace;
     private HelpDeskDashboardDto? _helpdesk;
+    private ReportsDashboardDto? _reports;
     private bool _loading = true;
     private string? _error;
     private string _moduleFilter = string.Empty;
@@ -837,7 +1019,7 @@
     private const int ModulePreviewCount = 8;
 
     private static readonly HashSet<string> Implemented =
-        new(StringComparer.OrdinalIgnoreCase) { "properties", "crm", "customers", "sales", "accounting", "procurement", "inventory", "investment", "budgeting", "assets", "hr", "documents", "messaging", "marketing", "workspace", "helpdesk" };
+        new(StringComparer.OrdinalIgnoreCase) { "properties", "crm", "customers", "sales", "accounting", "procurement", "inventory", "investment", "budgeting", "assets", "hr", "documents", "messaging", "marketing", "workspace", "helpdesk", "reports" };
 
     private static string IconFor(NavigationItem item) =>
         string.IsNullOrWhiteSpace(item.Icon) ? item.Code : item.Icon;
@@ -944,6 +1126,35 @@
             ? []
             : _helpdesk.CsatByRating
                 .Select(p => new ChartPoint(p.Label, (int)p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> ReportCategoryPoints =>
+        _reports is null
+            ? []
+            : _reports.KpisByCategory
+                .Select(p => new ChartPoint(p.Label, p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> ReportHealthPoints =>
+        _reports is null
+            ? []
+            : _reports.KpiHealth
+                .Where(p => p.Value > 0)
+                .Select(p => new ChartPoint(p.Label, p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> ReportFrequencyPoints =>
+        _reports is null
+            ? []
+            : _reports.SchedulesByFrequency
+                .Select(p => new ChartPoint(p.Label, p.Value))
+                .ToArray();
+
+    private IReadOnlyList<ChartPoint> ReportMonthPoints =>
+        _reports is null
+            ? []
+            : _reports.RunsByMonth
+                .Select(p => new ChartPoint(p.Label, p.Value))
                 .ToArray();
 
     private IReadOnlyList<FeedRow> FeedRows
@@ -1074,6 +1285,34 @@
                     "success"));
             }
 
+            if (_reports is not null)
+            {
+                rows.Add(new FeedRow(
+                    "target",
+                    "Active KPIs",
+                    $"{_reports.KpisOffTrack} off track · {_reports.ArchivedKpis} archived",
+                    _reports.ActiveKpis.ToString("N0"),
+                    "accent"));
+                rows.Add(new FeedRow(
+                    "refresh",
+                    "Runs this month",
+                    $"{_reports.TotalRuns} captures in total",
+                    _reports.RunsThisMonth.ToString("N0"),
+                    "info"));
+                rows.Add(new FeedRow(
+                    "clock",
+                    "Active schedules",
+                    $"{_reports.PausedSchedules} paused · {_reports.TotalSchedules} total",
+                    _reports.ActiveSchedules.ToString("N0"),
+                    "warning"));
+                rows.Add(new FeedRow(
+                    "file-text",
+                    "Active saved views",
+                    $"{_reports.SharedViews} shared · {_reports.ArchivedViews} archived",
+                    _reports.ActiveViews.ToString("N0"),
+                    "brand"));
+            }
+
             if (rows.Count < 4)
             {
                 rows.Add(new FeedRow(
@@ -1147,6 +1386,26 @@
         _ => "badge-neutral"
     };
 
+    private static string KpiHealthClass(string health) => health switch
+    {
+        "On track" => "badge-success",
+        "Off track" => "badge-danger",
+        _ => "badge-neutral"
+    };
+
+    private static string ReportMetric(decimal? value, string unit)
+    {
+        if (value is null) return "—";
+        var number = value.Value;
+        return unit switch
+        {
+            "Currency" => "$" + MoneyCompact(number),
+            "Percent" => number.ToString("0.0") + "%",
+            "Score" => number.ToString("0.00"),
+            _ => number.ToString("N0")
+        };
+    }
+
     private static string MoneyCompact(decimal value)
     {
         var abs = Math.Abs(value);
@@ -1210,6 +1469,17 @@
                 catch (ApiException)
                 {
                     _helpdesk = null;
+                }
+            }
+            if (_marketing is null && _workspace is null && _helpdesk is null && State.HasModule("reports") && State.Can("reports.dashboard.read"))
+            {
+                try
+                {
+                    _reports = await Api.GetAsync<ReportsDashboardDto>("/api/v1/reports/dashboard");
+                }
+                catch (ApiException)
+                {
+                    _reports = null;
                 }
             }
         }

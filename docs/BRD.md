@@ -6,9 +6,9 @@
 |---|---|
 | **Document ID** | REMS-BRD-001 |
 | **Title** | Business Requirements Document — Real Estate Management System |
-| **Version** | 2.1 |
+| **Version** | 2.2 |
 | **Status** | Baseline |
-| **Date** | 20 December 2026 |
+| **Date** | 21 December 2026 |
 | **Product owner** | Product & Platform Office |
 | **Audience** | Executive sponsor, product owner, engineering, QA, operations, audit, implementation partners |
 | **Classification** | Internal |
@@ -33,6 +33,7 @@
 | 1.9 | 18 Dec 2026 | Product Office | Marketing delivered; scope, module map, requirements, rules, data model, seed and API surface updated |
 | 2.0 | 18 Dec 2026 | Product Office | Workspace delivered; marketing and workspace role home dashboards enriched; scope, module map, requirements, rules, data model, seed and API surface updated |
 | 2.1 | 20 Dec 2026 | Product Office | Help Desk delivered; SLA-tracked tickets, knowledge base, CSAT and help desk role home dashboard; scope, module map, requirements, rules, data model, seed and API surface updated |
+| 2.2 | 21 Dec 2026 | Product Office | Reports delivered; KPI library, saved views with live preview and CSV/Excel export, scheduled exports, run history and reports role home dashboard; scope, module map, requirements, rules, data model, seed and API surface updated |
 
 ### Approval
 
@@ -95,16 +96,18 @@ manager and an auditor see different applications built from the same product.
     workspace dashboard.
 17. **Help Desk** — SLA-tracked support tickets, knowledge base articles, customer
     satisfaction capture and a help desk dashboard.
+18. **Reports** — live KPI library, saved views over whitelisted datasets with CSV/Excel export,
+    scheduled exports, immutable run history and a reports dashboard.
 
-The remaining two catalogue modules — Reports and Settings — are registered in the module and
-permission catalogues and are deliberately routed to a roadmap screen until they are built. Their
-permissions can already be composed into roles.
+The remaining catalogue module — Settings — is registered in the module and permission
+catalogues and is deliberately routed to a roadmap screen until it is built. Its permissions can
+already be composed into roles.
 
 The business outcome is a single source of truth in which **every plot, quotation, contract,
 instalment, stock movement, capital movement, asset and maintenance change, leave and timesheet
 decision, document version and review decision, customer interaction, project, task, snag, site
-diary, ticket and SLA decision, knowledge article and CSAT response, and access change is
-attributable, permissioned and audited**.
+diary, ticket and SLA decision, knowledge article and CSAT response, KPI, saved view, export
+schedule and run, and access change is attributable, permissioned and audited**.
 
 ---
 
@@ -192,6 +195,7 @@ slow approvals, failed audits and no executive visibility.
 | Marketing | Audiences, campaigns, campaign lifecycle and results capture, attribution, marketing dashboard |
 | Workspace | Projects, tasks, snags, site diaries, lifecycle workflows, workspace dashboard |
 | Help Desk | Support tickets, SLA tracking, ticket lifecycle workflow, knowledge base articles, customer satisfaction capture, help desk dashboard |
+| Reports | Live KPI library, saved views over whitelisted datasets with live preview and CSV/Excel export, scheduled exports, immutable run history, reports dashboard |
 | Security | Server-side module and permission enforcement, deny precedence, sensitive-field masking |
 | Audit | Hash-chained audit rows for every material change, with filters and verification |
 | UX | Responsive Blazor client, custom design system, white sidebar and card surfaces, teal/amber brand |
@@ -240,6 +244,9 @@ They are documented as roadmap items, not delivered behaviour.
 - Ticket attachments, email and portal ingestion, canned responses, agent routing and teams, SLA
   business calendars and escalation alerts, knowledge review/approval workflow and article
   feedback analytics, and automated CSAT survey dispatch for help desk.
+- Board pack assembly, email delivery of scheduled exports, a custom query builder, additional
+  ageing/variance datasets and a Settings module (lookups, sequences, custom fields,
+  localisation).
 
 ### 3.3 Out of scope — all phases
 
@@ -269,6 +276,7 @@ They are documented as roadmap items, not delivered behaviour.
 | Marketing is a separate vertical-slice module | Owns audiences, campaigns, lifecycle evidence and attributed results behind a narrow contract; consent management, automation journeys and ad-platform integrations can attach later without coupling other modules to campaign internals |
 | Workspace is a separate vertical-slice module | Owns projects, tasks, snags and site diaries behind a narrow contract; scheduling, cost integration, attachments, variations and contractor workflows can attach later without coupling other modules to delivery internals |
 | Help Desk is a separate vertical-slice module | Owns tickets, SLA deadlines, knowledge articles and CSAT responses behind a narrow contract; ticket attachments, email/portal ingestion, routing, escalations, article review workflow and survey dispatch can attach later without coupling other modules to service-desk internals |
+| Reports is a separate vertical-slice module | Owns KPI definitions, saved views, export schedules and run history behind a narrow contract; live metrics and datasets are evaluated through whitelisted, parameterised read-only SQL so reporting never references another module's assembly, and board packs, email dispatch and a query builder can attach later |
 
 ---
 
@@ -295,7 +303,7 @@ They are documented as roadmap items, not delivered behaviour.
 
 | Persona | Modules | Primary jobs |
 |---|---|---|
-| **Managing Director** | Core, Sales, Reports (future) | See contracted value, collections, outstanding and target attainment; approve exceptions |
+| **Managing Director** | Core, Sales, Reports | See contracted value, collections, outstanding and target attainment; approve exceptions |
 | **Sales Director** | Sales, Customers, Properties | Set targets, control discount policy, review performance |
 | **Sales Manager** | Sales, CRM, Properties, Customers | Convert pipeline, approve discounts, keep contracts moving |
 | **Sales Representative** | CRM, Properties, Customers, Sales | Qualify leads, quote, contract, onboard customers, record payments |
@@ -309,6 +317,7 @@ They are documented as roadmap items, not delivered behaviour.
 | **Marketing Officer** | Marketing | Maintain audiences, plan and run campaigns, record results and monitor attribution |
 | **Workspace Manager** | Workspace | Run projects, tasks, snags and site diaries and monitor delivery performance |
 | **Help Desk Manager** | Help Desk | Log and progress support tickets against SLA targets, maintain the knowledge base and capture customer satisfaction |
+| **Reports Analyst** | Reports | Maintain the KPI library, save and run views over datasets, export CSV/Excel, schedule exports and review run history |
 | **Auditor** | Core (read) | Trace every change; verify hash chain; review access |
 | **System Administrator** | Core | Create users, compose roles, assign modules, configure branding |
 
@@ -329,6 +338,7 @@ They are documented as roadmap items, not delivered behaviour.
 | `marketing@rems.local` | Marketing Officer | Marketing only |
 | `workspace@rems.local` | Workspace Manager | Workspace only |
 | `helpdesk@rems.local` | Help Desk Manager | Help Desk only |
+| `reports@rems.local` | Reports Analyst | Reports only |
 | `care@rems.local` | Sales Representative with explicit allow-list | Customers only; sensitive fields masked by default |
 
 ---
@@ -368,7 +378,7 @@ financial agreement that binds the two.
 | 15 | Marketing | `marketing` | `marketing` | `/marketing` | Implemented |
 | 16 | Workspace | `workspace` | `workspace` | `/workspace` | Implemented |
 | 17 | Help Desk | `helpdesk` | `helpdesk` | `/helpdesk` | Implemented |
-| 18 | Reports | `reports` | future | `/reports` | Planned |
+| 18 | Reports | `reports` | `reports` | `/reports` | Implemented |
 | 19 | Settings | `settings` | future | `/settings` | Planned |
 
 ### 5.3 Architecture summary
@@ -380,9 +390,9 @@ Blazor WebAssembly client
 ASP.NET Core Web API (minimal APIs, JWT)
         │
         ├── Core (identity, access, audit, dispatcher, dashboard)
-        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing, Workspace, Help Desk)
+        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing, Workspace, Help Desk, Reports)
         ├── Infrastructure (EF Core, Dapper, migrations, seeding, interceptors)
-        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr, documents, messaging, marketing, workspace, helpdesk)
+        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr, documents, messaging, marketing, workspace, helpdesk, reports)
 ```
 
 - **Vertical slices**: each feature contains its command/query, validator, handler and DTOs.
@@ -1114,20 +1124,39 @@ dispatch are deferred.
 | FR-RPT-002 | Sales dashboard shows monthly bookings, status mix, target attainment and leaderboards. | Must | Implemented |
 | FR-RPT-003 | Customer dashboard shows total, active, KYC-pending and high-risk customers. | Should | Implemented |
 | FR-RPT-004 | Lists support search, filters, sorting and pagination everywhere. | Must | Implemented |
-| FR-RPT-005 | Standard export to CSV/Excel for lists and audit. | Should | Partial |
-| FR-RPT-006 | Saved report views, scheduling and a KPI library. | Could | Planned |
-| FR-RPT-007 | Collections ageing, cancellation analysis, discount analysis, price realisation and backlog reports. | Should | Planned |
+| FR-RPT-005 | Standard export to CSV/Excel for lists and audit. | Should | Implemented (saved views CSV/Excel and audit endpoint) |
+| FR-RPT-006 | Saved report views, scheduling and a KPI library. | Could | Implemented (Reports module, FR-RPT-100 to FR-RPT-134) |
+| FR-RPT-007 | Collections ageing, cancellation analysis, discount analysis, price realisation and backlog reports. | Should | Partial (collections ageing dataset; other reports planned) |
+
+#### 6.20.1 Reports module (`reports`)
+
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-RPT-100 | A KPI definition (`KPI-YYYY-####`, next number for the year after the highest existing) stores a name (at most 120), category (Sales, Finance, Operations, Customer, Marketing or People), direction (HigherIsBetter or LowerIsBetter), optional target of zero or more, description (at most 400) and a catalogue metric; new KPIs start Active and health is derived live: On track when the current value meets the target in the configured direction, Off track when it does not, and No target when the target or current value is unavailable. | Must | Implemented |
+| FR-RPT-101 | KPI lifecycle is Active ⇄ Archived; Archive is allowed only from Active and records the archived time, Reactivate is allowed only from Archived and clears it; archived KPIs are locked from editing with `reports.kpi.locked` ("Archived KPIs must be reactivated before editing."). | Must | Implemented |
+| FR-RPT-102 | The metric catalogue exposes sixteen live metrics across sales, properties, CRM, customers, help desk, workspace, marketing, assets and people; values are evaluated on demand through Dapper using parameterised, read-only SQL against the owning module's tables, and callers pass only a catalogue metric code. | Must | Implemented |
+| FR-RPT-110 | A saved view (`RPT-YYYY-####`, next number for the year after the highest existing) stores a name (at most 120), description (at most 400), owner (at most 120), shared flag and one of six whitelisted datasets (`sales-contracts`, `collections-ageing`, `helpdesk-sla`, `workspace-delivery`, `marketing-performance`, `asset-register`); new views start Active. | Must | Implemented |
+| FR-RPT-111 | Saved view lifecycle is Active ⇄ Archived; Archive is allowed only from Active, Restore is allowed only from Archived; archived views are locked from editing with `reports.view.locked` ("Archived saved views must be restored before editing."). | Must | Implemented |
+| FR-RPT-112 | A saved view result returns live column metadata and rows for its dataset; the UI previews the first 25 rows; export produces CSV (`text/csv`) or Excel (`.xlsx`, Office Open XML built in-house) named `RPT-YYYY-####-dataset-yyyyMMdd.csv` / `.xlsx` from the server `Content-Disposition` header. | Must | Implemented |
+| FR-RPT-120 | A schedule (`EXP-YYYY-####`, next number for the year after the highest existing) stores a name (at most 120), dataset, format (Csv or Excel), frequency (Daily, Weekly or Monthly) and one or more valid recipient email addresses separated by commas or semicolons (at most 400 characters; normalised to comma-space); new schedules start Active with `NextRunAt` set to now plus one day, week or month by frequency. | Must | Implemented |
+| FR-RPT-121 | Schedule lifecycle is Active ⇄ Paused; Pause is allowed only from Active and clears `NextRunAt`; Resume is allowed only from Paused and recomputes `NextRunAt` from now; editing an Active schedule recomputes `NextRunAt` only when the frequency changes. | Must | Implemented |
+| FR-RPT-122 | Run now evaluates the schedule dataset row count, captures an immutable `ReportRun` snapshot (schedule id, number, name, dataset, format, frequency, recipients, row count, run time and triggered-by), updates `LastRunAt` (and `NextRunAt` when an Active schedule has none) and returns the run; no email is dispatched. | Must | Implemented |
+| FR-RPT-123 | Run history lists immutable runs newest first (run time, schedule number, created time descending) with search and schedule filter and a read-only detail; no edit or delete path exists. | Must | Implemented |
+| FR-RPT-130 | The reports dashboard derives live totals: KPIs (total, active, archived, on track, off track, no target), saved views (total, active, archived, shared), schedules (total, active, paused) and runs (total, this month); charts show KPIs by category, KPI health, schedules by frequency and runs by month for the current calendar year; tables show five priority KPIs (active, off track then no target then on track, then name) and five recent runs. | Must | Implemented |
+| FR-RPT-131 | The UI has Overview, KPI library, Saved views, Schedules and Run history tabs; four stat cards sit on one row, dashboard cards use two per row, filter toolbars stay on one line and five-column tables fit without horizontal scrolling; detail modals support lifecycle actions, live result preview, CSV/Excel download, run-now and view-runs shortcuts, and forms validate in the browser and on the server. | Should | Implemented |
+| FR-RPT-132 | Permissions are split per sub-area: `reports.kpis.*` (read, create, update, archive, reactivate), `reports.views.*` (read, create, update, archive, restore, export), `reports.schedules.*` (read, create, update, pause, resume, run), `reports.runs.read` and `reports.dashboard.read`. | Must | Implemented |
+| FR-RPT-133 | The role-aware home dashboard prioritises a user with Reports and `reports.dashboard.read` when they do not have the marketing, workspace or help desk rich views: the reports home view shows four stat cards in one row (active KPIs, saved views, active schedules, runs this month), four charts (KPI category, KPI health, schedule frequency and line-first runs by month), priority KPI and recent run tables and latest activity. | Must | Implemented |
+| FR-RPT-134 | Seeded demo data covers ten KPIs (eight active with five on track and three off track; two archived), six saved views (four active and two archived; four shared), four schedules (three active and one paused) and nine runs (seven in December 2026 and two in November 2026) for the `reports@rems.local` Reports Analyst account. | Should | Implemented |
 
 ### 6.21 Future modules
 
-The remaining two modules (Reports and Settings) are represented in the catalogue with names,
-short codes, routes, descriptions and baseline permissions. Selecting one when granted routes to a
-roadmap screen. Each will be delivered as a vertical-slice module with its own schema, contract
-and audit trail.
+The remaining catalogue module (Settings) is represented in the catalogue with a name, short
+code, route, description and baseline permissions. Selecting it when granted routes to a roadmap
+screen. It will be delivered as a vertical-slice module with its own schema, contract and audit
+trail.
 
 | Module | First-release intent (roadmap) |
 |---|---|
-| Reports | KPI library, saved views, scheduled exports, board packs |
 | Settings | Lookups, sequences, custom fields, localisation |
 
 ### 6.22 User experience requirements
@@ -1563,6 +1592,72 @@ changes. Every approval step must capture actor, decision, time, comment and evi
    `helpdesk.csat.*` (`helpdesk.article.locked`, `helpdesk.csat.ticket_state`) and are surfaced to
    the client through the standard exception mapping.
 
+### 7.17 Reports rules
+
+1. KPI (`KPI-YYYY-####`), saved view (`RPT-YYYY-####`) and export schedule (`EXP-YYYY-####`)
+   numbers are generated from the highest existing number with the same year prefix plus one.
+   Numbers are unique and immutable and are never reused.
+2. A KPI definition requires a name of at most 120 characters, a category (Sales, Finance,
+   Operations, Customer, Marketing or People), a catalogue metric code, a direction
+   (HigherIsBetter or LowerIsBetter), an optional description of at most 400 characters and an
+   optional target value of zero or more. New KPIs start Active. Health is derived live and never
+   stored: No target when the target or the current value is unavailable; On track when a
+   HigherIsBetter KPI's value is on or above target or a LowerIsBetter KPI's value is on or below
+   target; Off track otherwise.
+3. KPI lifecycle is Active ⇄ Archived. Archive is allowed only from Active and records the
+   archived time; Reactivate is allowed only from Archived and clears it. Archived KPIs are locked
+   from editing (`reports.kpi.locked`, "Archived KPIs must be reactivated before editing.").
+4. A saved view requires a name of at most 120 characters, an optional description of at most
+   400 characters, an owner of at most 120 characters, a shared flag and one of six whitelisted
+   dataset codes (`sales-contracts`, `collections-ageing`, `helpdesk-sla`,
+   `workspace-delivery`, `marketing-performance`, `asset-register`). New views start Active.
+   Lifecycle is Active ⇄ Archived: Archive is allowed only from Active and records the archived
+   time; Restore is allowed only from Archived and clears it. Archived views are locked from
+   editing (`reports.view.locked`, "Archived saved views must be restored before editing.").
+5. Live metrics and datasets are evaluated on demand through Dapper using fixed, parameterised
+   read-only SQL against the owning modules' tables. Callers pass only catalogue metric or
+   dataset codes, never SQL, and the Reports module references no other module assembly. A saved
+   view result returns the live column metadata and rows for its dataset unchanged; the UI
+   previews at most the first 25 rows.
+6. Saved view export accepts `format=csv` (the default when omitted) or `format=excel` (with
+   `xlsx` accepted as an alias); any other value is rejected with `reports.export.format`. CSV is
+   UTF-8 with BOM and `text/csv`; Excel is a minimal Office Open XML workbook built in-house with
+   `System.IO.Compression` and the standard spreadsheet content type, with no third-party
+   spreadsheet package. The download is named
+   `RPT-YYYY-####-dataset-yyyyMMdd.csv` or `.xlsx` using the UTC date at export time.
+7. An export schedule requires a name of at most 120 characters, a whitelisted dataset, a format
+   (Csv or Excel), a frequency (Daily, Weekly or Monthly) and one or more recipient email
+   addresses separated by commas or semicolons, at most 400 characters when trimmed, each a
+   valid address (no whitespace, a single `@` with a domain dot after it and no trailing dot);
+   recipients are normalised to a comma-space separated list. New schedules start Active with
+   `NextRunAt` set to now plus one day (Daily), seven days (Weekly) or one month (Monthly).
+8. Schedule lifecycle is Active ⇄ Paused. Pause is allowed only from Active and clears
+   `NextRunAt`; Resume is allowed only from Paused and recomputes `NextRunAt` from now. Editing a
+   schedule validates all fields; `NextRunAt` is recomputed only when an Active schedule's
+   frequency changes, and paused schedules stay paused with no next run.
+9. Running a schedule is allowed from Active or Paused; it evaluates the dataset's live row
+   count, captures an immutable `ReportRun` snapshot (schedule id, number, name, dataset, format,
+   frequency, recipients, row count at least zero, run time and triggered-by of at most 120
+   characters, defaulting to the acting user's display name, email or "System"), updates the
+   schedule's `LastRunAt` to the run time and, for an Active schedule whose `NextRunAt` is null,
+   sets `NextRunAt` to the next occurrence. No email is sent and no export file is stored; runs
+   have no edit or delete path. Run history is ordered by run time descending, then schedule
+   number descending, then creation time descending.
+10. Dashboard figures and charts are derived live, never stored. KPI health counts cover active
+    KPIs; KPI category counts cover active KPIs across all six categories; schedule frequency
+    counts cover all schedules; runs by month counts all runs in the current calendar year across
+    twelve months; runs this month uses the current calendar month. Priority KPIs are the first
+    five active KPIs ordered Off track, then No target, then On track, then name
+    case-insensitively; recent runs are the five latest by run time then schedule number
+    descending.
+11. List endpoints order Active rows before Archived or Paused rows, then by number ascending,
+    and support single-line search with category, dataset, frequency and status filters as
+    applicable.
+12. Domain error codes are prefixed `reports.kpi.*`, `reports.view.*`, `reports.schedule.*`,
+    `reports.run.*` and `reports.export.*` (`reports.kpi.locked`, `reports.view.locked`,
+    `reports.export.format`) and are surfaced to the client through the standard exception
+    mapping.
+
 ---
 
 ## 8. Data requirements
@@ -1589,6 +1684,7 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 | `marketing` | Marketing | Marketing audiences and campaigns |
 | `workspace` | Workspace | Delivery projects, tasks, snags and site diaries |
 | `helpdesk` | Help Desk | Support tickets, knowledge articles and CSAT responses |
+| `reports` | Reports | KPI definitions, saved views, export schedules and captured run history |
 
 No module writes another module's tables directly. Cross-module reads use Dapper projections or
 core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
@@ -1755,7 +1851,16 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | `KnowledgeArticle` | Number, title, category, author, summary, content, tags, status, published and archived times |
 | `CsatResponse` | Ticket, rating, comment, submitted-by, submitted time (unique per ticket, immutable) |
 
-### 8.19 Numbering
+### 8.19 Reports entities
+
+| Entity | Key attributes |
+|---|---|
+| `KpiDefinition` | Number, name, category, description, catalogue metric code, direction, optional target value, status, archived time |
+| `SavedReportView` | Number, name, description, catalogue dataset code, owner, shared flag, status, archived time |
+| `ReportSchedule` | Number, name, catalogue dataset code, format, frequency, normalised recipients, status, next run time, last run time |
+| `ReportRun` | Schedule reference, schedule number, schedule name, dataset, format, frequency, recipients, row count, run time, triggered-by (immutable snapshot) |
+
+### 8.20 Numbering
 
 | Record | Format | Generation |
 |---|---|---|
@@ -1790,11 +1895,14 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | Site diary | `SD-YYYY-####` | Per year, next number after the highest existing |
 | Ticket | `TKT-YYYY-####` | Per year, next number after the highest existing |
 | Knowledge article | `KB-YYYY-####` | Per year, next number after the highest existing |
+| KPI definition | `KPI-YYYY-####` | Per year, next number after the highest existing |
+| Saved view | `RPT-YYYY-####` | Per year, next number after the highest existing |
+| Export schedule | `EXP-YYYY-####` | Per year, next number after the highest existing |
 | Reservation | Module-defined reference | Per organisation |
 
 Numbers are immutable, unique and never reused, including after cancellation.
 
-### 8.20 Audit and history
+### 8.21 Audit and history
 
 - Every change writes an audit row through a `SaveChangesInterceptor`.
 - Rows include `PrevHash` and `RowHash`; the next row's previous hash must equal the prior row's
@@ -1807,9 +1915,11 @@ Numbers are immutable, unique and never reused, including after cancellation.
   campaign lifecycle timestamps with cancellation reasons, project, task and snag lifecycle
   timestamps with cancellation, blocked and resolution reasons, and ticket lifecycle timestamps
   with SLA deadlines, pending, resolution and cancellation reasons, knowledge publish/archive
-  times and CSAT responses provide business-level history in addition to the audit chain.
+  times and CSAT responses, and KPI, saved view, export schedule and captured run changes with
+  archive/restore times, next and last run times, and immutable run snapshots provide
+  business-level history in addition to the audit chain.
 
-### 8.21 Concurrency and integrity
+### 8.22 Concurrency and integrity
 
 - Aggregate roots carry a row version for optimistic concurrency.
 - Unique filtered indexes prevent a second live contract for the same plot.
@@ -1819,7 +1929,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 - Transactions cover multi-table writes (contract + lines, plan + instalments, payment +
   receipt).
 
-### 8.22 Sensitive data
+### 8.23 Sensitive data
 
 | Data | At rest | In API | In audit |
 |---|---|---|---|
@@ -1829,7 +1939,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 | Password | ASP.NET Core password hash | Never returned | Never logged |
 | JWT signing key | Configuration/secret store | Never returned | Never logged |
 
-### 8.23 Retention
+### 8.24 Retention
 
 - Business records (contracts, payments, KYC decisions, audit) are retained for the statutory
   period defined by the organisation, with legal hold support planned.
@@ -1989,12 +2099,14 @@ auditable.
 | Marketing dashboard | Total, active and completed campaigns, total and active audiences, total budget and spend, leads, conversions, attributed revenue, campaigns by channel, spend by month, recent campaigns, top campaigns |
 | Workspace dashboard | Total, planned, active, on-hold and completed projects, total and active project budget, total, open, blocked and completed tasks, total, open, resolved and critical snags, total and this-month site diaries, projects by status, tasks by status, open snags by severity, site diaries by month, recent projects, priority snags |
 | Help Desk dashboard | Total, open, new, in-progress, pending, resolved, closed and cancelled tickets, critical open tickets, open SLA breaches, SLA met/breached tickets, SLA compliance rate, knowledge articles (total, published, draft, archived), CSAT responses, average score, satisfied responses, satisfaction rate, tickets by status, tickets by priority, tickets created by month, CSAT by rating, recent tickets, priority tickets |
+| Reports dashboard | KPIs (total, active, archived, on track, off track, no target), saved views (total, active, archived, shared), schedules (total, active, paused), runs (total, this month), KPIs by category, KPI health, schedules by frequency, runs by month, priority KPIs, recent runs |
 
 The `/` home dashboard is role-aware: a user with Marketing and `marketing.dashboard.read`
 receives the marketing dashboard view, otherwise a user with Workspace and
 `workspace.dashboard.read` receives the workspace dashboard view, otherwise a user with Help Desk
-and `helpdesk.dashboard.read` receives the help desk dashboard view, and every other user keeps
-the generic platform dashboard. All home views show four stat cards in one row.
+and `helpdesk.dashboard.read` receives the help desk dashboard view, otherwise a user with Reports
+and `reports.dashboard.read` receives the reports dashboard view, and every other user keeps the
+generic platform dashboard. All home views show four stat cards in one row.
 
 ### 11.2 KPI definitions (Phase 1)
 
@@ -2036,10 +2148,23 @@ the generic platform dashboard. All home views show four stat cards in one row.
 | CSAT average | Mean rating across all recorded CSAT responses, rounded to two decimal places |
 | CSAT satisfaction rate | Responses rated 4 or 5 ÷ all responses × 100, rounded to one decimal place |
 | Published articles | Knowledge articles in Published status |
+| Contracted sales value | Sum of contract value for sale contracts in Active status |
+| Collections outstanding | Unpaid balance across all instalments |
+| Overdue collections | Unpaid balance on instalments past their due date |
+| Open pipeline value | Probability-weighted value of open opportunities |
+| Plots sold / available plots | Plots with a sold or available status in Properties |
+| Active customers | Customer records in Active status |
+| Open tickets | Support tickets in New, In progress or Pending status |
+| SLA compliance rate (metric) | Share of tickets meeting their SLA target, as evaluated by the reports metric catalogue |
+| CSAT average (metric) | Mean rating across recorded CSAT responses |
+| Open snags / active projects | Workspace snags in Open or In progress, and projects in Active status |
+| Attributed campaign revenue | Attributed revenue recorded across campaigns |
+| Asset register cost | Purchase cost of assets on the register |
+| Leads won | CRM leads marked as won |
+| Active headcount | Employees in Active status |
 
 ### 11.3 Planned reports
 
-- Collections ageing and expected cash.
 - Bookings by development, rep, channel and period.
 - Discount and price-realisation analysis.
 - Cancellation and refund analysis.
@@ -2288,7 +2413,21 @@ the generic platform dashboard. All home views show four stat cards in one row.
 - [x] A help desk manager can use Help Desk while marketing, workspace and other module APIs return 403; other role accounts receive 403 on Help Desk and the home dashboard shows the help desk rich view when neither marketing nor workspace applies, with four stat cards in one row.
 - [x] The audit trail records ticket, knowledge article and CSAT changes and lifecycle transitions.
 
-### 16.15 Non-functional exit criteria
+### 16.15 Reports
+
+- [x] KPI definitions receive a generated `KPI-` number, validate name, category, metric, direction, description and target, start Active and derive health as On track, Off track or No target from live metric values and target direction.
+- [x] KPIs archive from Active with a stored archive time, reactivate from Archived, and reject edits while archived with `reports.kpi.locked`.
+- [x] Saved views receive a generated `RPT-` number, validate name, dataset, owner, description and sharing, start Active, archive, restore and reject edits while archived with `reports.view.locked`.
+- [x] Six whitelisted datasets and sixteen catalogue metrics are evaluated live through Dapper with fixed parameterised read-only SQL; callers pass only catalogue codes and the module references no other module assembly.
+- [x] Saved view results preview live rows (first 25 in the UI), and CSV/Excel export downloads `RPT-YYYY-####-dataset-yyyyMMdd.csv`/`.xlsx` built in-house, with an exposed `Content-Disposition` header and `reports.export.format` for invalid formats.
+- [x] Export schedules receive a generated `EXP-` number, normalise comma/semicolon-separated recipient emails, compute `NextRunAt` on create and resume, clear it on pause, recompute it on edit only when an active schedule changes frequency and stay paused when edited while paused.
+- [x] Run now evaluates the dataset row count, captures an immutable run snapshot, updates `LastRunAt`, fills a missing `NextRunAt` for active schedules and returns the run; run history is read-only, newest first, with search and schedule filter.
+- [x] The reports dashboard shows KPI health and category, schedule frequency and monthly run charts plus priority KPI and recent run tables with all derived totals.
+- [x] The Overview, KPI library, Saved views, Schedules and Run history tabs fit without horizontal scrolling, keep filter toolbars on one line and show five key columns; detail modals support lifecycle actions, result preview, export download, run now and view runs.
+- [x] A reports analyst can use Reports while help desk, workspace and other module APIs return 403; the home dashboard shows the reports rich view when marketing, workspace and help desk do not apply, with four stat cards in one row.
+- [x] The audit trail records KPI, saved view, export schedule and run changes and lifecycle transitions.
+
+### 16.16 Non-functional exit criteria
 
 - [ ] Load test confirms p95 latency targets at the agreed working set.
 - [ ] Penetration test confirms no module or permission bypass.
@@ -2304,10 +2443,10 @@ the generic platform dashboard. All home views show four stat cards in one row.
 
 | Phase | Scope | Exit |
 |---|---|---|
-| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, Documents, Messaging, Marketing, Workspace, Help Desk, audit | Implemented and smoke-verified |
+| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, Documents, Messaging, Marketing, Workspace, Help Desk, Reports, audit | Implemented and smoke-verified |
 | **Phase 2 — Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, approval routing, retention destruction, live notification gateways, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
 | **Phase 3 — Operate** | RFQs and supplier invoices, statutory payroll and attendance, project scheduling, cost integration and field attachments | Project cost, people and operations integrated |
-| **Phase 4 — Grow** | Reports, Settings, marketing automation and journey orchestration, campaign publishing integrations and messaging analytics | Full nineteen-module suite |
+| **Phase 4 — Grow** | Settings, marketing automation and journey orchestration, campaign publishing integrations and messaging analytics | Full nineteen-module suite |
 
 Each phase must preserve the access model, audit chain and module boundaries. No phase may
 introduce a repository layer or a monetised runtime dependency.
@@ -2345,6 +2484,12 @@ introduce a repository layer or a monetised runtime dependency.
 | **Investor** | Individual or institution that commits capital to a vehicle |
 | **KYC** | Know-your-customer identity verification |
 | **Knowledge article** | Guidance article with a generated `KB-` number and a Draft, Published or Archived lifecycle |
+| **KPI** | A tracked definition in the KPI library with a generated `KPI-` number, a catalogue metric, direction, optional target and live On track, Off track or No target health |
+| **Saved view** | A named reusable query over one whitelisted dataset with a generated `RPT-` number, owner, sharing flag and Active or Archived status |
+| **Dataset** | A whitelisted, read-only report query (code, name, source and column metadata) evaluated live against the owning module's tables |
+| **Schedule** | A scheduled export definition with a generated `EXP-` number, dataset, format, frequency, recipients and Active or Paused status |
+| **Run** | An immutable snapshot captured when a schedule is run, recording the schedule details, row count, run time and triggered-by |
+| **Reports** | The reporting module covering the KPI library, saved views with live preview and CSV/Excel export, scheduled exports, run history and the reports dashboard |
 | **SLA** | Service-level agreement; the stored response and resolution deadlines derived from ticket priority and used to derive On track, Breached, Met or Closed state |
 | **Ticket** | A support request with a generated `TKT-` number, priority, channel, SLA deadlines and a New, In progress, Pending, Resolved, Closed or Cancelled lifecycle |
 | **Leave request** | An employee's dated request for annual, sick, unpaid or other leave, counted in working days |
@@ -2406,6 +2551,7 @@ introduce a repository layer or a monetised runtime dependency.
 | Marketing | `GET /api/v1/marketing/dashboard`, `GET/POST /audiences`, `GET /audiences/options`, `GET/PUT /audiences/{id}`, `POST /audiences/{id}/status`, `GET/POST /campaigns`, `GET/PUT /campaigns/{id}`, `POST /campaigns/{id}/schedule`, `/start`, `/complete`, `/cancel`, `/results` |
 | Workspace | `GET /api/v1/workspace/dashboard`, `GET/POST /projects`, `GET /projects/options`, `GET/PUT /projects/{id}`, `POST /projects/{id}/activate`, `/hold`, `/resume`, `/complete`, `/cancel`, `GET/POST /tasks`, `GET/PUT /tasks/{id}`, `POST /tasks/{id}/start`, `/block`, `/unblock`, `/complete`, `/reopen`, `GET/POST /snags`, `GET/PUT /snags/{id}`, `POST /snags/{id}/start`, `/resolve`, `/close`, `/reopen`, `GET/POST /diaries`, `GET/PUT/DELETE /diaries/{id}` |
 | Help Desk | `GET /api/v1/helpdesk/dashboard`, `GET/POST /tickets`, `GET/PUT /tickets/{id}`, `POST /tickets/{id}/start`, `/pend`, `/resume`, `/resolve`, `/close`, `/reopen`, `/cancel`, `GET/POST /knowledge`, `GET/PUT /knowledge/{id}`, `POST /knowledge/{id}/publish`, `/archive`, `GET/POST /csat`, `GET /csat/eligible-tickets` |
+| Reports | `GET /api/v1/reports/dashboard`, `GET /datasets`, `GET /kpis/catalog`, `GET/POST /kpis`, `GET/PUT /kpis/{id}`, `POST /kpis/{id}/archive`, `/reactivate`, `GET/POST /views`, `GET/PUT /views/{id}`, `POST /views/{id}/archive`, `/restore`, `GET /views/{id}/result`, `GET /views/{id}/export?format=csv|excel`, `GET/POST /schedules`, `GET/PUT /schedules/{id}`, `POST /schedules/{id}/pause`, `/resume`, `/run`, `GET /runs`, `GET /runs/{id}` |
 | Health | `GET /health` |
 | Documentation | `GET /openapi/v1.json`, `GET /scalar/v1` |
 
@@ -2536,6 +2682,22 @@ SLA state (derived): Cancelled → Closed
                      Resolved/Closed → Met if resolved on or before resolution deadline, else Breached
                      Open → Breached if response overdue with no first response or resolution overdue, else On track
 
+KpiDefinition: Active ⇄ Archived
+               Archive stores archived time; Archived locked from editing until reactivated
+
+KPI health (derived): No target when target or current value unavailable
+                      On track when current meets target in the configured direction, else Off track
+
+SavedReportView: Active ⇄ Archived
+                 Archive stores archived time; Archived locked from editing until restored
+
+ReportSchedule: Active ⇄ Paused
+                Pause clears NextRunAt; Resume recomputes NextRunAt from now
+                Active frequency change recomputes NextRunAt; Paused edits leave it null
+                Run now updates LastRunAt and fills a missing NextRunAt for Active schedules
+
+ReportRun: Captured once per run from the schedule (immutable snapshot; no edit or delete path)
+
 Plot:        Available → Reserved → Sold → HandedOver
                     ↘ Blocked     ↘ Allocated
               Any non-terminal → Withdrawn
@@ -2564,7 +2726,8 @@ Plot:        Available → Reserved → Sold → HandedOver
 | `workspace` | projects (read/create/update/activate/hold/resume/complete/cancel); tasks (read/create/update/start/block/complete/reopen); snags (read/create/update/start/resolve/close/reopen); diaries (read/create/update/delete); dashboard (read) |
 | `investment` | investors (read/create/update); investments (read/create/update); commitments (read/create/withdraw); calls (read/create/issue/settle); distributions (read/create/approve/pay); reports (read); dashboard (read) |
 | `helpdesk` | tickets (read/create/update/start/pend/resume/resolve/close/reopen/cancel); knowledge (read/create/update/publish/archive); csat (read/record); dashboard (read) |
-| Future modules (Reports, Settings) | Baseline permissions so roles can be composed before implementation: Reports records (read/create/update/delete/export/configure); Settings lookups (read/create/update/delete/export/configure) |
+| `reports` | kpis (read/create/update/archive/reactivate); views (read/create/update/archive/restore/export); schedules (read/create/update/pause/resume/run); runs (read); dashboard (read) |
+| Future module (Settings) | Baseline permissions so roles can be composed before implementation: Settings lookups (read/create/update/delete/export/configure) |
 
 Sensitivity flag: `customers.sensitive.read` is marked sensitive, as are other resources whose
 payload contains restricted data.
@@ -2590,6 +2753,7 @@ All demo accounts use the password `Admin#12345` unless stated otherwise.
 | `marketing@rems.local` | Marketing Officer | Marketing only |
 | `workspace@rems.local` | Workspace Manager | Workspace only |
 | `helpdesk@rems.local` | Help Desk Manager | Help Desk only |
+| `reports@rems.local` | Reports Analyst | Reports only |
 | `care@rems.local` | Sales Representative, explicit allow-list | Customers only (`Care#12345`) |
 
 Seed data includes:
@@ -2648,6 +2812,11 @@ Seed data includes:
   tickets; eight knowledge articles (`KB-2026-0001` to `KB-2026-0008`: four published, two draft
   and two archived); and four CSAT responses rated 5, 4, 2 and 5 (average 4.00, 75% satisfied),
   leaving closed ticket `TKT-2026-0011` without feedback for the record-feedback demonstration.
+- Ten KPIs (`KPI-2026-0001` to `KPI-2026-0010`: eight active with five on track and three off
+  track, and two archived), six saved views (`RPT-2026-0001` to `RPT-2026-0006`: four active and
+  two archived, four shared), four export schedules (`EXP-2026-0001` to `EXP-2026-0004`: three
+  active and one paused) and nine captured runs (seven in December 2026 and two in November 2026)
+  for the reports module.
 
 The seeder is idempotent: it upserts catalogue, roles, profile and demo users, adds missing access
 rows for existing users, removes obsolete permission codes (and their role and user grants) that
@@ -2677,6 +2846,7 @@ are no longer in the permission catalogue, and never deletes audit history.
 | Marketing | `Rems.Modules.Marketing` (`MarketingModule`, domain, audience/campaign/dashboard features, number generation and inactive-audience guard), `marketing` schema |
 | Workspace | `Rems.Modules.Workspace` (`WorkspaceModule`, domain, project/task/snag/diary/dashboard features, number generation and cancelled-project guard), `workspace` schema |
 | Help Desk | `Rems.Modules.HelpDesk` (`HelpDeskModule`, domain, ticket/knowledge/csat/dashboard features, SLA policy, state derivation and number generation), `helpdesk` schema |
+| Reports | `Rems.Modules.Reports` (`ReportsModule`, domain, KPI/view/schedule/run/dashboard/export features, metric and dataset catalogues, Dapper `ReportQueryRunner`, in-house CSV/XLSX exporters), `reports` schema |
 | Cross-module safety | `ICustomerProvisioner`, `ISalesInventoryCoordinator`, `SalesDirectory`, Dapper |
 | Client | `Rems.Web` (pages, `ApiClient`, `Models`, design system in `wwwroot/css/app.css`) |
 | Quality | `Rems.UnitTests` (domain invariants), `Rems.ArchitectureTests` (layering and boundaries) |
@@ -2703,6 +2873,7 @@ are no longer in the permission catalogue, and never deletes audit history.
 | OD-14 | Campaign attribution model and consent policy for marketing audiences and messages | Marketing Officer / Compliance | Attribution reporting and consent-aware campaign targeting |
 | OD-15 | Project scheduling, cost integration, snag attachments and field evidence policy for Workspace | Workspace Manager / Engineering / Product | Phase 3 workspace extensions and contractor collaboration |
 | OD-16 | Ticket intake channels (email/portal), agent routing and teams, SLA business calendars and escalation alerts, knowledge review/approval and CSAT survey dispatch policy | Help Desk Manager / Engineering / Product | Phase 2/3 help desk extensions and service-desk automation |
+| OD-17 | Email delivery channel and template for scheduled report exports, board-pack assembly, custom query builder and additional ageing/variance datasets | Reports Analyst / Managing Director / Engineering | Reports phase 2 extensions and scheduled delivery |
 
 ---
 

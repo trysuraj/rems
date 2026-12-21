@@ -173,6 +173,7 @@ public sealed class AuditSaveChangesInterceptor(ICurrentUser currentUser, IClock
         if (ns.Contains(".Crm", StringComparison.OrdinalIgnoreCase)) return "crm";
         if (ns.Contains(".Customers", StringComparison.OrdinalIgnoreCase)) return "customers";
         if (ns.Contains(".Sales", StringComparison.OrdinalIgnoreCase)) return "sales";
+        if (ns.Contains(".Reports", StringComparison.OrdinalIgnoreCase)) return "reports";
         return "core";
     }
 }

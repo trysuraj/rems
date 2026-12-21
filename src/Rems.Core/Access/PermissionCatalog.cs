@@ -160,6 +160,13 @@ public static class PermissionCatalog
         Add("helpdesk", "csat", "read", "record");
         Add("helpdesk", "dashboard", "read");
 
+        // Reports (RPT)
+        Add("reports", "kpis", "read", "create", "update", "archive", "reactivate");
+        Add("reports", "views", "read", "create", "update", "archive", "restore", "export");
+        Add("reports", "schedules", "read", "create", "update", "pause", "resume", "run");
+        Add("reports", "runs", "read");
+        Add("reports", "dashboard", "read");
+
         // Every other shipped module gets a read + manage baseline so role composition works
         // before the module is implemented.
         foreach (var module in ModuleCatalog.All.Where(m => !m.IsCore))
@@ -182,6 +189,7 @@ public static class PermissionCatalog
                 "marketing" => null,
                 "workspace" => null,
                 "helpdesk" => null,
+                "reports" => null,
                 "settings" => "lookups",
                 _ => module.Code + "-records"
             };

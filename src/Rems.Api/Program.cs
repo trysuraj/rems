@@ -25,6 +25,7 @@ using Rems.Modules.Messaging;
 using Rems.Modules.Marketing;
 using Rems.Modules.Workspace;
 using Rems.Modules.HelpDesk;
+using Rems.Modules.Reports;
 using Rems.Modules.Procurement;
 using Rems.Modules.Properties;
 using Rems.Modules.Sales;
@@ -58,6 +59,7 @@ builder.Services.AddMessagingModule();
 builder.Services.AddMarketingModule();
 builder.Services.AddWorkspaceModule();
 builder.Services.AddHelpDeskModule();
+builder.Services.AddReportsModule();
 builder.Services.AddCore(
     typeof(PropertiesModule).Assembly,
     typeof(CrmModule).Assembly,
@@ -74,7 +76,8 @@ builder.Services.AddCore(
     typeof(MessagingModule).Assembly,
     typeof(MarketingModule).Assembly,
     typeof(WorkspaceModule).Assembly,
-    typeof(HelpDeskModule).Assembly);
+    typeof(HelpDeskModule).Assembly,
+    typeof(ReportsModule).Assembly);
 
 builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -106,7 +109,8 @@ builder.Services.AddAuthorization();
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
                      ?? ["http://localhost:5183", "https://localhost:7134"];
 builder.Services.AddCors(options => options.AddPolicy("web", policy =>
-    policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
+    policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()
+        .WithExposedHeaders("Content-Disposition")));
 
 var app = builder.Build();
 
@@ -140,6 +144,7 @@ app.MapMessagingEndpoints();
 app.MapMarketingEndpoints();
 app.MapWorkspaceEndpoints();
 app.MapHelpDeskEndpoints();
+app.MapReportsEndpoints();
 
 await using (var scope = app.Services.CreateAsyncScope())
 {

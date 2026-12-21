@@ -15,6 +15,7 @@ using Rems.Modules.Messaging.Domain;
 using Rems.Modules.Marketing.Domain;
 using Rems.Modules.Workspace.Domain;
 using Rems.Modules.HelpDesk.Domain;
+using Rems.Modules.Reports.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -127,6 +128,11 @@ public sealed class RemsDbContext(
     public DbSet<KnowledgeArticle> KnowledgeArticles => Set<KnowledgeArticle>();
     public DbSet<CsatResponse> CsatResponses => Set<CsatResponse>();
 
+    public DbSet<KpiDefinition> ReportKpis => Set<KpiDefinition>();
+    public DbSet<SavedReportView> SavedReportViews => Set<SavedReportView>();
+    public DbSet<ReportSchedule> ReportSchedules => Set<ReportSchedule>();
+    public DbSet<ReportRun> ReportRuns => Set<ReportRun>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -150,6 +156,7 @@ public sealed class RemsDbContext(
         ConfigureMarketing(modelBuilder);
         ConfigureWorkspace(modelBuilder);
         ConfigureHelpDesk(modelBuilder);
+        ConfigureReports(modelBuilder);
 
         ApplySoftDeleteAndConcurrency(modelBuilder);
     }
@@ -1609,6 +1616,77 @@ public sealed class RemsDbContext(
             e.HasIndex(x => x.SubmittedAt);
             e.HasOne<SupportTicket>().WithMany()
                 .HasForeignKey(x => x.TicketId).OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigureReports(ModelBuilder b)
+    {
+        b.Entity<KpiDefinition>(e =>
+        {
+            e.ToTable("Kpis", "reports");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(KpiDefinition.MaxNumberLength).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(KpiDefinition.MaxNameLength).IsRequired();
+            e.Property(x => x.Category).HasMaxLength(KpiDefinition.MaxCategoryLength).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(KpiDefinition.MaxDescriptionLength);
+            e.Property(x => x.Metric).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Direction).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.TargetValue).HasPrecision(18, 2);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Category);
+            e.HasIndex(x => x.Metric);
+        });
+
+        b.Entity<SavedReportView>(e =>
+        {
+            e.ToTable("SavedViews", "reports");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(SavedReportView.MaxNumberLength).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(SavedReportView.MaxNameLength).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(SavedReportView.MaxDescriptionLength);
+            e.Property(x => x.Dataset).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Owner).HasMaxLength(SavedReportView.MaxOwnerLength).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Dataset);
+            e.HasIndex(x => x.Owner);
+        });
+
+        b.Entity<ReportSchedule>(e =>
+        {
+            e.ToTable("Schedules", "reports");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(ReportSchedule.MaxNumberLength).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(ReportSchedule.MaxNameLength).IsRequired();
+            e.Property(x => x.Dataset).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Format).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.Frequency).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.Recipients).HasMaxLength(ReportSchedule.MaxRecipientsLength).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Dataset);
+            e.HasIndex(x => x.Frequency);
+        });
+
+        b.Entity<ReportRun>(e =>
+        {
+            e.ToTable("Runs", "reports");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ScheduleNumber).HasMaxLength(ReportSchedule.MaxNumberLength).IsRequired();
+            e.Property(x => x.ScheduleName).HasMaxLength(ReportSchedule.MaxNameLength).IsRequired();
+            e.Property(x => x.Dataset).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Format).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.Frequency).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.Recipients).HasMaxLength(ReportSchedule.MaxRecipientsLength).IsRequired();
+            e.Property(x => x.TriggeredBy).HasMaxLength(ReportRun.MaxTriggeredByLength);
+            e.HasIndex(x => x.RunAt);
+            e.HasIndex(x => x.ScheduleId);
+            e.HasOne<ReportSchedule>().WithMany()
+                .HasForeignKey(x => x.ScheduleId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 

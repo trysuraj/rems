@@ -18,6 +18,7 @@ using Rems.Modules.Messaging.Domain;
 using Rems.Modules.Marketing.Domain;
 using Rems.Modules.Workspace.Domain;
 using Rems.Modules.HelpDesk.Domain;
+using Rems.Modules.Reports.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -195,6 +196,9 @@ public sealed class DatabaseSeeder(
             new RoleDefinition("HELPDESK_MANAGER", "Help Desk Manager",
                 "Support tickets, SLA tracking, knowledge base and customer satisfaction.",
                 ["helpdesk.*"], ["helpdesk"]),
+            new RoleDefinition("REPORTS_ANALYST", "Reports Analyst",
+                "KPI library, saved views, scheduled exports and run history.",
+                ["reports.*"], ["reports"]),
             new RoleDefinition("AUDITOR", "Auditor",
                 "Read-only across every module plus audit evidence.",
                 [.. readPermissions, "core.audit.*"], ["*"]),
@@ -301,6 +305,9 @@ public sealed class DatabaseSeeder(
 
         await EnsureUserAsync("helpdesk@rems.local", "Neema Kessy", "Help Desk Manager",
             "HELPDESK_MANAGER", isSystemAdmin: false, modules: ["helpdesk"], denies: [], roles, ct);
+
+        await EnsureUserAsync("reports@rems.local", "Rehama Mwangi", "Reports Analyst",
+            "REPORTS_ANALYST", isSystemAdmin: false, modules: ["reports"], denies: [], roles, ct);
 
         await EnsureUserAsync("auditor@rems.local", "Amina Hassan", "Internal Auditor",
             "AUDITOR", isSystemAdmin: false, modules: ["*"], denies: [], roles, ct);
@@ -506,6 +513,11 @@ public sealed class DatabaseSeeder(
         if (!await db.SupportTickets.AnyAsync(ct))
         {
             await SeedHelpDeskAsync(ct);
+        }
+
+        if (!await db.ReportKpis.AnyAsync(ct))
+        {
+            await SeedReportsAsync(ct);
         }
     }
 
@@ -3349,6 +3361,194 @@ public sealed class DatabaseSeeder(
             "waste, collection, schedule, archived", "Baraka Mwita",
             At(anchor.AddDays(-90), 9), ArticleStatus.Archived,
             At(anchor.AddDays(-88), 10), At(anchor.AddDays(-20), 14));
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedReportsAsync(CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var anchor = clock.Today;
+        var year = anchor.Year;
+
+        DateTimeOffset At(DateOnly date, int hour = 9) =>
+            new(date.ToDateTime(new TimeOnly(hour, 0)), TimeSpan.Zero);
+
+        KpiDefinition AddKpi(
+            int sequence,
+            string name,
+            string category,
+            string? description,
+            string metric,
+            TargetDirection direction,
+            decimal? target,
+            DateTimeOffset createdAt,
+            DateTimeOffset? archivedAt = null)
+        {
+            var kpi = KpiDefinition.Create($"KPI-{year:0000}-{sequence:0000}", name, category,
+                description, metric, direction, target);
+            kpi.CreatedAt = createdAt;
+            kpi.ModifiedAt = createdAt;
+            if (archivedAt.HasValue)
+            {
+                kpi.Archive(archivedAt.Value);
+                kpi.ModifiedAt = archivedAt.Value;
+            }
+            db.ReportKpis.Add(kpi);
+            return kpi;
+        }
+
+        SavedReportView AddView(
+            int sequence,
+            string name,
+            string? description,
+            string dataset,
+            string owner,
+            bool isShared,
+            DateTimeOffset createdAt,
+            DateTimeOffset? archivedAt = null)
+        {
+            var view = SavedReportView.Create($"RPT-{year:0000}-{sequence:0000}", name, description,
+                dataset, owner, isShared);
+            view.CreatedAt = createdAt;
+            view.ModifiedAt = createdAt;
+            if (archivedAt.HasValue)
+            {
+                view.Archive(archivedAt.Value);
+                view.ModifiedAt = archivedAt.Value;
+            }
+            db.SavedReportViews.Add(view);
+            return view;
+        }
+
+        ReportSchedule AddSchedule(
+            int sequence,
+            string name,
+            string dataset,
+            ExportFormat format,
+            ScheduleFrequency frequency,
+            string recipients,
+            DateTimeOffset createdAt,
+            DateTimeOffset? nextRunAt,
+            bool paused = false)
+        {
+            var schedule = ReportSchedule.Create($"EXP-{year:0000}-{sequence:0000}", name, dataset,
+                format, frequency, recipients, createdAt);
+            schedule.CreatedAt = createdAt;
+            schedule.ModifiedAt = createdAt;
+            schedule.NextRunAt = nextRunAt;
+            if (paused) schedule.Pause();
+            db.ReportSchedules.Add(schedule);
+            return schedule;
+        }
+
+        DateTimeOffset CurrentRun(int slot) =>
+            At(anchor.AddDays(-Math.Min(slot, anchor.Day - 1)), 9 - slot);
+
+        DateTimeOffset PreviousRun(int slot) =>
+            new(anchor.AddMonths(-1).ToDateTime(new TimeOnly(5 - slot, 0)), TimeSpan.Zero);
+
+        void AddRun(ReportSchedule schedule, int rowCount, DateTimeOffset runAt)
+        {
+            var run = ReportRun.Capture(schedule, rowCount, runAt, "Scheduler");
+            run.CreatedAt = runAt;
+            run.ModifiedAt = runAt;
+            db.ReportRuns.Add(run);
+        }
+
+        // Ten KPIs: eight active (five on track, three off track) and two archived.
+        AddKpi(1, "Contracted sales value", "Sales",
+            "Value of active sale contracts across all developments.",
+            "sales.contract_value", TargetDirection.HigherIsBetter, 300000m,
+            At(anchor.AddDays(-120), 9));
+        AddKpi(2, "Collections outstanding", "Finance",
+            "Unpaid balance across all contract instalments.",
+            "sales.collections_outstanding", TargetDirection.LowerIsBetter, 250000m,
+            At(anchor.AddDays(-118), 9));
+        AddKpi(3, "Plots sold", "Sales",
+            "Plots marked as sold across active developments.",
+            "properties.plots_sold", TargetDirection.HigherIsBetter, 4m,
+            At(anchor.AddDays(-115), 9));
+        AddKpi(4, "CSAT average", "Customer",
+            "Average customer satisfaction rating from resolved tickets.",
+            "helpdesk.csat_average", TargetDirection.HigherIsBetter, 4.0m,
+            At(anchor.AddDays(-112), 9));
+        AddKpi(5, "Attributed campaign revenue", "Marketing",
+            "Attributed revenue across all marketing campaigns.",
+            "marketing.attributed_revenue", TargetDirection.HigherIsBetter, 900000000m,
+            At(anchor.AddDays(-110), 9));
+        AddKpi(6, "Overdue collections", "Finance",
+            "Instalment balance that is past its due date.",
+            "sales.collections_overdue", TargetDirection.LowerIsBetter, 10000m,
+            At(anchor.AddDays(-108), 9));
+        AddKpi(7, "Open tickets", "Customer",
+            "Tickets that are new, in progress or pending.",
+            "helpdesk.open_tickets", TargetDirection.LowerIsBetter, 5m,
+            At(anchor.AddDays(-106), 9));
+        AddKpi(8, "SLA compliance rate", "Customer",
+            "Share of responded or resolved tickets that met the resolution target.",
+            "helpdesk.sla_compliance", TargetDirection.HigherIsBetter, 90m,
+            At(anchor.AddDays(-104), 9));
+        AddKpi(9, "Active projects", "Operations",
+            "Projects currently in flight across the estate.",
+            "workspace.active_projects", TargetDirection.HigherIsBetter, 3m,
+            At(anchor.AddDays(-100), 9), At(anchor.AddDays(-20), 15));
+        AddKpi(10, "Active headcount", "People",
+            "Employees in active status.",
+            "hr.headcount", TargetDirection.HigherIsBetter, 12m,
+            At(anchor.AddDays(-98), 9), At(anchor.AddDays(-18), 15));
+
+        // Six saved views: four active (three shared) and two archived (one shared).
+        AddView(1, "Sales contracts",
+            "All active sale contracts with customer, development, status and value.",
+            "sales-contracts", "Rehama Mwangi", true, At(anchor.AddDays(-80), 9));
+        AddView(2, "Collections ageing watchlist",
+            "Instalment balances ordered by due date so overdue debt is chased first.",
+            "collections-ageing", "Grace Kimaro", true, At(anchor.AddDays(-74), 9));
+        AddView(3, "Open help desk SLA",
+            "Open support tickets with priority, ownership and SLA state.",
+            "helpdesk-sla", "Neema Kessy", false, At(anchor.AddDays(-68), 9));
+        AddView(4, "Campaign performance summary",
+            "Campaign budgets, spend, leads and attributed revenue.",
+            "marketing-performance", "Zawadi Mwakyusa", true, At(anchor.AddDays(-62), 9));
+        AddView(5, "Asset register extract",
+            "Fixed-asset register with location, custodian and purchase cost.",
+            "asset-register", "Juma Mwakalinga", true, At(anchor.AddDays(-50), 9),
+            At(anchor.AddDays(-12), 15));
+        AddView(6, "Workspace delivery tracker",
+            "Project delivery status with open task and snag counts.",
+            "workspace-delivery", "Baraka Mwita", false, At(anchor.AddDays(-44), 9),
+            At(anchor.AddDays(-9), 15));
+
+        // Four schedules: three active and one paused.
+        var s1 = AddSchedule(1, "Daily SLA breach digest", "helpdesk-sla", ExportFormat.Csv,
+            ScheduleFrequency.Daily, "neema.kessy@rems.local, daniel.otieno@rems.local",
+            At(anchor.AddDays(-45), 9), now.AddDays(1));
+        var s2 = AddSchedule(2, "Weekly collections ageing", "collections-ageing", ExportFormat.Excel,
+            ScheduleFrequency.Weekly, "grace.kimaro@rems.local, finance@rems.local",
+            At(anchor.AddDays(-60), 9), now.AddDays(3));
+        var s3 = AddSchedule(3, "Monthly board pack extract", "sales-contracts", ExportFormat.Excel,
+            ScheduleFrequency.Monthly, "board@rems.local, sofia.mwangi@rems.local",
+            At(anchor.AddDays(-90), 9), now.AddMonths(1));
+        var s4 = AddSchedule(4, "Paused campaign review", "marketing-performance", ExportFormat.Csv,
+            ScheduleFrequency.Weekly, "zawadi.mwakyusa@rems.local",
+            At(anchor.AddDays(-30), 9), null, paused: true);
+
+        // Nine runs: seven in the current month and two in the previous month.
+        AddRun(s1, 12, CurrentRun(0));
+        AddRun(s1, 12, CurrentRun(1));
+        AddRun(s1, 11, CurrentRun(2));
+        AddRun(s1, 11, CurrentRun(3));
+        AddRun(s2, 54, CurrentRun(4));
+        AddRun(s3, 3, CurrentRun(5));
+        AddRun(s4, 10, CurrentRun(6));
+        AddRun(s2, 52, PreviousRun(0));
+        AddRun(s3, 2, PreviousRun(1));
+
+        s1.LastRunAt = CurrentRun(0);
+        s2.LastRunAt = CurrentRun(4);
+        s3.LastRunAt = CurrentRun(5);
+        s4.LastRunAt = CurrentRun(6);
 
         await db.SaveChangesAsync(ct);
     }

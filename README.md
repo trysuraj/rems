@@ -4,13 +4,13 @@ A working, modular real-estate platform built with **ASP.NET Core Web API (.NET 
 standalone **Blazor WebAssembly** client. The product name, theme, roles, permissions and
 per-user module access are configuration, not code.
 
-The repository currently implements sixteen full business modules — **Properties**, **CRM**,
+The repository currently implements seventeen full business modules — **Properties**, **CRM**,
 **Customers**, **Sales / Revenue Operations**, **Accounting**, **Procurement**, **Inventory**,
 **Investment**, **Budgeting**, **Assets**, **People / HR**, **Documents**, **Messaging**,
-**Marketing**, **Workspace** and **Help Desk** — plus the **Administration** core (users, roles,
-permissions, branding, audit). The remaining two modules (Reports and Settings) exist in the
-module catalogue, permission catalogue and navigation, and are routed to a roadmap screen until
-they are built.
+**Marketing**, **Workspace**, **Help Desk** and **Reports** — plus the **Administration** core
+(users, roles, permissions, branding, audit). The remaining module (Settings) exists in the
+module catalogue, permission catalogue and navigation, and is routed to a roadmap screen until
+it is built.
 
 The full business requirements document is in [`docs/BRD.md`](docs/BRD.md).
 
@@ -37,9 +37,9 @@ dotnet run --launch-profile http
 
 On first start the API applies EF Core migrations and seeds the module catalogue, permissions,
 roles, branding, demo users and demo estate, CRM, customer, sales, accounting, procurement,
-inventory, investment, budgeting, asset, people, document, messaging, marketing, workspace and
-help desk data. The seeder is idempotent and removes obsolete permission codes it previously
-seeded.
+inventory, investment, budgeting, asset, people, document, messaging, marketing, workspace,
+help desk and reports data. The seeder is idempotent and removes obsolete permission codes it
+previously seeded.
 
 ### Run the client
 
@@ -75,6 +75,7 @@ Demo accounts use the password **`Admin#12345`** unless the table states otherwi
 | `marketing@rems.local` | Marketing Officer | `marketing` |
 | `workspace@rems.local` | Workspace Manager | `workspace` |
 | `helpdesk@rems.local` | Help Desk Manager | `helpdesk` |
+| `reports@rems.local` | Reports Analyst | `reports` |
 | `care@rems.local` | Sales Representative (module-scoped) | `customers` only — password **`Care#12345`** |
 
 Sign in as `sales@rems.local` to see the revenue desk: Properties, CRM and Sales appear, while
@@ -122,15 +123,21 @@ also role-rich, and `estate@rems.local` sees the same Workspace tools alongside 
 `helpdesk@rems.local` (Neema Kessy, Help Desk Manager) is the service desk: only Help Desk appears
 in navigation, so the manager can log and run tickets through their lifecycle, maintain the
 knowledge base and record customer satisfaction while marketing, messaging and other module APIs
-return **403**. The home dashboard priority is Marketing, then Workspace, then Help Desk; everyone
-else keeps the generic platform dashboard.
+return **403**.
+
+`reports@rems.local` (Rehama Mwangi, Reports Analyst) is the reporting desk: only Reports appears
+in navigation, so the analyst can maintain the KPI library, preview and export saved views,
+schedule exports and inspect run history while help desk, workspace and other module APIs return
+**403**. The home dashboard priority is Marketing, then Workspace, then Help Desk, then Reports;
+everyone else keeps the generic platform dashboard.
 
 The seeder also creates six demo customers (individuals and a company), KYC documents,
 interactions, a linked reservation and a converted CRM lead so the 360° view has real data. It
 also seeds five marketing audiences and ten campaigns across completed, active, scheduled, draft
 and cancelled states, six workspace projects, fourteen tasks, twelve snags and eight site diaries
-across active, planned, on-hold, completed and cancelled work, and twelve support tickets, eight
-knowledge articles and four customer satisfaction responses for the help desk.
+across active, planned, on-hold, completed and cancelled work, twelve support tickets, eight
+knowledge articles and four customer satisfaction responses for the help desk, and ten KPIs, six
+saved views, four schedules and nine captured runs for reports.
 
 ---
 
@@ -166,6 +173,7 @@ rems/
 │  ├─ Rems.Modules.Marketing/     # audiences, campaigns, lifecycle workflow, attribution, dashboard
 │  ├─ Rems.Modules.Workspace/     # projects, tasks, snags, site diaries, lifecycle workflow, dashboard
 │  ├─ Rems.Modules.HelpDesk/      # tickets, SLA tracking, knowledge base, CSAT, help desk dashboard
+│  ├─ Rems.Modules.Reports/       # KPI library, saved views, datasets, scheduled exports, run history, dashboard
 │  ├─ Rems.Api/                   # minimal API host, JWT, CORS, OpenAPI/Scalar, exception mapping
 │  └─ Rems.Web/                   # Blazor WASM UI, design system, pages, API client
 └─ tests/
@@ -176,7 +184,7 @@ rems/
 ### Dependency direction
 
 ```
-SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing, Workspace, Help Desk)
+SharedKernel  ←  Core  ←  Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing, Workspace, Help Desk, Reports)
                      ↑
                 Infrastructure
                      ↑
@@ -631,6 +639,58 @@ module-assignment policy. The client applies the colours at runtime through CSS 
   responses; closed ticket `TKT-2026-0011` is left without feedback so CSAT recording can be
   demonstrated
 
+### Reports (`/reports`, schema `reports`)
+
+- KPI library (`KPI-YYYY-####`): each KPI tracks one of sixteen catalogue metrics (contracted
+  sales value, collections outstanding, overdue collections, open pipeline value, plots sold,
+  available plots, active customers, open tickets, SLA compliance rate, CSAT average, open snags,
+  active projects, attributed campaign revenue, asset register cost, leads won, active headcount)
+  with a name (at most 120), category (`Sales`, `Finance`, `Operations`, `Customer`, `Marketing`,
+  `People`), direction (`HigherIsBetter`, `LowerIsBetter`), optional target of zero or more and a
+  description (at most 400); health is evaluated live as `On track`, `Off track` or `No target`
+- KPI lifecycle `Active ⇄ Archived`; archive records the timestamp and locks editing
+  (`reports.kpi.locked`, "Archived KPIs must be reactivated before editing."), reactivate clears it
+- Saved views (`RPT-YYYY-####`): a named reusable view over one of six whitelisted datasets
+  (`sales-contracts`, `collections-ageing`, `helpdesk-sla`, `workspace-delivery`,
+  `marketing-performance`, `asset-register`) with description (at most 400), owner (at most 120)
+  and a shared flag; lifecycle `Active ⇄ Archived`, archived views are locked from editing and
+  must be restored first
+- Live evaluation runs parameterised, read-only SQL through Dapper (`ISqlConnectionFactory`)
+  against the owning module tables; callers pass catalogue metric or dataset codes, never SQL,
+  and Reports references no other module assembly
+- Saved view result returns live columns and rows; the UI previews the first 25 rows; CSV and
+  Excel exports are built in-house (`System.IO.Compression`, no spreadsheet package) and
+  download as `RPT-YYYY-####-dataset-yyyyMMdd.csv` / `.xlsx` via an exposed
+  `Content-Disposition` header
+- Schedules (`EXP-YYYY-####`): dataset export with format (`Csv`, `Excel`), frequency (`Daily`,
+  `Weekly`, `Monthly`) and recipients (one or more valid email addresses separated by commas or
+  semicolons, at most 400 characters, normalised to comma-space); lifecycle `Active ⇄ Paused`,
+  with `NextRunAt` computed from now plus the frequency on creation and resume, cleared on pause
+  and recomputed on edit only when an active schedule changes frequency
+- Running a schedule evaluates the dataset row count, captures an immutable `ReportRun` snapshot
+  (schedule number and name, dataset, format, frequency, recipients, row count, run time and
+  triggered-by), updates `LastRunAt` and returns the run; capture and history are complete, while
+  email delivery dispatch is deferred
+- Run history lists immutable snapshots newest first with search and schedule filter and a
+  read-only detail modal
+- Dashboard: live totals for KPIs (total, active, archived, on track, off track, no target),
+  saved views (total, active, archived, shared), schedules (total, active, paused) and runs
+  (total, this month), a donut/bar/line split of KPIs by category, KPI health, schedules by
+  frequency and runs by month (line-first), priority KPIs (five active KPIs, off-track first,
+  then no target, then name) and recent runs (five)
+- Tabbed UI: Overview, KPI library, Saved views, Schedules and Run history, with single-line
+  search and category/status, dataset/status, frequency/status or schedule filters, five-column
+  tables with a View action and no horizontal scroll, detail modals with lifecycle actions,
+  result preview, CSV/Excel download, run-now and View runs shortcuts, and browser/server
+  validation on create and edit forms
+- Permissions are split per sub-area: `reports.kpis.*` (read, create, update, archive,
+  reactivate), `reports.views.*` (read, create, update, archive, restore, export),
+  `reports.schedules.*` (read, create, update, pause, resume, run), `reports.runs.read` and
+  `reports.dashboard.read`
+- Seeded demo data: ten KPIs (eight active with five on track and three off track; two
+  archived), six saved views (four active and two archived; four shared), four schedules (three
+  active and one paused) and nine captured runs (seven in December 2026 and two in November 2026)
+
 ### Role-aware home dashboard
 
 The `/` home dashboard is tailored to role accounts instead of showing a sparse generic page:
@@ -646,15 +706,19 @@ The `/` home dashboard is tailored to role accounts instead of showing a sparse 
   the help desk view: four stat cards in one row (open tickets, open SLA breaches, published
   articles, CSAT score), status, priority, monthly volume and CSAT rating charts, recent and
   priority ticket tables, and latest activity
+- Accounts without Marketing, Workspace or Help Desk that have Reports and
+  `reports.dashboard.read` get the reports view: four stat cards in one row (active KPIs, saved
+  views, active schedules, runs this month), KPI category, KPI health, schedule frequency and
+  runs-by-month charts (the last line-first), priority KPI and recent run tables, and latest
+  activity
 - Every other account keeps the existing generic dashboard; stat cards always sit four per row
 
 ### Module catalogue
 
 `core`, `properties`, `crm`, `customers`, `sales`, `accounting`, `procurement`, `inventory`,
 `investment`, `budgeting`, `assets`, `hr`, `documents`, `messaging`, `marketing`, `workspace`,
-`helpdesk`, `reports`, `settings` — 19 modules in total. Sixteen business modules plus the core
-are implemented; the other two (Reports and Settings) are visible only when granted and lead to a
-roadmap screen.
+`helpdesk`, `reports`, `settings` — 19 modules in total. Seventeen business modules plus the core
+are implemented; Settings is visible only when granted and leads to a roadmap screen.
 
 ---
 
@@ -685,6 +749,7 @@ roadmap screen.
 | Marketing | `/api/v1/marketing/dashboard`, `/audiences`, `/audiences/options`, `/audiences/{id}`, `/audiences/{id}/status`, `/campaigns`, `/campaigns/{id}`, `/campaigns/{id}/schedule`, `/campaigns/{id}/start`, `/campaigns/{id}/complete`, `/campaigns/{id}/cancel`, `/campaigns/{id}/results` |
 | Workspace | `/api/v1/workspace/dashboard`, `/projects`, `/projects/options`, `/projects/{id}`, `/projects/{id}/activate`, `/hold`, `/resume`, `/complete`, `/cancel`, `/tasks`, `/tasks/{id}`, `/tasks/{id}/start`, `/block`, `/unblock`, `/complete`, `/reopen`, `/snags`, `/snags/{id}`, `/snags/{id}/start`, `/resolve`, `/close`, `/reopen`, `/diaries`, `/diaries/{id}` |
 | Help Desk | `/api/v1/helpdesk/dashboard`, `/tickets`, `/tickets/{id}`, `/tickets/{id}/start`, `/pend`, `/resume`, `/resolve`, `/close`, `/reopen`, `/cancel`, `/knowledge`, `/knowledge/{id}`, `/knowledge/{id}/publish`, `/archive`, `/csat`, `/csat/eligible-tickets` |
+| Reports | `/api/v1/reports/dashboard`, `/kpis/catalog`, `/kpis`, `/kpis/{id}`, `/kpis/{id}/archive`, `/reactivate`, `/datasets`, `/views`, `/views/{id}`, `/views/{id}/archive`, `/restore`, `/result`, `/export?format=csv|excel`, `/schedules`, `/schedules/{id}`, `/schedules/{id}/pause`, `/resume`, `/run`, `/runs`, `/runs/{id}` |
 
 All list endpoints are paginated (`page`, `pageSize`, `search`, module-specific filters).
 
@@ -730,6 +795,11 @@ start/pend/resume/resolve/close/reopen/cancel guards, pending reason and resolut
 priority change recalculating SLA deadlines only on open tickets, derived SLA states including
 met/breached/on-track/cancelled, article publish/archive/republish and archived edit lock, CSAT
 rating/comment/submitted-by validation, one response per ticket and resolved/closed-only rule),
+reports KPI, saved view, schedule and run invariants (number format, field limits, category,
+metric, dataset, direction, target, recipient email and format validation, derived KPI health by
+target direction, active/archived lifecycle and edit locks on archived KPIs and views, schedule
+next-run computation on create, resume and frequency change, pause clearing the next run,
+immutable run snapshot capture and row-count/triggered-by limits),
 and EF Core aggregate-child tracking (new status-history, reservation-extension, KYC, instalment,
 purchase-order-line, receipt-line and message-delivery-event rows are inserted, never updated). The architecture tests enforce:
 
@@ -783,8 +853,8 @@ current key is committed only so the demo runs out of the box.
 - **Multitenancy is out of scope** for this phase; the data model is single-organisation.
 - One shared `RemsDbContext` is used; module schemas keep boundaries enforceable and a split
   into per-module contexts remains possible without changing handlers.
-- Two catalogue modules (Reports and Settings) are planned, not built. They are navigable to a
-  roadmap page and their permissions can already be granted.
+- One catalogue module (Settings) is planned, not built. It is navigable to a roadmap page and
+  its permissions can already be granted.
 - Automated instalment invoicing from sales contracts, revenue-recognition schedules, the
   configurable approval engine, contract amendments, cancellations/refunds, document
   generation/e-signature, bank reconciliation, title transfer, handover and commissions are
@@ -825,6 +895,9 @@ current key is committed only so the demo runs out of the box.
   feedback analytics, and automated CSAT survey dispatch are deliberately deferred; the ticket
   lifecycle with SLA tracking, knowledge base, manual CSAT capture and help desk dashboard are
   complete.
+- Board pack assembly, email delivery of scheduled exports, a custom query builder and
+  additional ageing/variance datasets are deliberately deferred; the live KPI library, saved
+  views with CSV/Excel export, scheduled export capture and run history are complete.
 - No git history is included; the repository is a plain working tree.
 
 ---
