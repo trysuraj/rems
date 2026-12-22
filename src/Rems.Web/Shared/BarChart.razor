@@ -183,7 +183,7 @@
 
         if (!string.IsNullOrEmpty(Polyline))
         {
-            sb.Append($"<polyline class=\"line-path\" points=\"{Polyline}\" />");
+            sb.Append($"<polyline class=\"line-path\" pathLength=\"1\" points=\"{Polyline}\" />");
         }
 
         foreach (var point in LinePoints)
