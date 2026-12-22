@@ -16,6 +16,7 @@ using Rems.Modules.Marketing.Domain;
 using Rems.Modules.Workspace.Domain;
 using Rems.Modules.HelpDesk.Domain;
 using Rems.Modules.Reports.Domain;
+using Rems.Modules.Settings.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -133,6 +134,12 @@ public sealed class RemsDbContext(
     public DbSet<ReportSchedule> ReportSchedules => Set<ReportSchedule>();
     public DbSet<ReportRun> ReportRuns => Set<ReportRun>();
 
+    public DbSet<LookupSet> LookupSets => Set<LookupSet>();
+    public DbSet<LookupOption> LookupOptions => Set<LookupOption>();
+    public DbSet<NumberSequence> NumberSequences => Set<NumberSequence>();
+    public DbSet<CustomField> CustomFields => Set<CustomField>();
+    public DbSet<LocaleSetting> LocaleSettings => Set<LocaleSetting>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -157,6 +164,7 @@ public sealed class RemsDbContext(
         ConfigureWorkspace(modelBuilder);
         ConfigureHelpDesk(modelBuilder);
         ConfigureReports(modelBuilder);
+        ConfigureSettings(modelBuilder);
 
         ApplySoftDeleteAndConcurrency(modelBuilder);
     }
@@ -1687,6 +1695,86 @@ public sealed class RemsDbContext(
             e.HasIndex(x => x.ScheduleId);
             e.HasOne<ReportSchedule>().WithMany()
                 .HasForeignKey(x => x.ScheduleId).OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigureSettings(ModelBuilder b)
+    {
+        b.Entity<LookupSet>(e =>
+        {
+            e.ToTable("LookupSets", "settings");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(LookupSet.MaxCodeLength).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(LookupSet.MaxNameLength).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(LookupSet.MaxDescriptionLength);
+            e.Property(x => x.Module).HasMaxLength(LookupSet.MaxModuleLength).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Module);
+            e.HasMany(x => x.Options).WithOne()
+                .HasForeignKey(o => o.SetId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<LookupOption>(e =>
+        {
+            e.ToTable("LookupOptions", "settings");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(LookupSet.MaxOptionCodeLength).IsRequired();
+            e.Property(x => x.Label).HasMaxLength(LookupSet.MaxOptionLabelLength).IsRequired();
+            e.HasIndex(x => new { x.SetId, x.Code }).IsUnique();
+        });
+
+        b.Entity<NumberSequence>(e =>
+        {
+            e.ToTable("NumberSequences", "settings");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(NumberSequence.MaxCodeLength).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(NumberSequence.MaxNameLength).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(NumberSequence.MaxDescriptionLength);
+            e.Property(x => x.Module).HasMaxLength(NumberSequence.MaxModuleLength).IsRequired();
+            e.Property(x => x.Pattern).HasMaxLength(NumberPattern.MaxLength).IsRequired();
+            e.Property(x => x.ResetPolicy).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.Module);
+        });
+
+        b.Entity<CustomField>(e =>
+        {
+            e.ToTable("CustomFields", "settings");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.EntityType).HasMaxLength(CustomField.MaxEntityLength).IsRequired();
+            e.Property(x => x.FieldCode).HasMaxLength(CustomField.MaxFieldCodeLength).IsRequired();
+            e.Property(x => x.Label).HasMaxLength(CustomField.MaxLabelLength).IsRequired();
+            e.Property(x => x.DataType).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(CustomField.MaxDescriptionLength);
+            e.Property(x => x.OptionsText).HasMaxLength(CustomField.MaxOptionsTextLength);
+            e.Property(x => x.DefaultValue).HasMaxLength(CustomField.MaxDefaultLength);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.HasIndex(x => new { x.EntityType, x.FieldCode }).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.DataType);
+        });
+
+        b.Entity<LocaleSetting>(e =>
+        {
+            e.ToTable("Locales", "settings");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(LocaleSetting.MaxCodeLength).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(LocaleSetting.MaxNameLength).IsRequired();
+            e.Property(x => x.NativeName).HasMaxLength(LocaleSetting.MaxNativeNameLength).IsRequired();
+            e.Property(x => x.DateFormat).HasMaxLength(LocaleSetting.MaxDateFormatLength).IsRequired();
+            e.Property(x => x.CurrencyCode).HasMaxLength(LocaleSetting.MaxCurrencyLength).IsRequired();
+            e.Property(x => x.TimeZone).HasMaxLength(LocaleSetting.MaxTimeZoneLength).IsRequired();
+            e.Property(x => x.DecimalSeparator).HasMaxLength(LocaleSetting.MaxSeparatorLength).IsRequired();
+            e.Property(x => x.ThousandSeparator).HasMaxLength(LocaleSetting.MaxSeparatorLength).IsRequired();
+            e.Property(x => x.Direction).HasConversion<string>().HasMaxLength(8).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasIndex(x => x.IsDefault).IsUnique().HasFilter("[IsDefault] = 1");
+            e.HasIndex(x => x.Status);
         });
     }
 

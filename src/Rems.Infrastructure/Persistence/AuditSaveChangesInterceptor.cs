@@ -174,6 +174,7 @@ public sealed class AuditSaveChangesInterceptor(ICurrentUser currentUser, IClock
         if (ns.Contains(".Customers", StringComparison.OrdinalIgnoreCase)) return "customers";
         if (ns.Contains(".Sales", StringComparison.OrdinalIgnoreCase)) return "sales";
         if (ns.Contains(".Reports", StringComparison.OrdinalIgnoreCase)) return "reports";
+        if (ns.Contains(".Settings", StringComparison.OrdinalIgnoreCase)) return "settings";
         return "core";
     }
 }

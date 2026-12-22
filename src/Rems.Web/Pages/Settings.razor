@@ -1,0 +1,2587 @@
+@page "/settings"
+@attribute [Authorize]
+@inject AppState State
+@inject ApiClient Api
+
+<PageTitle>Settings</PageTitle>
+
+<div class="page">
+    <PageHeader Title="Settings"
+                Subtitle="Lookup lists, number sequences, custom fields and localisation.">
+        <Actions>
+            @if (!_forbidden)
+            {
+                @if (_tab == "lookups" && State.Can("settings.lookups.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenCreateLookupForm">
+                        <AppIcon Name="plus" Size="16" /> New lookup set
+                    </button>
+                }
+                else if (_tab == "sequences" && State.Can("settings.sequences.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenCreateSequenceForm">
+                        <AppIcon Name="plus" Size="16" /> New sequence
+                    </button>
+                }
+                else if (_tab == "fields" && State.Can("settings.fields.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenCreateFieldForm">
+                        <AppIcon Name="plus" Size="16" /> New custom field
+                    </button>
+                }
+                else if (_tab == "locales" && State.Can("settings.locales.create"))
+                {
+                    <button class="btn btn-primary" @onclick="OpenCreateLocaleForm">
+                        <AppIcon Name="plus" Size="16" /> New locale
+                    </button>
+                }
+            }
+        </Actions>
+    </PageHeader>
+
+    @if (!_ready)
+    {
+        <div class="card card-pad">
+            <div class="loading-row"><span class="spinner"></span> Loading settings…</div>
+        </div>
+    }
+    else if (_forbidden)
+    {
+        <div class="card empty-card">
+            <span class="empty-icon">403</span>
+            <h1>Settings is not enabled for you</h1>
+            <p>Your account has not been assigned the Settings module. Ask an administrator to grant access.</p>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <div class="tabs" style="margin-bottom:1rem;">
+            @if (CanDashboard)
+            {
+                <button class="tab @(_tab == "overview" ? "active" : "")" @onclick='() => _tab = "overview"'>Overview</button>
+            }
+            @if (CanLookups)
+            {
+                <button class="tab @(_tab == "lookups" ? "active" : "")" @onclick='() => _tab = "lookups"'>Lookups</button>
+            }
+            @if (CanSequences)
+            {
+                <button class="tab @(_tab == "sequences" ? "active" : "")" @onclick='() => _tab = "sequences"'>Sequences</button>
+            }
+            @if (CanFields)
+            {
+                <button class="tab @(_tab == "fields" ? "active" : "")" @onclick='() => _tab = "fields"'>Custom fields</button>
+            }
+            @if (CanLocales)
+            {
+                <button class="tab @(_tab == "locales" ? "active" : "")" @onclick='() => _tab = "locales"'>Localisation</button>
+            }
+        </div>
+
+        @if (!AnyTab)
+        {
+            <div class="card empty-card">
+                <span class="empty-icon"><AppIcon Name="gear" Size="26" /></span>
+                <h2>No settings permissions assigned</h2>
+                <p>Your account has the Settings module but none of its permissions. Ask an administrator to grant access to lookups, sequences, custom fields, localisation or the overview.</p>
+            </div>
+        }
+        else if (_tab == "overview")
+        {
+            @if (_dashboard is null)
+            {
+                <div class="loading-row"><span class="spinner"></span> Loading settings overview…</div>
+            }
+            else
+            {
+                <div class="stat-grid settings-stat-grid">
+                    <StatCard Label="Active lookup sets" Value="@_dashboard.ActiveLookupSets.ToString("N0")"
+                              Icon="grid" Tone="accent"
+                              Hint="@($"{_dashboard.ArchivedLookupSets} archived · {_dashboard.ActiveLookupOptions} active options")" />
+                    <StatCard Label="Number sequences" Value="@_dashboard.ActiveSequences.ToString("N0")"
+                              Icon="history" Tone="info"
+                              Hint="@($"{_dashboard.ArchivedSequences} archived · {_dashboard.TotalSequences} total")" />
+                    <StatCard Label="Custom fields" Value="@_dashboard.ActiveFields.ToString("N0")"
+                              Icon="sliders" Tone="@(_dashboard.ActiveFields > 0 ? "success" : "info")"
+                              Hint="@($"{_dashboard.ArchivedFields} archived · {_dashboard.RequiredFields} required")" />
+                    <StatCard Label="Active locales" Value="@_dashboard.ActiveLocales.ToString("N0")"
+                              Icon="settings" Tone="success"
+                              Hint="@($"{_dashboard.ArchivedLocales} archived · {_dashboard.RtlLocales} RTL · default {OrDash(_dashboard.DefaultLocale)}")" />
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Lookup sets by module</h2>
+                                <p>Active lookup lists attached to each module.</p>
+                            </div>
+                            <span class="pill">@_dashboard.ActiveLookupSets active sets</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.ActiveLookupSets > 0)
+                            {
+                                <DonutChart Points="LookupModulePoints" CenterValue="@_dashboard.ActiveLookupSets.ToString("N0")"
+                                            CenterLabel="active" AriaLabel="Lookup sets by module" />
+                            }
+                            else
+                            {
+                                <p class="muted small">No active lookup sets have been defined yet.</p>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Custom fields by data type</h2>
+                                <p>Active custom fields grouped by their value type.</p>
+                            </div>
+                            <span class="pill">@_dashboard.ActiveFields active fields</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.ActiveFields > 0)
+                            {
+                                <DonutChart Points="FieldTypePoints" CenterValue="@_dashboard.ActiveFields.ToString("N0")"
+                                            CenterLabel="active" AriaLabel="Custom fields by data type" />
+                            }
+                            else
+                            {
+                                <p class="muted small">No active custom fields have been defined yet.</p>
+                            }
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Sequences by reset policy</h2>
+                                <p>How active number sequences restart their counter.</p>
+                            </div>
+                            <span class="pill">@_dashboard.ActiveSequences active sequences</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.ActiveSequences > 0)
+                            {
+                                <DonutChart Points="SequencePolicyPoints" CenterValue="@_dashboard.ActiveSequences.ToString("N0")"
+                                            CenterLabel="active" AriaLabel="Sequences by reset policy" />
+                            }
+                            else
+                            {
+                                <p class="muted small">No active number sequences have been defined yet.</p>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card chart-card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Locales by text direction</h2>
+                                <p>Active locales grouped by left-to-right or right-to-left layout.</p>
+                            </div>
+                            <span class="pill">@_dashboard.ActiveLocales active locales</span>
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.ActiveLocales > 0)
+                            {
+                                <DonutChart Points="LocaleDirectionPoints" CenterValue="@_dashboard.ActiveLocales.ToString("N0")"
+                                            CenterLabel="active" AriaLabel="Locales by direction" />
+                            }
+                            else
+                            {
+                                <p class="muted small">No active locales have been defined yet.</p>
+                            }
+                        </div>
+                    </section>
+                </div>
+
+                <div class="dash-grid">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Featured lookup sets</h2>
+                                <p>Active sets with the most options configured.</p>
+                            </div>
+                            @if (CanLookups)
+                            {
+                                <button class="btn btn-ghost btn-sm" @onclick='() => _tab = "lookups"'>View all</button>
+                            }
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.FeaturedLookupSets.Count == 0)
+                            {
+                                <p class="muted small">No active lookup sets have been defined yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table settings-mini settings-mini-list">
+                                    <thead><tr><th>Lookup set</th><th>Options</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var set in _dashboard.FeaturedLookupSets)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@set.Name</div>
+                                                    <div class="muted small">@set.Code · @set.ModuleName</div>
+                                                </td>
+                                                <td><span class="badge badge-brand">@set.ActiveOptions / @set.Options active</span></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2>Featured sequences</h2>
+                                <p>Active numbering sequences and their next preview.</p>
+                            </div>
+                            @if (CanSequences)
+                            {
+                                <button class="btn btn-ghost btn-sm" @onclick='() => _tab = "sequences"'>View all</button>
+                            }
+                        </div>
+                        <div class="card-body">
+                            @if (_dashboard.FeaturedSequences.Count == 0)
+                            {
+                                <p class="muted small">No active number sequences have been defined yet.</p>
+                            }
+                            else
+                            {
+                                <table class="mini-table settings-mini settings-mini-list">
+                                    <thead><tr><th>Sequence</th><th>Next preview</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var sequence in _dashboard.FeaturedSequences)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="primary-cell">@sequence.Name</div>
+                                                    <div class="muted small">@sequence.Code · @sequence.ModuleName</div>
+                                                </td>
+                                                <td><span class="badge badge-info">@sequence.Preview</span></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        }
+        else if (_tab == "lookups")
+        {
+            <section class="card">
+                <div class="table-toolbar settings-toolbar">
+                    <input class="search" type="search" placeholder="Search lookup set code, name, module or option…"
+                           @bind="_lookupSearch" @bind:event="oninput" @onkeyup="OnLookupSearchKey" />
+                    <select @bind="_lookupModuleFilter" @bind:after="ApplyLookupFiltersAsync"
+                            aria-label="Filter lookup sets by module">
+                        <option value="">Any module</option>
+                        @foreach (var module in ModuleOptions)
+                        {
+                            <option value="@module.Code">@module.Name</option>
+                        }
+                    </select>
+                    <select @bind="_lookupStatus" @bind:after="ApplyLookupFiltersAsync"
+                            aria-label="Filter lookup sets by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in Statuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                    @if (State.Can("settings.lookups.create"))
+                    {
+                        <button class="btn btn-primary btn-sm settings-new" aria-label="New lookup set"
+                                title="New lookup set" @onclick="OpenCreateLookupForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingLookups)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading lookup sets…</div>
+                }
+                else if (_lookups is null || _lookups.Items.Count == 0)
+                {
+                    <div class="table-empty">No lookup sets match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table settings-table settings-lookups-table">
+                            <thead>
+                                <tr>
+                                    <th>Lookup set</th>
+                                    <th>Module</th>
+                                    <th>Options</th>
+                                    <th>Status</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var set in _lookups.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@set.Name</div>
+                                            <div class="muted small">@set.Code</div>
+                                        </td>
+                                        <td>@set.ModuleName</td>
+                                        <td>
+                                            <div class="settings-cell-value">@set.ActiveOptions active</div>
+                                            <div class="muted small">@set.TotalOptions total</div>
+                                        </td>
+                                        <td><span class="badge @StatusClass(set.Status)">@set.Status</span></td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenLookupDetailAsync(set.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_lookups.Page" TotalPages="_lookups.TotalPages" TotalCount="_lookups.TotalCount"
+                           OnChange="LoadLookups" />
+                }
+            </section>
+        }
+        else if (_tab == "sequences")
+        {
+            <section class="card">
+                <div class="table-toolbar settings-toolbar">
+                    <input class="search" type="search" placeholder="Search sequence code, name, pattern or module…"
+                           @bind="_sequenceSearch" @bind:event="oninput" @onkeyup="OnSequenceSearchKey" />
+                    <select @bind="_sequenceModuleFilter" @bind:after="ApplySequenceFiltersAsync"
+                            aria-label="Filter sequences by module">
+                        <option value="">Any module</option>
+                        @foreach (var module in ModuleOptions)
+                        {
+                            <option value="@module.Code">@module.Name</option>
+                        }
+                    </select>
+                    <select @bind="_sequenceReset" @bind:after="ApplySequenceFiltersAsync"
+                            aria-label="Filter sequences by reset policy">
+                        <option value="">Any reset policy</option>
+                        @foreach (var policy in ResetPolicyOptions)
+                        {
+                            <option value="@policy">@policy</option>
+                        }
+                    </select>
+                    <select @bind="_sequenceStatus" @bind:after="ApplySequenceFiltersAsync"
+                            aria-label="Filter sequences by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in Statuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                    @if (State.Can("settings.sequences.create"))
+                    {
+                        <button class="btn btn-primary btn-sm settings-new" aria-label="New sequence"
+                                title="New sequence" @onclick="OpenCreateSequenceForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingSequences)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading number sequences…</div>
+                }
+                else if (_sequences is null || _sequences.Items.Count == 0)
+                {
+                    <div class="table-empty">No number sequences match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table settings-table settings-sequences-table">
+                            <thead>
+                                <tr>
+                                    <th>Sequence</th>
+                                    <th>Module</th>
+                                    <th>Pattern / preview</th>
+                                    <th>Reset policy</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var sequence in _sequences.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@sequence.Name</div>
+                                            <div class="muted small">@sequence.Code · @sequence.Status</div>
+                                        </td>
+                                        <td>@sequence.ModuleName</td>
+                                        <td>
+                                            <div class="settings-cell-code">@sequence.Pattern</div>
+                                            <div class="muted small">Next: @sequence.Preview</div>
+                                        </td>
+                                        <td>@sequence.ResetPolicy</td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenSequenceDetailAsync(sequence.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_sequences.Page" TotalPages="_sequences.TotalPages" TotalCount="_sequences.TotalCount"
+                           OnChange="LoadSequences" />
+                }
+            </section>
+        }
+        else if (_tab == "fields")
+        {
+            <section class="card">
+                <div class="table-toolbar settings-toolbar">
+                    <input class="search" type="search" placeholder="Search field code, label, entity or option…"
+                           @bind="_fieldSearch" @bind:event="oninput" @onkeyup="OnFieldSearchKey" />
+                    <select @bind="_fieldEntity" @bind:after="ApplyFieldFiltersAsync"
+                            aria-label="Filter custom fields by entity">
+                        <option value="">Any entity</option>
+                        @foreach (var entity in EntityOptions)
+                        {
+                            <option value="@entity">@entity</option>
+                        }
+                    </select>
+                    <select @bind="_fieldDataType" @bind:after="ApplyFieldFiltersAsync"
+                            aria-label="Filter custom fields by data type">
+                        <option value="">Any data type</option>
+                        @foreach (var type in DataTypeOptions)
+                        {
+                            <option value="@type">@type</option>
+                        }
+                    </select>
+                    @if (State.Can("settings.fields.create"))
+                    {
+                        <button class="btn btn-primary btn-sm settings-new" aria-label="New custom field"
+                                title="New custom field" @onclick="OpenCreateFieldForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingFields)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading custom fields…</div>
+                }
+                else if (_fields is null || _fields.Items.Count == 0)
+                {
+                    <div class="table-empty">No custom fields match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table settings-table settings-fields-table">
+                            <thead>
+                                <tr>
+                                    <th>Field</th>
+                                    <th>Data type</th>
+                                    <th>Rules</th>
+                                    <th>Default</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var field in _fields.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">@field.Label</div>
+                                            <div class="muted small">@field.EntityType · @field.FieldCode · @field.Status</div>
+                                        </td>
+                                        <td>@field.DataType</td>
+                                        <td>@FieldRuleSummary(field)</td>
+                                        <td>@FieldDefaultText(field)</td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenFieldDetailAsync(field.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_fields.Page" TotalPages="_fields.TotalPages" TotalCount="_fields.TotalCount"
+                           OnChange="LoadFields" />
+                }
+            </section>
+        }
+        else if (_tab == "locales")
+        {
+            <section class="card">
+                <div class="table-toolbar settings-toolbar">
+                    <input class="search" type="search" placeholder="Search locale code, name, currency or time zone…"
+                           @bind="_localeSearch" @bind:event="oninput" @onkeyup="OnLocaleSearchKey" />
+                    <select @bind="_localeDirection" @bind:after="ApplyLocaleFiltersAsync"
+                            aria-label="Filter locales by direction">
+                        <option value="">Any direction</option>
+                        @foreach (var direction in DirectionOptions)
+                        {
+                            <option value="@direction">@DirectionLabel(direction)</option>
+                        }
+                    </select>
+                    <select @bind="_localeStatus" @bind:after="ApplyLocaleFiltersAsync"
+                            aria-label="Filter locales by status">
+                        <option value="">Any status</option>
+                        @foreach (var status in Statuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                    @if (State.Can("settings.locales.create"))
+                    {
+                        <button class="btn btn-primary btn-sm settings-new" aria-label="New locale"
+                                title="New locale" @onclick="OpenCreateLocaleForm"><AppIcon Name="plus" Size="14" /> New</button>
+                    }
+                </div>
+
+                @if (_loadingLocales)
+                {
+                    <div class="loading-row"><span class="spinner"></span> Loading locales…</div>
+                }
+                else if (_locales is null || _locales.Items.Count == 0)
+                {
+                    <div class="table-empty">No locales match the current filters.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table settings-table settings-locales-table">
+                            <thead>
+                                <tr>
+                                    <th>Locale</th>
+                                    <th>Format</th>
+                                    <th>Currency</th>
+                                    <th>Time zone</th>
+                                    <th class="actions-cell">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var locale in _locales.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="primary-cell">
+                                                @locale.Name
+                                                @if (locale.IsDefault)
+                                                {
+                                                    <span class="badge badge-brand">Default</span>
+                                                }
+                                                <span class="badge @(locale.Direction == "Rtl" ? "badge-warning" : "badge-neutral")">@DirectionShort(locale.Direction)</span>
+                                            </div>
+                                            <div class="muted small">@locale.Code · @locale.Status</div>
+                                        </td>
+                                        <td>
+                                            <div class="settings-cell-code">@locale.DateFormat</div>
+                                            <div class="muted small">@LocaleNumberSample(locale)</div>
+                                        </td>
+                                        <td>@locale.CurrencyCode</td>
+                                        <td>@locale.TimeZone</td>
+                                        <td class="actions-cell">
+                                            <button class="btn btn-ghost btn-sm" @onclick="() => OpenLocaleDetailAsync(locale.Id)">
+                                                <AppIcon Name="eye" Size="14" /> View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <Pager Page="_locales.Page" TotalPages="_locales.TotalPages" TotalCount="_locales.TotalCount"
+                           OnChange="LoadLocales" />
+                }
+            </section>
+        }
+
+        @* ---------- lookup detail ---------- *@
+        @if (_lookupDetail is not null)
+        {
+            <div class="modal-backdrop" @onclick="CloseLookupDetail">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@_lookupDetail.Name</h2>
+                            <p>@_lookupDetail.Code · @_lookupDetail.ModuleName · @_lookupDetail.Status</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseLookupDetail">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+
+                        <div class="detail-grid">
+                            <DetailItem Label="Code" Value="@_lookupDetail.Code" />
+                            <DetailItem Label="Module" Value="@_lookupDetail.ModuleName" />
+                            <DetailItem Label="Options" Value="@($"{_lookupDetail.ActiveOptions} active of {_lookupDetail.TotalOptions}")" />
+                            <DetailItem Label="Status" Value="@_lookupDetail.Status" />
+                            <DetailItem Label="Archived" Value="@Moment(_lookupDetail.ArchivedAt)" />
+                            <DetailItem Label="Updated" Value="@Moment(_lookupDetail.ModifiedAt ?? _lookupDetail.CreatedAt)" />
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(_lookupDetail.Description))
+                        {
+                            <div class="subtle-box" style="margin-top:.9rem;">
+                                <div class="muted small" style="margin-bottom:.35rem;">Description</div>
+                                <div class="small settings-body">@_lookupDetail.Description</div>
+                            </div>
+                        }
+
+                        <div class="settings-options-head">
+                            <h3>Options <span class="pill">@_lookupDetail.ActiveOptions active / @_lookupDetail.TotalOptions total</span></h3>
+                            @if (_lookupDetail.Status == "Active" && State.Can("settings.lookups.update") && !_showAddOption)
+                            {
+                                <button class="btn btn-ghost btn-sm" @onclick="OpenAddOption">
+                                    <AppIcon Name="plus" Size="14" /> Add option
+                                </button>
+                            }
+                        </div>
+
+                        @if (_lookupDetail.Options.Count == 0)
+                        {
+                            <p class="muted small">No options have been added to this lookup set yet.</p>
+                        }
+                        else
+                        {
+                            <table class="mini-table settings-option-table">
+                                <thead>
+                                    <tr><th>Option</th><th>Order</th><th>Status</th><th class="actions-cell">Action</th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var option in _lookupDetail.Options)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <div class="primary-cell">@option.Label</div>
+                                                <div class="muted small">@option.Code</div>
+                                            </td>
+                                            <td>@option.SortOrder</td>
+                                            <td><span class="badge @(option.IsActive ? "badge-success" : "badge-neutral")">@(option.IsActive ? "Active" : "Inactive")</span></td>
+                                            <td class="actions-cell">
+                                                @if (_lookupDetail.Status == "Active" && State.Can("settings.lookups.update"))
+                                                {
+                                                    <button class="btn btn-ghost btn-sm" @onclick="() => StartEditOption(option)">
+                                                        Edit
+                                                    </button>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+
+                        @if (_lookupDetail.Status == "Archived" && State.Can("settings.lookups.update"))
+                        {
+                            <p class="muted small" style="margin-top:.75rem;">Archived lookup sets must be restored before editing or adding options.</p>
+                        }
+
+                        @if (_showAddOption && _lookupDetail.Status == "Active")
+                        {
+                            <div class="subtle-box settings-option-editor">
+                                <div class="settings-editor-title">New option</div>
+                                <div class="form-grid settings-option-grid">
+                                    <label class="field">
+                                        <span>Code</span>
+                                        <input type="text" @bind="_newOption.Code" maxlength="40" placeholder="e.g. PARTNER" />
+                                    </label>
+                                    <label class="field">
+                                        <span>Label</span>
+                                        <input type="text" @bind="_newOption.Label" maxlength="120" placeholder="e.g. Channel partner" />
+                                    </label>
+                                    <label class="field">
+                                        <span>Sort order</span>
+                                        <input type="number" min="0" @bind="_newOption.SortOrder" />
+                                    </label>
+                                    <label class="field settings-check">
+                                        <span>Active</span>
+                                        <input type="checkbox" @bind="_newOption.IsActive" />
+                                    </label>
+                                </div>
+                                <div class="settings-editor-actions">
+                                    <button class="btn btn-ghost btn-sm" @onclick="CloseAddOption" disabled="@_saving">Cancel</button>
+                                    <button class="btn btn-primary btn-sm" @onclick="AddLookupOptionAsync" disabled="@_saving">
+                                        @(_saving ? "Saving…" : "Add option")
+                                    </button>
+                                </div>
+                            </div>
+                        }
+
+                        @if (_editingOptionId is not null && _lookupDetail.Status == "Active")
+                        {
+                            <div class="subtle-box settings-option-editor">
+                                <div class="settings-editor-title">Edit option <span class="muted small">@_editingOptionCode</span></div>
+                                <div class="form-grid settings-option-grid">
+                                    <label class="field">
+                                        <span>Label</span>
+                                        <input type="text" @bind="_optionForm.Label" maxlength="120" />
+                                    </label>
+                                    <label class="field">
+                                        <span>Sort order</span>
+                                        <input type="number" min="0" @bind="_optionForm.SortOrder" />
+                                    </label>
+                                    <label class="field settings-check">
+                                        <span>Active</span>
+                                        <input type="checkbox" @bind="_optionForm.IsActive" />
+                                    </label>
+                                </div>
+                                <div class="settings-editor-actions">
+                                    <button class="btn btn-ghost btn-sm" @onclick="CancelEditOption" disabled="@_saving">Cancel</button>
+                                    <button class="btn btn-primary btn-sm" @onclick="SaveLookupOptionAsync" disabled="@_saving">
+                                        @(_saving ? "Saving…" : "Save option")
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                    <div class="modal-foot settings-modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseLookupDetail">Close</button>
+                        @if (_lookupDetail.Status == "Active" && State.Can("settings.lookups.update"))
+                        {
+                            <button class="btn btn-ghost" @onclick="OpenEditLookupFromDetail" disabled="@_saving">Edit</button>
+                        }
+                        @if (_lookupDetail.Status == "Active" && State.Can("settings.lookups.archive"))
+                        {
+                            <button class="btn btn-danger" @onclick='() => RunLookupActionAsync("archive", "Lookup set archived.", "toast-info")'
+                                    disabled="@_saving">Archive</button>
+                        }
+                        @if (_lookupDetail.Status == "Archived" && State.Can("settings.lookups.restore"))
+                        {
+                            <button class="btn btn-primary" @onclick='() => RunLookupActionAsync("restore", "Lookup set restored.")'
+                                    disabled="@_saving">Restore</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- lookup form ---------- *@
+        @if (_showLookupForm)
+        {
+            <div class="modal-backdrop" @onclick="CloseLookupForm">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@(_editingLookupId is null ? "New lookup set" : "Edit lookup set")</h2>
+                            <p>@(_editingLookupId is null
+                                ? "Create a configurable option list for a module."
+                                : "Update the name, module or description; the code is fixed.")</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseLookupForm">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+                        <div class="form-grid">
+                            <label class="field">
+                                <span>Code</span>
+                                <input type="text" @bind="_lookupForm.Code" maxlength="40" disabled="@(_editingLookupId is not null)"
+                                       placeholder="e.g. LEAD_SOURCE" />
+                            </label>
+                            <label class="field">
+                                <span>Module</span>
+                                <select @bind="_lookupForm.Module">
+                                    <option value="">Select a module…</option>
+                                    @foreach (var module in ModuleOptions)
+                                    {
+                                        <option value="@module.Code">@module.Name</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field span-2">
+                                <span>Name</span>
+                                <input type="text" @bind="_lookupForm.Name" maxlength="100" />
+                            </label>
+                            <label class="field span-2">
+                                <span>Description</span>
+                                <textarea @bind="_lookupForm.Description" maxlength="300" rows="3"
+                                          placeholder="What this list is used for."></textarea>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseLookupForm">Cancel</button>
+                        <button class="btn btn-primary" @onclick="SaveLookupAsync" disabled="@_saving">
+                            @(_saving ? "Saving…" : "Save lookup set")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- sequence detail ---------- *@
+        @if (_sequenceDetail is not null)
+        {
+            <div class="modal-backdrop" @onclick="CloseSequenceDetail">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@_sequenceDetail.Name</h2>
+                            <p>@_sequenceDetail.Code · @_sequenceDetail.ModuleName · @_sequenceDetail.Status</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseSequenceDetail">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+                        <div class="detail-grid">
+                            <DetailItem Label="Code" Value="@_sequenceDetail.Code" />
+                            <DetailItem Label="Module" Value="@_sequenceDetail.ModuleName" />
+                            <DetailItem Label="Pattern" Value="@_sequenceDetail.Pattern" />
+                            <DetailItem Label="Number padding" Value="@($"{_sequenceDetail.Padding} digits")" />
+                            <DetailItem Label="Next number" Value="@_sequenceDetail.NextNumber.ToString("N0")" />
+                            <DetailItem Label="Next preview" Value="@_sequenceDetail.Preview" />
+                            <DetailItem Label="Reset policy" Value="@_sequenceDetail.ResetPolicy" />
+                            <DetailItem Label="Status" Value="@_sequenceDetail.Status" />
+                            <DetailItem Label="Archived" Value="@Moment(_sequenceDetail.ArchivedAt)" />
+                            <DetailItem Label="Updated" Value="@Moment(_sequenceDetail.ModifiedAt ?? _sequenceDetail.CreatedAt)" />
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(_sequenceDetail.Description))
+                        {
+                            <div class="subtle-box" style="margin-top:.9rem;">
+                                <div class="muted small" style="margin-bottom:.35rem;">Description</div>
+                                <div class="small settings-body">@_sequenceDetail.Description</div>
+                            </div>
+                        }
+                        <div class="subtle-box" style="margin-top:.9rem;">
+                            <div class="muted small" style="margin-bottom:.35rem;">Pattern tokens</div>
+                            <div class="small settings-body">Use {YYYY} for the four-digit year, {YY} for the two-digit year, {MM} for the month and exactly one number token such as {####} for the padded counter. The pattern @_sequenceDetail.Pattern currently produces @_sequenceDetail.Preview.</div>
+                        </div>
+                        @if (_sequenceDetail.Status == "Archived" && State.Can("settings.sequences.update"))
+                        {
+                            <p class="muted small" style="margin-top:.75rem;">Archived number sequences must be restored before editing.</p>
+                        }
+                    </div>
+                    <div class="modal-foot settings-modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseSequenceDetail">Close</button>
+                        @if (_sequenceDetail.Status == "Active" && State.Can("settings.sequences.update"))
+                        {
+                            <button class="btn btn-ghost" @onclick="OpenEditSequenceFromDetail" disabled="@_saving">Edit</button>
+                        }
+                        @if (_sequenceDetail.Status == "Active" && State.Can("settings.sequences.archive"))
+                        {
+                            <button class="btn btn-danger" @onclick='() => RunSequenceActionAsync("archive", "Number sequence archived.", "toast-info")'
+                                    disabled="@_saving">Archive</button>
+                        }
+                        @if (_sequenceDetail.Status == "Archived" && State.Can("settings.sequences.restore"))
+                        {
+                            <button class="btn btn-primary" @onclick='() => RunSequenceActionAsync("restore", "Number sequence restored.")'
+                                    disabled="@_saving">Restore</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- sequence form ---------- *@
+        @if (_showSequenceForm)
+        {
+            <div class="modal-backdrop" @onclick="CloseSequenceForm">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@(_editingSequenceId is null ? "New number sequence" : "Edit number sequence")</h2>
+                            <p>@(_editingSequenceId is null
+                                ? "Define a numbering pattern for documents in a module."
+                                : "Update the pattern, next number or reset policy; the code is fixed.")</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseSequenceForm">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+                        <div class="form-grid">
+                            <label class="field">
+                                <span>Code</span>
+                                <input type="text" @bind="_sequenceForm.Code" maxlength="40" disabled="@(_editingSequenceId is not null)"
+                                       placeholder="e.g. QUOTE_NUMBER" />
+                            </label>
+                            <label class="field">
+                                <span>Module</span>
+                                <select @bind="_sequenceForm.Module">
+                                    <option value="">Select a module…</option>
+                                    @foreach (var module in ModuleOptions)
+                                    {
+                                        <option value="@module.Code">@module.Name</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field span-2">
+                                <span>Name</span>
+                                <input type="text" @bind="_sequenceForm.Name" maxlength="100" />
+                            </label>
+                            <label class="field">
+                                <span>Pattern</span>
+                                <input type="text" @bind="_sequenceForm.Pattern" maxlength="40" placeholder="e.g. QT-{YYYY}-{####}" />
+                            </label>
+                            <label class="field">
+                                <span>Next number</span>
+                                <input type="number" min="1" max="999999999" @bind="_sequenceForm.NextNumber" />
+                            </label>
+                            <label class="field">
+                                <span>Reset policy</span>
+                                <select @bind="_sequenceForm.ResetPolicy">
+                                    @foreach (var policy in ResetPolicyOptions)
+                                    {
+                                        <option value="@policy">@policy</option>
+                                    }
+                                </select>
+                            </label>
+                            <div class="field">
+                                <span>Token help</span>
+                                <span class="settings-unit-hint">{YYYY} year · {YY} short year · {MM} month · {####} counter</span>
+                            </div>
+                            <label class="field span-2">
+                                <span>Description</span>
+                                <textarea @bind="_sequenceForm.Description" maxlength="300" rows="3"
+                                          placeholder="Where this sequence is used."></textarea>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseSequenceForm">Cancel</button>
+                        <button class="btn btn-primary" @onclick="SaveSequenceAsync" disabled="@_saving">
+                            @(_saving ? "Saving…" : "Save sequence")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- field detail ---------- *@
+        @if (_fieldDetail is not null)
+        {
+            <div class="modal-backdrop" @onclick="CloseFieldDetail">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@_fieldDetail.Label</h2>
+                            <p>@_fieldDetail.EntityType · @_fieldDetail.FieldCode · @_fieldDetail.DataType · @_fieldDetail.Status</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseFieldDetail">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+                        <div class="detail-grid">
+                            <DetailItem Label="Entity" Value="@_fieldDetail.EntityType" />
+                            <DetailItem Label="Field code" Value="@_fieldDetail.FieldCode" />
+                            <DetailItem Label="Data type" Value="@_fieldDetail.DataType" />
+                            <DetailItem Label="Required" Value="@(_fieldDetail.IsRequired ? "Yes" : "No")" />
+                            <DetailItem Label="Max length" Value="@(_fieldDetail.MaxLength is null ? "Not applicable" : _fieldDetail.MaxLength.Value.ToString("N0"))" />
+                            <DetailItem Label="Sort order" Value="@_fieldDetail.SortOrder.ToString("N0")" />
+                            <DetailItem Label="Default" Value="@FieldDefaultText(_fieldDetail)" />
+                            <DetailItem Label="Status" Value="@_fieldDetail.Status" />
+                            <DetailItem Label="Archived" Value="@Moment(_fieldDetail.ArchivedAt)" />
+                            <DetailItem Label="Updated" Value="@Moment(_fieldDetail.ModifiedAt ?? _fieldDetail.CreatedAt)" />
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(_fieldDetail.Description))
+                        {
+                            <div class="subtle-box" style="margin-top:.9rem;">
+                                <div class="muted small" style="margin-bottom:.35rem;">Description</div>
+                                <div class="small settings-body">@_fieldDetail.Description</div>
+                            </div>
+                        }
+                        @if (_fieldDetail.Options.Count > 0)
+                        {
+                            <div class="subtle-box" style="margin-top:.9rem;">
+                                <div class="muted small" style="margin-bottom:.45rem;">Options</div>
+                                <div class="settings-option-chips">
+                                    @foreach (var option in _fieldDetail.Options)
+                                    {
+                                        <span class="badge @(option == _fieldDetail.DefaultValue ? "badge-brand" : "badge-neutral")">@option</span>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        @if (_fieldDetail.Status == "Archived" && State.Can("settings.fields.update"))
+                        {
+                            <p class="muted small" style="margin-top:.75rem;">Archived custom fields must be restored before editing.</p>
+                        }
+                    </div>
+                    <div class="modal-foot settings-modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseFieldDetail">Close</button>
+                        @if (_fieldDetail.Status == "Active" && State.Can("settings.fields.update"))
+                        {
+                            <button class="btn btn-ghost" @onclick="OpenEditFieldFromDetail" disabled="@_saving">Edit</button>
+                        }
+                        @if (_fieldDetail.Status == "Active" && State.Can("settings.fields.archive"))
+                        {
+                            <button class="btn btn-danger" @onclick='() => RunFieldActionAsync("archive", "Custom field archived.", "toast-info")'
+                                    disabled="@_saving">Archive</button>
+                        }
+                        @if (_fieldDetail.Status == "Archived" && State.Can("settings.fields.restore"))
+                        {
+                            <button class="btn btn-primary" @onclick='() => RunFieldActionAsync("restore", "Custom field restored.")'
+                                    disabled="@_saving">Restore</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- field form ---------- *@
+        @if (_showFieldForm)
+        {
+            <div class="modal-backdrop" @onclick="CloseFieldForm">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@(_editingFieldId is null ? "New custom field" : "Edit custom field")</h2>
+                            <p>@(_editingFieldId is null
+                                ? "Define an additional field for an entity type."
+                                : "Update the label, rules, options and default; identity and type are fixed.")</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseFieldForm">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+                        <div class="form-grid">
+                            <label class="field">
+                                <span>Entity</span>
+                                <select @bind="_fieldForm.EntityType" disabled="@(_editingFieldId is not null)">
+                                    <option value="">Select an entity…</option>
+                                    @foreach (var entity in EntityOptions)
+                                    {
+                                        <option value="@entity">@entity</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Field code</span>
+                                <input type="text" @bind="_fieldForm.FieldCode" maxlength="40" disabled="@(_editingFieldId is not null)"
+                                       placeholder="e.g. BUDGET_RANGE" />
+                            </label>
+                            <label class="field">
+                                <span>Label</span>
+                                <input type="text" @bind="_fieldForm.Label" maxlength="120" />
+                            </label>
+                            <label class="field">
+                                <span>Data type</span>
+                                <select @bind="_fieldForm.DataType" disabled="@(_editingFieldId is not null)">
+                                    @foreach (var type in DataTypeOptions)
+                                    {
+                                        <option value="@type">@type</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Sort order</span>
+                                <input type="number" min="0" max="9999" @bind="_fieldForm.SortOrder" />
+                            </label>
+                            <label class="field settings-check">
+                                <span>Required</span>
+                                <input type="checkbox" @bind="_fieldForm.IsRequired" />
+                            </label>
+                            @if (_fieldForm.DataType == "Text")
+                            {
+                                <label class="field">
+                                    <span>Max length</span>
+                                    <input type="number" min="1" max="2000" @bind="_fieldForm.MaxLength" placeholder="Default 200" />
+                                </label>
+                            }
+                            @if (_fieldForm.DataType == "Select")
+                            {
+                                <label class="field span-2">
+                                    <span>Options</span>
+                                    <textarea @bind="_fieldForm.OptionsText" rows="3"
+                                              placeholder="One option per line (2–20 unique options, up to 60 characters each)."></textarea>
+                                </label>
+                            }
+                            @if (_fieldForm.DataType == "Select")
+                            {
+                                <label class="field">
+                                    <span>Default option</span>
+                                    <select @bind="_fieldForm.DefaultValue">
+                                        <option value="">No default</option>
+                                        @foreach (var option in FieldFormOptions)
+                                        {
+                                            <option value="@option">@option</option>
+                                        }
+                                    </select>
+                                </label>
+                            }
+                            else if (_fieldForm.DataType == "Boolean")
+                            {
+                                <label class="field">
+                                    <span>Default value</span>
+                                    <select @bind="_fieldForm.DefaultValue">
+                                        <option value="">No default</option>
+                                        <option value="true">True</option>
+                                        <option value="false">False</option>
+                                    </select>
+                                </label>
+                            }
+                            else
+                            {
+                                <label class="field">
+                                    <span>Default value</span>
+                                    <input type="text" @bind="_fieldForm.DefaultValue" maxlength="200" placeholder="@FieldDefaultPlaceholder" />
+                                </label>
+                            }
+                            <label class="field span-2">
+                                <span>Description</span>
+                                <textarea @bind="_fieldForm.Description" maxlength="300" rows="2"
+                                          placeholder="What this field captures."></textarea>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseFieldForm">Cancel</button>
+                        <button class="btn btn-primary" @onclick="SaveFieldAsync" disabled="@_saving">
+                            @(_saving ? "Saving…" : "Save custom field")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- locale detail ---------- *@
+        @if (_localeDetail is not null)
+        {
+            <div class="modal-backdrop" @onclick="CloseLocaleDetail">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@_localeDetail.Name @if (_localeDetail.IsDefault) { <span class="badge badge-brand" style="margin-left:.35rem;">Default</span> }</h2>
+                            <p>@_localeDetail.Code · @_localeDetail.NativeName · @_localeDetail.Status</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseLocaleDetail">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+                        <div class="detail-grid">
+                            <DetailItem Label="Code" Value="@_localeDetail.Code" />
+                            <DetailItem Label="Name" Value="@_localeDetail.Name" />
+                            <DetailItem Label="Native name" Value="@_localeDetail.NativeName" />
+                            <DetailItem Label="Date format" Value="@_localeDetail.DateFormat" />
+                            <DetailItem Label="Currency" Value="@_localeDetail.CurrencyCode" />
+                            <DetailItem Label="Time zone" Value="@_localeDetail.TimeZone" />
+                            <DetailItem Label="Decimal separator" Value="@SeparatorLabel(_localeDetail.DecimalSeparator)" />
+                            <DetailItem Label="Thousand separator" Value="@SeparatorLabel(_localeDetail.ThousandSeparator)" />
+                            <DetailItem Label="Number sample" Value="@LocaleNumberSample(_localeDetail)" />
+                            <DetailItem Label="Direction" Value="@DirectionLabel(_localeDetail.Direction)" />
+                            <DetailItem Label="Default" Value="@(_localeDetail.IsDefault ? "Yes" : "No")" />
+                            <DetailItem Label="Status" Value="@_localeDetail.Status" />
+                            <DetailItem Label="Archived" Value="@Moment(_localeDetail.ArchivedAt)" />
+                            <DetailItem Label="Updated" Value="@Moment(_localeDetail.ModifiedAt ?? _localeDetail.CreatedAt)" />
+                        </div>
+                        @if (_localeDetail.IsDefault && State.Can("settings.locales.archive"))
+                        {
+                            <p class="muted small" style="margin-top:.75rem;">The default locale cannot be archived. Make another locale the default first.</p>
+                        }
+                        @if (_localeDetail.Status == "Archived" && State.Can("settings.locales.update"))
+                        {
+                            <p class="muted small" style="margin-top:.75rem;">Archived locales must be restored before editing.</p>
+                        }
+                    </div>
+                    <div class="modal-foot settings-modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseLocaleDetail">Close</button>
+                        @if (_localeDetail.Status == "Active" && !_localeDetail.IsDefault && State.Can("settings.locales.default"))
+                        {
+                            <button class="btn btn-ghost" @onclick="MakeLocaleDefaultAsync" disabled="@_saving">Make default</button>
+                        }
+                        @if (_localeDetail.Status == "Active" && State.Can("settings.locales.update"))
+                        {
+                            <button class="btn btn-ghost" @onclick="OpenEditLocaleFromDetail" disabled="@_saving">Edit</button>
+                        }
+                        @if (_localeDetail.Status == "Active" && !_localeDetail.IsDefault && State.Can("settings.locales.archive"))
+                        {
+                            <button class="btn btn-danger" @onclick='() => RunLocaleActionAsync("archive", "Locale archived.", "toast-info")'
+                                    disabled="@_saving">Archive</button>
+                        }
+                        @if (_localeDetail.Status == "Archived" && State.Can("settings.locales.restore"))
+                        {
+                            <button class="btn btn-primary" @onclick='() => RunLocaleActionAsync("restore", "Locale restored.")'
+                                    disabled="@_saving">Restore</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* ---------- locale form ---------- *@
+        @if (_showLocaleForm)
+        {
+            <div class="modal-backdrop" @onclick="CloseLocaleForm">
+                <div class="modal wide" @onclick:stopPropagation="true">
+                    <div class="modal-head">
+                        <div>
+                            <h2>@(_editingLocaleId is null ? "New locale" : "Edit locale")</h2>
+                            <p>@(_editingLocaleId is null
+                                ? "Add a locale with its formats, currency, time zone and direction."
+                                : "Update the locale; the code is fixed.")</p>
+                        </div>
+                        <button class="icon-button" @onclick="CloseLocaleForm">×</button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_formError is not null)
+                        {
+                            <div class="alert alert-danger" style="margin-bottom:1rem;">@_formError</div>
+                        }
+                        <div class="form-grid">
+                            <label class="field">
+                                <span>Code</span>
+                                <input type="text" @bind="_localeForm.Code" maxlength="16" disabled="@(_editingLocaleId is not null)"
+                                       placeholder="e.g. en-GB" />
+                            </label>
+                            <label class="field">
+                                <span>Name</span>
+                                <input type="text" @bind="_localeForm.Name" maxlength="80" placeholder="e.g. English (United Kingdom)" />
+                            </label>
+                            <label class="field">
+                                <span>Native name</span>
+                                <input type="text" @bind="_localeForm.NativeName" maxlength="80" placeholder="e.g. English (UK)" />
+                            </label>
+                            <label class="field">
+                                <span>Direction</span>
+                                <select @bind="_localeForm.Direction">
+                                    @foreach (var direction in DirectionOptions)
+                                    {
+                                        <option value="@direction">@DirectionLabel(direction)</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Date format</span>
+                                <select @bind="_localeForm.DateFormat">
+                                    @foreach (var format in DateFormatOptions)
+                                    {
+                                        <option value="@format">@format</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Currency</span>
+                                <select @bind="_localeForm.CurrencyCode">
+                                    @foreach (var currency in CurrencyOptions)
+                                    {
+                                        <option value="@currency">@currency</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field span-2">
+                                <span>Time zone</span>
+                                <select @bind="_localeForm.TimeZone">
+                                    @foreach (var timeZone in TimeZoneOptions)
+                                    {
+                                        <option value="@timeZone">@timeZone</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Decimal separator</span>
+                                <select @bind="_localeForm.DecimalSeparator">
+                                    <option value=".">Dot (.)</option>
+                                    <option value=",">Comma (,)</option>
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>Thousand separator</span>
+                                <select @bind="_localeForm.ThousandSeparator">
+                                    <option value=",">Comma (,)</option>
+                                    <option value=".">Dot (.)</option>
+                                    <option value=" ">Space</option>
+                                    <option value="">None</option>
+                                </select>
+                            </label>
+                            @if (_editingLocaleId is null)
+                            {
+                                <div class="field span-2">
+                                    <span>Default locale</span>
+                                    <span class="settings-unit-hint">The first active locale automatically becomes the default. Use “Make default” afterwards to switch.</span>
+                                </div>
+                            }
+                            else
+                            {
+                                <label class="field span-2 settings-check">
+                                    <span>Default locale</span>
+                                    <span class="settings-check-row">
+                                        <input type="checkbox" @bind="_localeForm.IsDefault" disabled="@_localeIsDefault" />
+                                        <span class="muted small">@(_localeIsDefault ? "This is the default locale. Make another locale default before clearing it." : "Make this the default locale")</span>
+                                    </span>
+                                </label>
+                            }
+                        </div>
+                    </div>
+                    <div class="modal-foot">
+                        <button class="btn btn-ghost" @onclick="CloseLocaleForm">Cancel</button>
+                        <button class="btn btn-primary" @onclick="SaveLocaleAsync" disabled="@_saving">
+                            @(_saving ? "Saving…" : "Save locale")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <Toast Visible="_toastVisible" Message="@_toastMessage" Tone="@_toastTone" OnDismiss="() => _toastVisible = false" />
+    }
+</div>
+
+@code {
+    private static readonly string[] Statuses = ["Active", "Archived"];
+    private static readonly string[] FallbackEntities = ["Lead", "Customer", "Property", "Contract", "Ticket", "Project", "Employee", "Asset"];
+    private static readonly string[] FallbackDataTypes = ["Text", "Number", "Date", "Boolean", "Select"];
+    private static readonly string[] FallbackPolicies = ["Never", "Yearly", "Monthly"];
+    private static readonly string[] FallbackDateFormats = ["dd/MM/yyyy", "MM/dd/yyyy", "yyyy-MM-dd", "dd MMM yyyy", "dd.MM.yyyy"];
+    private static readonly string[] FallbackCurrencies = ["AED", "EUR", "GBP", "KES", "TZS", "USD", "ZAR"];
+    private static readonly string[] FallbackTimeZones =
+    [
+        "UTC", "Africa/Dar_es_Salaam", "Africa/Nairobi", "Africa/Kampala", "Africa/Johannesburg",
+        "Europe/London", "Europe/Paris", "Europe/Lisbon", "America/New_York", "Asia/Dubai"
+    ];
+    private static readonly string[] FallbackDirections = ["Ltr", "Rtl"];
+    private static readonly string[] FallbackDecimalSeparators = [".", ","];
+    private static readonly string[] FallbackThousandSeparators = [",", ".", " ", ""];
+
+    private bool _ready;
+    private bool _forbidden;
+    private string? _error;
+    private string _tab = "overview";
+    private bool _saving;
+
+    private SettingsDashboardDto? _dashboard;
+    private SettingsCatalogDto? _catalog;
+
+    private PagedResult<LookupSetDto>? _lookups;
+    private bool _loadingLookups;
+    private string _lookupSearch = string.Empty;
+    private string _lookupModuleFilter = string.Empty;
+    private string _lookupStatus = string.Empty;
+
+    private PagedResult<NumberSequenceDto>? _sequences;
+    private bool _loadingSequences;
+    private string _sequenceSearch = string.Empty;
+    private string _sequenceModuleFilter = string.Empty;
+    private string _sequenceReset = string.Empty;
+    private string _sequenceStatus = string.Empty;
+
+    private PagedResult<CustomFieldDto>? _fields;
+    private bool _loadingFields;
+    private string _fieldSearch = string.Empty;
+    private string _fieldEntity = string.Empty;
+    private string _fieldDataType = string.Empty;
+
+    private PagedResult<LocaleSettingDto>? _locales;
+    private bool _loadingLocales;
+    private string _localeSearch = string.Empty;
+    private string _localeDirection = string.Empty;
+    private string _localeStatus = string.Empty;
+
+    private LookupSetDto? _lookupDetail;
+    private bool _showLookupForm;
+    private Guid? _editingLookupId;
+    private LookupForm _lookupForm = new();
+    private bool _showAddOption;
+    private LookupOptionForm _newOption = new();
+    private Guid? _editingOptionId;
+    private string _editingOptionCode = string.Empty;
+    private LookupOptionForm _optionForm = new();
+
+    private NumberSequenceDto? _sequenceDetail;
+    private bool _showSequenceForm;
+    private Guid? _editingSequenceId;
+    private SequenceForm _sequenceForm = new();
+
+    private CustomFieldDto? _fieldDetail;
+    private bool _showFieldForm;
+    private Guid? _editingFieldId;
+    private FieldForm _fieldForm = new();
+
+    private LocaleSettingDto? _localeDetail;
+    private bool _showLocaleForm;
+    private Guid? _editingLocaleId;
+    private bool _localeIsDefault;
+    private LocaleForm _localeForm = new();
+
+    private string? _formError;
+    private bool _toastVisible;
+    private string _toastMessage = string.Empty;
+    private string _toastTone = "toast-success";
+
+    private bool CanDashboard => State.Can("settings.dashboard.read");
+    private bool CanLookups => State.Can("settings.lookups.read");
+    private bool CanSequences => State.Can("settings.sequences.read");
+    private bool CanFields => State.Can("settings.fields.read");
+    private bool CanLocales => State.Can("settings.locales.read");
+    private bool AnyTab => CanDashboard || CanLookups || CanSequences || CanFields || CanLocales;
+
+    private IReadOnlyList<SettingsOptionDto> ModuleOptions => _catalog?.Modules ?? [];
+    private IReadOnlyList<string> EntityOptions => _catalog?.EntityTypes ?? FallbackEntities;
+    private IReadOnlyList<string> DataTypeOptions => _catalog?.DataTypes ?? FallbackDataTypes;
+    private IReadOnlyList<string> ResetPolicyOptions => _catalog?.ResetPolicies ?? FallbackPolicies;
+    private IReadOnlyList<string> DateFormatOptions => _catalog?.DateFormats ?? FallbackDateFormats;
+    private IReadOnlyList<string> TimeZoneOptions => _catalog?.TimeZones ?? FallbackTimeZones;
+    private IReadOnlyList<string> CurrencyOptions => _catalog?.Currencies ?? FallbackCurrencies;
+    private IReadOnlyList<string> DirectionOptions => _catalog?.Directions ?? FallbackDirections;
+
+    private IReadOnlyList<ChartPoint> LookupModulePoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.LookupsByModule.Where(p => p.Value > 0).Select(p => new ChartPoint(p.Label, p.Value)).ToArray();
+
+    private IReadOnlyList<ChartPoint> FieldTypePoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.FieldsByDataType.Where(p => p.Value > 0).Select(p => new ChartPoint(p.Label, p.Value)).ToArray();
+
+    private IReadOnlyList<ChartPoint> SequencePolicyPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.SequencesByResetPolicy.Where(p => p.Value > 0).Select(p => new ChartPoint(p.Label, p.Value)).ToArray();
+
+    private IReadOnlyList<ChartPoint> LocaleDirectionPoints =>
+        _dashboard is null
+            ? []
+            : _dashboard.LocalesByDirection.Where(p => p.Value > 0).Select(p => new ChartPoint(p.Label, p.Value)).ToArray();
+
+    private IReadOnlyList<string> FieldFormOptions =>
+        _fieldForm.OptionsText
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    private string FieldDefaultPlaceholder => _fieldForm.DataType switch
+    {
+        "Number" => "e.g. 30",
+        "Date" => "yyyy-MM-dd",
+        _ => "Optional default text"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.LoadAsync();
+        if (!State.HasModule("settings"))
+        {
+            _forbidden = true;
+            _ready = true;
+            return;
+        }
+
+        _tab = CanDashboard ? "overview"
+            : CanLookups ? "lookups"
+            : CanSequences ? "sequences"
+            : CanFields ? "fields"
+            : CanLocales ? "locales"
+            : "overview";
+        _ready = true;
+
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        var tasks = new List<Task> { LoadCatalogAsync() };
+        if (CanDashboard) tasks.Add(LoadDashboardAsync());
+        if (CanLookups) tasks.Add(LoadLookups(1));
+        if (CanSequences) tasks.Add(LoadSequences(1));
+        if (CanFields) tasks.Add(LoadFields(1));
+        if (CanLocales) tasks.Add(LoadLocales(1));
+
+        await Task.WhenAll(tasks);
+    }
+
+    private async Task RefreshAsync()
+    {
+        var tasks = new List<Task>();
+        if (CanDashboard) tasks.Add(LoadDashboardAsync());
+        if (CanLookups) tasks.Add(LoadLookups(_lookups?.Page ?? 1));
+        if (CanSequences) tasks.Add(LoadSequences(_sequences?.Page ?? 1));
+        if (CanFields) tasks.Add(LoadFields(_fields?.Page ?? 1));
+        if (CanLocales) tasks.Add(LoadLocales(_locales?.Page ?? 1));
+
+        await Task.WhenAll(tasks);
+    }
+
+    private async Task LoadCatalogAsync()
+    {
+        try
+        {
+            _catalog = await Api.GetAsync<SettingsCatalogDto>("/api/v1/settings/catalog");
+        }
+        catch (ApiException)
+        {
+            _catalog = null;
+        }
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            _dashboard = await Api.GetAsync<SettingsDashboardDto>("/api/v1/settings/dashboard");
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _dashboard = null;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadLookups(int page)
+    {
+        _loadingLookups = true;
+        try
+        {
+            var url = $"/api/v1/settings/lookups?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_lookupSearch))
+                url += $"&search={Uri.EscapeDataString(_lookupSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_lookupModuleFilter)) url += $"&module={Uri.EscapeDataString(_lookupModuleFilter)}";
+            if (!string.IsNullOrWhiteSpace(_lookupStatus)) url += $"&status={Uri.EscapeDataString(_lookupStatus)}";
+            _lookups = await Api.GetAsync<PagedResult<LookupSetDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _lookups = null;
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+        finally
+        {
+            _loadingLookups = false;
+        }
+    }
+
+    private async Task LoadSequences(int page)
+    {
+        _loadingSequences = true;
+        try
+        {
+            var url = $"/api/v1/settings/sequences?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_sequenceSearch))
+                url += $"&search={Uri.EscapeDataString(_sequenceSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_sequenceModuleFilter)) url += $"&module={Uri.EscapeDataString(_sequenceModuleFilter)}";
+            if (!string.IsNullOrWhiteSpace(_sequenceReset)) url += $"&resetPolicy={Uri.EscapeDataString(_sequenceReset)}";
+            if (!string.IsNullOrWhiteSpace(_sequenceStatus)) url += $"&status={Uri.EscapeDataString(_sequenceStatus)}";
+            _sequences = await Api.GetAsync<PagedResult<NumberSequenceDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _sequences = null;
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+        finally
+        {
+            _loadingSequences = false;
+        }
+    }
+
+    private async Task LoadFields(int page)
+    {
+        _loadingFields = true;
+        try
+        {
+            var url = $"/api/v1/settings/fields?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_fieldSearch))
+                url += $"&search={Uri.EscapeDataString(_fieldSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_fieldEntity)) url += $"&entityType={Uri.EscapeDataString(_fieldEntity)}";
+            if (!string.IsNullOrWhiteSpace(_fieldDataType)) url += $"&dataType={Uri.EscapeDataString(_fieldDataType)}";
+            _fields = await Api.GetAsync<PagedResult<CustomFieldDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _fields = null;
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+        finally
+        {
+            _loadingFields = false;
+        }
+    }
+
+    private async Task LoadLocales(int page)
+    {
+        _loadingLocales = true;
+        try
+        {
+            var url = $"/api/v1/settings/locales?page={page}&pageSize=20";
+            if (!string.IsNullOrWhiteSpace(_localeSearch))
+                url += $"&search={Uri.EscapeDataString(_localeSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(_localeDirection)) url += $"&direction={Uri.EscapeDataString(_localeDirection)}";
+            if (!string.IsNullOrWhiteSpace(_localeStatus)) url += $"&status={Uri.EscapeDataString(_localeStatus)}";
+            _locales = await Api.GetAsync<PagedResult<LocaleSettingDto>>(url);
+        }
+        catch (ApiException ex) when (ex.IsForbidden)
+        {
+            _locales = null;
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+        finally
+        {
+            _loadingLocales = false;
+        }
+    }
+
+    private async Task ApplyLookupFiltersAsync() => await LoadLookups(1);
+    private async Task ApplySequenceFiltersAsync() => await LoadSequences(1);
+    private async Task ApplyFieldFiltersAsync() => await LoadFields(1);
+    private async Task ApplyLocaleFiltersAsync() => await LoadLocales(1);
+
+    private async Task OnLookupSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadLookups(1);
+    }
+
+    private async Task OnSequenceSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadSequences(1);
+    }
+
+    private async Task OnFieldSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadFields(1);
+    }
+
+    private async Task OnLocaleSearchKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadLocales(1);
+    }
+
+    // ----- lookups -------------------------------------------------------
+
+    private async Task OpenLookupDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _showAddOption = false;
+            _editingOptionId = null;
+            _lookupDetail = await Api.GetAsync<LookupSetDto>($"/api/v1/settings/lookups/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseLookupDetail()
+    {
+        _lookupDetail = null;
+        _formError = null;
+        _showAddOption = false;
+        _editingOptionId = null;
+    }
+
+    private void OpenCreateLookupForm()
+    {
+        _editingLookupId = null;
+        _lookupForm = new LookupForm { Module = ModuleOptions.FirstOrDefault()?.Code ?? "core" };
+        _formError = null;
+        _lookupDetail = null;
+        _showLookupForm = true;
+    }
+
+    private void OpenEditLookupFromDetail()
+    {
+        if (_lookupDetail is null) return;
+
+        _editingLookupId = _lookupDetail.Id;
+        _lookupForm = new LookupForm
+        {
+            Code = _lookupDetail.Code,
+            Name = _lookupDetail.Name,
+            Module = _lookupDetail.Module,
+            Description = _lookupDetail.Description ?? string.Empty
+        };
+        _lookupDetail = null;
+        _formError = null;
+        _showLookupForm = true;
+    }
+
+    private void CloseLookupForm()
+    {
+        _showLookupForm = false;
+        _editingLookupId = null;
+        _formError = null;
+    }
+
+    private async Task SaveLookupAsync()
+    {
+        if (_editingLookupId is null && string.IsNullOrWhiteSpace(_lookupForm.Code))
+        {
+            _formError = "Enter a code for the lookup set.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_lookupForm.Name))
+        {
+            _formError = "Enter a name for the lookup set.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_lookupForm.Module))
+        {
+            _formError = "Select a module for the lookup set.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            if (_editingLookupId is null)
+            {
+                var created = await Api.PostAsync<LookupSetDto>("/api/v1/settings/lookups", new
+                {
+                    code = _lookupForm.Code.Trim(),
+                    name = _lookupForm.Name.Trim(),
+                    description = Clean(_lookupForm.Description),
+                    module = _lookupForm.Module
+                });
+                _showLookupForm = false;
+                _lookupDetail = created;
+                Notify($"Lookup set {created.Code} created.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingLookupId.Value;
+                var updated = await Api.PutAsync<LookupSetDto>($"/api/v1/settings/lookups/{editingId}", new
+                {
+                    id = editingId,
+                    name = _lookupForm.Name.Trim(),
+                    description = Clean(_lookupForm.Description),
+                    module = _lookupForm.Module
+                });
+                _showLookupForm = false;
+                _editingLookupId = null;
+                _lookupDetail = updated;
+                Notify("Lookup set updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunLookupActionAsync(string action, string successMessage, string tone = "toast-success")
+    {
+        if (_lookupDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _lookupDetail = await Api.PostAsync<LookupSetDto>($"/api/v1/settings/lookups/{_lookupDetail.Id}/{action}", new { });
+            _showAddOption = false;
+            _editingOptionId = null;
+            Notify(successMessage, tone);
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenAddOption()
+    {
+        _formError = null;
+        _editingOptionId = null;
+        _newOption = new LookupOptionForm { SortOrder = (_lookupDetail?.Options.Count ?? 0) + 1 };
+        _showAddOption = true;
+    }
+
+    private void CloseAddOption()
+    {
+        _showAddOption = false;
+        _formError = null;
+    }
+
+    private async Task AddLookupOptionAsync()
+    {
+        if (_lookupDetail is null) return;
+
+        if (string.IsNullOrWhiteSpace(_newOption.Code))
+        {
+            _formError = "Enter a code for the option.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_newOption.Label))
+        {
+            _formError = "Enter a label for the option.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var setId = _lookupDetail.Id;
+            _lookupDetail = await Api.PostAsync<LookupSetDto>($"/api/v1/settings/lookups/{setId}/options", new
+            {
+                lookupSetId = setId,
+                code = _newOption.Code.Trim(),
+                label = _newOption.Label.Trim(),
+                sortOrder = _newOption.SortOrder,
+                isActive = _newOption.IsActive
+            });
+            _showAddOption = false;
+            Notify("Option added.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void StartEditOption(LookupOptionDto option)
+    {
+        _formError = null;
+        _showAddOption = false;
+        _editingOptionId = option.Id;
+        _editingOptionCode = option.Code;
+        _optionForm = new LookupOptionForm
+        {
+            Label = option.Label,
+            SortOrder = option.SortOrder,
+            IsActive = option.IsActive
+        };
+    }
+
+    private void CancelEditOption()
+    {
+        _editingOptionId = null;
+        _formError = null;
+    }
+
+    private async Task SaveLookupOptionAsync()
+    {
+        if (_lookupDetail is null || _editingOptionId is null) return;
+
+        if (string.IsNullOrWhiteSpace(_optionForm.Label))
+        {
+            _formError = "Enter a label for the option.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var setId = _lookupDetail.Id;
+            var optionId = _editingOptionId.Value;
+            _lookupDetail = await Api.PutAsync<LookupSetDto>(
+                $"/api/v1/settings/lookups/{setId}/options/{optionId}", new
+                {
+                    lookupSetId = setId,
+                    optionId,
+                    label = _optionForm.Label.Trim(),
+                    sortOrder = _optionForm.SortOrder,
+                    isActive = _optionForm.IsActive
+                });
+            _editingOptionId = null;
+            Notify("Option updated.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- number sequences ----------------------------------------------
+
+    private async Task OpenSequenceDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _sequenceDetail = await Api.GetAsync<NumberSequenceDto>($"/api/v1/settings/sequences/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseSequenceDetail()
+    {
+        _sequenceDetail = null;
+        _formError = null;
+    }
+
+    private void OpenCreateSequenceForm()
+    {
+        _editingSequenceId = null;
+        _sequenceForm = new SequenceForm
+        {
+            Module = ModuleOptions.FirstOrDefault()?.Code ?? "core",
+            Pattern = "DOC-{YYYY}-{####}",
+            NextNumber = 1,
+            ResetPolicy = "Never"
+        };
+        _formError = null;
+        _sequenceDetail = null;
+        _showSequenceForm = true;
+    }
+
+    private void OpenEditSequenceFromDetail()
+    {
+        if (_sequenceDetail is null) return;
+
+        _editingSequenceId = _sequenceDetail.Id;
+        _sequenceForm = new SequenceForm
+        {
+            Code = _sequenceDetail.Code,
+            Name = _sequenceDetail.Name,
+            Description = _sequenceDetail.Description ?? string.Empty,
+            Module = _sequenceDetail.Module,
+            Pattern = _sequenceDetail.Pattern,
+            NextNumber = _sequenceDetail.NextNumber,
+            ResetPolicy = _sequenceDetail.ResetPolicy
+        };
+        _sequenceDetail = null;
+        _formError = null;
+        _showSequenceForm = true;
+    }
+
+    private void CloseSequenceForm()
+    {
+        _showSequenceForm = false;
+        _editingSequenceId = null;
+        _formError = null;
+    }
+
+    private async Task SaveSequenceAsync()
+    {
+        if (_editingSequenceId is null && string.IsNullOrWhiteSpace(_sequenceForm.Code))
+        {
+            _formError = "Enter a code for the number sequence.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_sequenceForm.Name))
+        {
+            _formError = "Enter a name for the number sequence.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_sequenceForm.Module))
+        {
+            _formError = "Select a module for the number sequence.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_sequenceForm.Pattern))
+        {
+            _formError = "Enter a number pattern.";
+            return;
+        }
+        if (_sequenceForm.NextNumber is < 1 or > 999_999_999)
+        {
+            _formError = "The next number must be between 1 and 999,999,999.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            if (_editingSequenceId is null)
+            {
+                var created = await Api.PostAsync<NumberSequenceDto>("/api/v1/settings/sequences", new
+                {
+                    code = _sequenceForm.Code.Trim(),
+                    name = _sequenceForm.Name.Trim(),
+                    description = Clean(_sequenceForm.Description),
+                    module = _sequenceForm.Module,
+                    pattern = _sequenceForm.Pattern.Trim(),
+                    nextNumber = _sequenceForm.NextNumber,
+                    resetPolicy = _sequenceForm.ResetPolicy
+                });
+                _showSequenceForm = false;
+                _sequenceDetail = created;
+                Notify($"Sequence {created.Code} created.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingSequenceId.Value;
+                var updated = await Api.PutAsync<NumberSequenceDto>($"/api/v1/settings/sequences/{editingId}", new
+                {
+                    id = editingId,
+                    name = _sequenceForm.Name.Trim(),
+                    description = Clean(_sequenceForm.Description),
+                    module = _sequenceForm.Module,
+                    pattern = _sequenceForm.Pattern.Trim(),
+                    nextNumber = _sequenceForm.NextNumber,
+                    resetPolicy = _sequenceForm.ResetPolicy
+                });
+                _showSequenceForm = false;
+                _editingSequenceId = null;
+                _sequenceDetail = updated;
+                Notify("Number sequence updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunSequenceActionAsync(string action, string successMessage, string tone = "toast-success")
+    {
+        if (_sequenceDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _sequenceDetail = await Api.PostAsync<NumberSequenceDto>(
+                $"/api/v1/settings/sequences/{_sequenceDetail.Id}/{action}", new { });
+            Notify(successMessage, tone);
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- custom fields -------------------------------------------------
+
+    private async Task OpenFieldDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _fieldDetail = await Api.GetAsync<CustomFieldDto>($"/api/v1/settings/fields/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseFieldDetail()
+    {
+        _fieldDetail = null;
+        _formError = null;
+    }
+
+    private void OpenCreateFieldForm()
+    {
+        _editingFieldId = null;
+        _fieldForm = new FieldForm
+        {
+            EntityType = EntityOptions.FirstOrDefault() ?? "Lead",
+            DataType = "Text",
+            SortOrder = 1
+        };
+        _formError = null;
+        _fieldDetail = null;
+        _showFieldForm = true;
+    }
+
+    private void OpenEditFieldFromDetail()
+    {
+        if (_fieldDetail is null) return;
+
+        _editingFieldId = _fieldDetail.Id;
+        _fieldForm = new FieldForm
+        {
+            EntityType = _fieldDetail.EntityType,
+            FieldCode = _fieldDetail.FieldCode,
+            Label = _fieldDetail.Label,
+            DataType = _fieldDetail.DataType,
+            Description = _fieldDetail.Description ?? string.Empty,
+            IsRequired = _fieldDetail.IsRequired,
+            MaxLength = _fieldDetail.MaxLength,
+            OptionsText = string.Join('\n', _fieldDetail.Options),
+            DefaultValue = _fieldDetail.DefaultValue ?? string.Empty,
+            SortOrder = _fieldDetail.SortOrder
+        };
+        _fieldDetail = null;
+        _formError = null;
+        _showFieldForm = true;
+    }
+
+    private void CloseFieldForm()
+    {
+        _showFieldForm = false;
+        _editingFieldId = null;
+        _formError = null;
+    }
+
+    private async Task SaveFieldAsync()
+    {
+        if (_editingFieldId is null && string.IsNullOrWhiteSpace(_fieldForm.EntityType))
+        {
+            _formError = "Select an entity for the custom field.";
+            return;
+        }
+        if (_editingFieldId is null && string.IsNullOrWhiteSpace(_fieldForm.FieldCode))
+        {
+            _formError = "Enter a field code.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_fieldForm.Label))
+        {
+            _formError = "Enter a label for the custom field.";
+            return;
+        }
+        if (_fieldForm.SortOrder is < 0 or > 9999)
+        {
+            _formError = "Sort order must be between 0 and 9,999.";
+            return;
+        }
+
+        var isText = _fieldForm.DataType == "Text";
+        var isSelect = _fieldForm.DataType == "Select";
+        int? maxLength = isText ? _fieldForm.MaxLength : null;
+        if (isText && maxLength is < 1 or > 2000)
+        {
+            _formError = "Max length must be between 1 and 2,000 characters.";
+            return;
+        }
+        IReadOnlyList<string>? options = isSelect ? FieldFormOptions : null;
+        var defaultValue = Clean(_fieldForm.DefaultValue);
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            if (_editingFieldId is null)
+            {
+                var created = await Api.PostAsync<CustomFieldDto>("/api/v1/settings/fields", new
+                {
+                    entityType = _fieldForm.EntityType,
+                    fieldCode = _fieldForm.FieldCode.Trim(),
+                    label = _fieldForm.Label.Trim(),
+                    dataType = _fieldForm.DataType,
+                    description = Clean(_fieldForm.Description),
+                    isRequired = _fieldForm.IsRequired,
+                    maxLength,
+                    options,
+                    defaultValue,
+                    sortOrder = _fieldForm.SortOrder
+                });
+                _showFieldForm = false;
+                _fieldDetail = created;
+                Notify($"Custom field {created.FieldCode} created.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingFieldId.Value;
+                var updated = await Api.PutAsync<CustomFieldDto>($"/api/v1/settings/fields/{editingId}", new
+                {
+                    id = editingId,
+                    label = _fieldForm.Label.Trim(),
+                    description = Clean(_fieldForm.Description),
+                    isRequired = _fieldForm.IsRequired,
+                    maxLength,
+                    options,
+                    defaultValue,
+                    sortOrder = _fieldForm.SortOrder
+                });
+                _showFieldForm = false;
+                _editingFieldId = null;
+                _fieldDetail = updated;
+                Notify("Custom field updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunFieldActionAsync(string action, string successMessage, string tone = "toast-success")
+    {
+        if (_fieldDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _fieldDetail = await Api.PostAsync<CustomFieldDto>(
+                $"/api/v1/settings/fields/{_fieldDetail.Id}/{action}", new { });
+            Notify(successMessage, tone);
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- locales -------------------------------------------------------
+
+    private async Task OpenLocaleDetailAsync(Guid id)
+    {
+        try
+        {
+            _formError = null;
+            _localeDetail = await Api.GetAsync<LocaleSettingDto>($"/api/v1/settings/locales/{id}");
+        }
+        catch (ApiException ex)
+        {
+            Notify(ex.Message, "toast-danger");
+        }
+    }
+
+    private void CloseLocaleDetail()
+    {
+        _localeDetail = null;
+        _formError = null;
+    }
+
+    private void OpenCreateLocaleForm()
+    {
+        _editingLocaleId = null;
+        _localeIsDefault = false;
+        _localeForm = new LocaleForm
+        {
+            DateFormat = DateFormatOptions.FirstOrDefault() ?? "dd/MM/yyyy",
+            CurrencyCode = CurrencyOptions.FirstOrDefault() ?? "USD",
+            TimeZone = TimeZoneOptions.FirstOrDefault() ?? "UTC",
+            DecimalSeparator = ".",
+            ThousandSeparator = ",",
+            Direction = "Ltr"
+        };
+        _formError = null;
+        _localeDetail = null;
+        _showLocaleForm = true;
+    }
+
+    private void OpenEditLocaleFromDetail()
+    {
+        if (_localeDetail is null) return;
+
+        _editingLocaleId = _localeDetail.Id;
+        _localeIsDefault = _localeDetail.IsDefault;
+        _localeForm = new LocaleForm
+        {
+            Code = _localeDetail.Code,
+            Name = _localeDetail.Name,
+            NativeName = _localeDetail.NativeName,
+            DateFormat = _localeDetail.DateFormat,
+            CurrencyCode = _localeDetail.CurrencyCode,
+            TimeZone = _localeDetail.TimeZone,
+            DecimalSeparator = _localeDetail.DecimalSeparator,
+            ThousandSeparator = _localeDetail.ThousandSeparator,
+            Direction = _localeDetail.Direction,
+            IsDefault = _localeDetail.IsDefault
+        };
+        _localeDetail = null;
+        _formError = null;
+        _showLocaleForm = true;
+    }
+
+    private void CloseLocaleForm()
+    {
+        _showLocaleForm = false;
+        _editingLocaleId = null;
+        _formError = null;
+    }
+
+    private async Task SaveLocaleAsync()
+    {
+        if (_editingLocaleId is null && string.IsNullOrWhiteSpace(_localeForm.Code))
+        {
+            _formError = "Enter a locale code such as en-GB.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_localeForm.Name))
+        {
+            _formError = "Enter a locale name.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_localeForm.NativeName))
+        {
+            _formError = "Enter a native name.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            if (_editingLocaleId is null)
+            {
+                var created = await Api.PostAsync<LocaleSettingDto>("/api/v1/settings/locales", new
+                {
+                    code = _localeForm.Code.Trim(),
+                    name = _localeForm.Name.Trim(),
+                    nativeName = _localeForm.NativeName.Trim(),
+                    dateFormat = _localeForm.DateFormat,
+                    currencyCode = _localeForm.CurrencyCode,
+                    timeZone = _localeForm.TimeZone,
+                    decimalSeparator = _localeForm.DecimalSeparator,
+                    thousandSeparator = _localeForm.ThousandSeparator,
+                    direction = _localeForm.Direction
+                });
+                _showLocaleForm = false;
+                _localeDetail = created;
+                Notify($"Locale {created.Code} created.");
+                await RefreshAsync();
+            }
+            else
+            {
+                var editingId = _editingLocaleId.Value;
+                var updated = await Api.PutAsync<LocaleSettingDto>($"/api/v1/settings/locales/{editingId}", new
+                {
+                    id = editingId,
+                    name = _localeForm.Name.Trim(),
+                    nativeName = _localeForm.NativeName.Trim(),
+                    dateFormat = _localeForm.DateFormat,
+                    currencyCode = _localeForm.CurrencyCode,
+                    timeZone = _localeForm.TimeZone,
+                    decimalSeparator = _localeForm.DecimalSeparator,
+                    thousandSeparator = _localeForm.ThousandSeparator,
+                    direction = _localeForm.Direction,
+                    isDefault = _localeForm.IsDefault
+                });
+                _showLocaleForm = false;
+                _editingLocaleId = null;
+                _localeDetail = updated;
+                Notify("Locale updated.");
+                await RefreshAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunLocaleActionAsync(string action, string successMessage, string tone = "toast-success")
+    {
+        if (_localeDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            _localeDetail = await Api.PostAsync<LocaleSettingDto>(
+                $"/api/v1/settings/locales/{_localeDetail.Id}/{action}", new { });
+            Notify(successMessage, tone);
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task MakeLocaleDefaultAsync()
+    {
+        if (_localeDetail is null) return;
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            var id = _localeDetail.Id;
+            _localeDetail = await Api.PostAsync<LocaleSettingDto>($"/api/v1/settings/locales/{id}/default", new { });
+            Notify($"{_localeDetail.Code} is now the default locale.");
+            await RefreshAsync();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ----- formatting ----------------------------------------------------
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string OrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value!;
+
+    private static string Moment(DateTimeOffset? value) =>
+        value is null ? "—" : value.Value.ToString("dd MMM yyyy HH:mm");
+
+    private static string StatusClass(string status) => status switch
+    {
+        "Active" => "badge-success",
+        "Archived" => "badge-neutral",
+        _ => "badge-neutral"
+    };
+
+    private static string DirectionShort(string direction) => direction == "Rtl" ? "RTL" : "LTR";
+
+    private static string DirectionLabel(string direction) => direction switch
+    {
+        "Rtl" => "Right to left (RTL)",
+        "Ltr" => "Left to right (LTR)",
+        _ => direction
+    };
+
+    private static string FieldRuleSummary(CustomFieldDto field)
+    {
+        var parts = new List<string> { field.IsRequired ? "Required" : "Optional" };
+        if (field.DataType == "Text" && field.MaxLength is not null) parts.Add($"max {field.MaxLength.Value:N0}");
+        if (field.DataType == "Select") parts.Add($"{field.Options.Count} options");
+        return string.Join(" · ", parts);
+    }
+
+    private static string FieldDefaultText(CustomFieldDto field)
+    {
+        if (string.IsNullOrWhiteSpace(field.DefaultValue)) return "—";
+        if (field.DataType == "Boolean")
+            return field.DefaultValue.Equals("true", StringComparison.OrdinalIgnoreCase) ? "True" : "False";
+        return field.DefaultValue;
+    }
+
+    private static string LocaleNumberSample(LocaleSettingDto locale)
+    {
+        var thousand = locale.ThousandSeparator.Length == 0 ? string.Empty : locale.ThousandSeparator;
+        return $"1{thousand}234{locale.DecimalSeparator}56";
+    }
+
+    private static string SeparatorLabel(string separator) =>
+        separator.Length == 0 ? "None" : separator == " " ? "Space" : $"“{separator}”";
+
+    private void Notify(string message, string tone = "toast-success")
+    {
+        _toastMessage = message;
+        _toastTone = tone;
+        _toastVisible = true;
+    }
+
+    private sealed class LookupForm
+    {
+        public string Code { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Module { get; set; } = string.Empty;
+        public string? Description { get; set; }
+    }
+
+    private sealed class LookupOptionForm
+    {
+        public string Code { get; set; } = string.Empty;
+        public string Label { get; set; } = string.Empty;
+        public int SortOrder { get; set; } = 1;
+        public bool IsActive { get; set; } = true;
+    }
+
+    private sealed class SequenceForm
+    {
+        public string Code { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public string Module { get; set; } = string.Empty;
+        public string Pattern { get; set; } = string.Empty;
+        public int NextNumber { get; set; } = 1;
+        public string ResetPolicy { get; set; } = "Never";
+    }
+
+    private sealed class FieldForm
+    {
+        public string EntityType { get; set; } = string.Empty;
+        public string FieldCode { get; set; } = string.Empty;
+        public string Label { get; set; } = string.Empty;
+        public string DataType { get; set; } = "Text";
+        public string? Description { get; set; }
+        public bool IsRequired { get; set; }
+        public int? MaxLength { get; set; }
+        public string OptionsText { get; set; } = string.Empty;
+        public string? DefaultValue { get; set; }
+        public int SortOrder { get; set; } = 1;
+    }
+
+    private sealed class LocaleForm
+    {
+        public string Code { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string NativeName { get; set; } = string.Empty;
+        public string DateFormat { get; set; } = "dd/MM/yyyy";
+        public string CurrencyCode { get; set; } = "USD";
+        public string TimeZone { get; set; } = "UTC";
+        public string DecimalSeparator { get; set; } = ".";
+        public string ThousandSeparator { get; set; } = ",";
+        public string Direction { get; set; } = "Ltr";
+        public bool IsDefault { get; set; }
+    }
+}

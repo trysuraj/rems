@@ -19,6 +19,7 @@ using Rems.Modules.Marketing.Domain;
 using Rems.Modules.Workspace.Domain;
 using Rems.Modules.HelpDesk.Domain;
 using Rems.Modules.Reports.Domain;
+using Rems.Modules.Settings.Domain;
 using Rems.Modules.Procurement.Domain;
 using Rems.Modules.Properties.Domain;
 using Rems.Modules.Sales.Domain;
@@ -199,6 +200,9 @@ public sealed class DatabaseSeeder(
             new RoleDefinition("REPORTS_ANALYST", "Reports Analyst",
                 "KPI library, saved views, scheduled exports and run history.",
                 ["reports.*"], ["reports"]),
+            new RoleDefinition("SETTINGS_ADMIN", "Settings Administrator",
+                "Lookup lists, number sequences, custom fields, localisation and configuration overview.",
+                ["settings.*"], ["settings"]),
             new RoleDefinition("AUDITOR", "Auditor",
                 "Read-only across every module plus audit evidence.",
                 [.. readPermissions, "core.audit.*"], ["*"]),
@@ -308,6 +312,9 @@ public sealed class DatabaseSeeder(
 
         await EnsureUserAsync("reports@rems.local", "Rehama Mwangi", "Reports Analyst",
             "REPORTS_ANALYST", isSystemAdmin: false, modules: ["reports"], denies: [], roles, ct);
+
+        await EnsureUserAsync("settings@rems.local", "Neema Mrema", "Settings Administrator",
+            "SETTINGS_ADMIN", isSystemAdmin: false, modules: ["settings"], denies: [], roles, ct);
 
         await EnsureUserAsync("auditor@rems.local", "Amina Hassan", "Internal Auditor",
             "AUDITOR", isSystemAdmin: false, modules: ["*"], denies: [], roles, ct);
@@ -518,6 +525,11 @@ public sealed class DatabaseSeeder(
         if (!await db.ReportKpis.AnyAsync(ct))
         {
             await SeedReportsAsync(ct);
+        }
+
+        if (!await db.LookupSets.AnyAsync(ct))
+        {
+            await SeedSettingsAsync(ct);
         }
     }
 
@@ -3549,6 +3561,251 @@ public sealed class DatabaseSeeder(
         s2.LastRunAt = CurrentRun(4);
         s3.LastRunAt = CurrentRun(5);
         s4.LastRunAt = CurrentRun(6);
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedSettingsAsync(CancellationToken ct)
+    {
+        DateTimeOffset At(int daysAgo, int hour = 9) =>
+            new(clock.Today.AddDays(-daysAgo).ToDateTime(new TimeOnly(hour, 0)), TimeSpan.Zero);
+
+        void AddLookup(
+            string module,
+            string code,
+            string name,
+            string? description,
+            (string Code, string Label, bool Active)[] options,
+            DateTimeOffset createdAt,
+            DateTimeOffset? archivedAt = null)
+        {
+            var set = LookupSet.Create(code, name, description, module);
+            set.CreatedAt = createdAt;
+            set.ModifiedAt = createdAt;
+            var sort = 1;
+            foreach (var option in options)
+                set.AddOption(option.Code, option.Label, sort++, option.Active);
+            if (archivedAt.HasValue)
+            {
+                set.Archive(archivedAt.Value);
+                set.ModifiedAt = archivedAt.Value;
+            }
+            db.LookupSets.Add(set);
+        }
+
+        void AddSequence(
+            string module,
+            string code,
+            string name,
+            string? description,
+            string pattern,
+            int nextNumber,
+            NumberResetPolicy resetPolicy,
+            DateTimeOffset createdAt,
+            DateTimeOffset? archivedAt = null)
+        {
+            var sequence = NumberSequence.Create(code, name, description, module, pattern, nextNumber, resetPolicy);
+            sequence.CreatedAt = createdAt;
+            sequence.ModifiedAt = createdAt;
+            if (archivedAt.HasValue)
+            {
+                sequence.Archive(archivedAt.Value);
+                sequence.ModifiedAt = archivedAt.Value;
+            }
+            db.NumberSequences.Add(sequence);
+        }
+
+        void AddField(
+            string entityType,
+            string code,
+            string label,
+            CustomFieldDataType dataType,
+            string? description,
+            bool isRequired,
+            int? maxLength,
+            string[]? options,
+            string? defaultValue,
+            int sortOrder,
+            DateTimeOffset createdAt,
+            DateTimeOffset? archivedAt = null)
+        {
+            var field = CustomField.Create(entityType, code, label, dataType, description, isRequired, maxLength,
+                options, defaultValue, sortOrder);
+            field.CreatedAt = createdAt;
+            field.ModifiedAt = createdAt;
+            if (archivedAt.HasValue)
+            {
+                field.Archive(archivedAt.Value);
+                field.ModifiedAt = archivedAt.Value;
+            }
+            db.CustomFields.Add(field);
+        }
+
+        void AddLocale(
+            string code,
+            string name,
+            string nativeName,
+            string dateFormat,
+            string currency,
+            string timeZone,
+            string decimalSeparator,
+            string thousandSeparator,
+            TextDirection direction,
+            bool isDefault,
+            DateTimeOffset createdAt,
+            DateTimeOffset? archivedAt = null)
+        {
+            var locale = LocaleSetting.Create(code, name, nativeName, dateFormat, currency, timeZone,
+                decimalSeparator, thousandSeparator, direction);
+            locale.CreatedAt = createdAt;
+            locale.ModifiedAt = createdAt;
+            if (isDefault) locale.MakeDefault();
+            if (archivedAt.HasValue)
+            {
+                locale.Archive(archivedAt.Value);
+                locale.ModifiedAt = archivedAt.Value;
+            }
+            db.LocaleSettings.Add(locale);
+        }
+
+        // ----- lookup sets: 8 sets (7 active, 1 archived) and 34 options (1 inactive) ----
+        AddLookup("crm", "LEAD_SOURCE", "Lead Sources",
+            "Channels through which new property leads reach the sales team.",
+            [
+                ("WEBSITE", "Website", true),
+                ("REFERRAL", "Customer referral", true),
+                ("WALK_IN", "Walk-in", true),
+                ("SOCIAL", "Social media", true),
+                ("AGENT", "Sales agent", true),
+                ("EVENT", "Property expo", true)
+            ],
+            At(120, 9));
+
+        AddLookup("crm", "LEAD_STAGE", "Lead Stages",
+            "Qualification stages used by the CRM pipeline before conversion.",
+            [
+                ("NEW", "New", true),
+                ("CONTACTED", "Contacted", true),
+                ("QUALIFIED", "Qualified", true),
+                ("NEGOTIATION", "Negotiation", true),
+                ("CONVERTED", "Converted", true)
+            ],
+            At(118, 10));
+
+        AddLookup("sales", "PAYMENT_METHOD", "Payment Methods",
+            "Accepted payment instruments for deposits, instalments and invoices.",
+            [
+                ("CASH", "Cash", true),
+                ("BANK_TRANSFER", "Bank transfer", true),
+                ("MOBILE_MONEY", "Mobile money", true),
+                ("CARD", "Card", true),
+                ("CHEQUE", "Cheque", false),
+                ("DIRECT_DEBIT", "Direct debit", true)
+            ],
+            At(115, 11));
+
+        AddLookup("sales", "PAYMENT_PLAN_TYPE", "Payment Plan Types",
+            "Standard payment structures offered on sales contracts.",
+            [
+                ("OUTRIGHT", "Outright", true),
+                ("INSTALMENT", "Instalment", true),
+                ("MORTGAGE", "Mortgage", true)
+            ],
+            At(112, 9));
+
+        AddLookup("sales", "SALES_DOCUMENT_TYPE", "Sales Document Types",
+            "Document categories issued by the sales team.",
+            [
+                ("QUOTE", "Quotation", true),
+                ("CONTRACT", "Sales contract", true),
+                ("RECEIPT", "Payment receipt", true),
+                ("STATEMENT", "Customer statement", true)
+            ],
+            At(110, 14));
+
+        AddLookup("properties", "PROPERTY_TYPE", "Property Types",
+            "Classification of plots and units in the property register.",
+            [
+                ("RESIDENTIAL", "Residential plot", true),
+                ("COMMERCIAL", "Commercial plot", true),
+                ("MIXED_USE", "Mixed use", true),
+                ("AMENITY", "Amenity", true)
+            ],
+            At(108, 10));
+
+        AddLookup("helpdesk", "TICKET_CATEGORY", "Ticket Categories",
+            "Support categories used to route customer tickets.",
+            [
+                ("BILLING", "Billing", true),
+                ("MAINTENANCE", "Maintenance", true),
+                ("HANDOVER", "Handover", true),
+                ("GENERAL", "General enquiry", true)
+            ],
+            At(105, 15));
+
+        AddLookup("core", "LEGACY_CHANNEL", "Legacy Channels",
+            "Retired intake channels kept for historical reporting only.",
+            [
+                ("PHONE", "Phone", true),
+                ("FAX", "Fax", true)
+            ],
+            At(150, 9), At(45, 12));
+
+        // ----- number sequences: 8 sequences (7 active, 1 archived) ---------------------
+        AddSequence("sales", "QUOTE_NUMBER", "Quotation Number",
+            "Numbering for sales quotations.", "QT-{YYYY}-{####}", 42, NumberResetPolicy.Never, At(120, 9));
+        AddSequence("sales", "CONTRACT_NUMBER", "Contract Number",
+            "Numbering for sales contracts.", "CT-{YYYY}-{####}", 18, NumberResetPolicy.Never, At(118, 9));
+        AddSequence("accounting", "INVOICE_NUMBER", "Sales Invoice Number",
+            "Monthly invoice numbering with a five-digit counter.", "INV-{YYYY}{MM}-{#####}", 137,
+            NumberResetPolicy.Monthly, At(116, 11));
+        AddSequence("accounting", "RECEIPT_NUMBER", "Receipt Number",
+            "Numbering for customer payment receipts.", "RCT-{YYYY}-{####}", 64, NumberResetPolicy.Never, At(114, 11));
+        AddSequence("procurement", "PURCHASE_ORDER_NUMBER", "Purchase Order Number",
+            "Numbering for purchase orders raised to vendors.", "PO-{YYYY}-{####}", 23, NumberResetPolicy.Never, At(112, 10));
+        AddSequence("crm", "LEAD_NUMBER", "Lead Number",
+            "Yearly lead numbering with a five-digit counter.", "LD-{YYYY}-{#####}", 311,
+            NumberResetPolicy.Yearly, At(110, 10));
+        AddSequence("helpdesk", "TICKET_NUMBER", "Support Ticket Number",
+            "Yearly numbering for help desk tickets.", "HD-{YYYY}-{####}", 408,
+            NumberResetPolicy.Yearly, At(108, 10));
+        AddSequence("accounting", "VENDOR_LEGACY", "Legacy Vendor Number",
+            "Retired vendor numbering scheme.", "VEN-{####}", 12, NumberResetPolicy.Never,
+            At(150, 10), At(45, 12));
+
+        // ----- custom fields: 8 fields (7 active, 1 archived, 1 required) --------------
+        AddField("Lead", "BUDGET_RANGE", "Budget Range", CustomFieldDataType.Select,
+            "Indicative budget band captured during lead qualification.", false, null,
+            ["Under 25M", "25M - 50M", "50M - 100M", "Over 100M"], "25M - 50M", 1, At(115, 9));
+        AddField("Lead", "PREFERRED_CONTACT_TIME", "Preferred Contact Time", CustomFieldDataType.Text,
+            "Best time of day to reach the prospect.", false, 60, null, "Morning", 2, At(114, 9));
+        AddField("Customer", "TAX_IDENTIFIER", "Tax Identifier", CustomFieldDataType.Text,
+            "Customer tax registration number for invoicing.", false, 40, null, null, 1, At(112, 9));
+        AddField("Property", "TITLE_DEED_NUMBER", "Title Deed Number", CustomFieldDataType.Text,
+            "Land registry reference for the plot title.", false, 40, null, null, 1, At(110, 9));
+        AddField("Contract", "NOTICE_PERIOD_DAYS", "Notice Period (days)", CustomFieldDataType.Number,
+            "Notice period required before contract termination.", true, null, null, "30", 1, At(108, 9));
+        AddField("Ticket", "ESCALATION_DATE", "Escalation Date", CustomFieldDataType.Date,
+            "Date the ticket was escalated to a supervisor.", false, null, null, null, 1, At(106, 9));
+        AddField("Employee", "IS_FIELD_BASED", "Field-based Employee", CustomFieldDataType.Boolean,
+            "Marks employees who work primarily on site.", false, null, null, "false", 1, At(104, 9));
+        AddField("Asset", "INSURER", "Asset Insurer", CustomFieldDataType.Text,
+            "Legacy insurer field retained for retired asset records.", false, 120, null, null, 1,
+            At(150, 9), At(45, 12));
+
+        // ----- locales: 6 locales (5 active, 1 archived, en-GB default, ar-AE RTL) -----
+        AddLocale("en-GB", "English (United Kingdom)", "English (UK)", "dd/MM/yyyy", "GBP", "Europe/London",
+            ".", ",", TextDirection.Ltr, true, At(120, 9));
+        AddLocale("en-TZ", "English (Tanzania)", "English (Tanzania)", "dd/MM/yyyy", "TZS",
+            "Africa/Dar_es_Salaam", ".", ",", TextDirection.Ltr, false, At(118, 9));
+        AddLocale("sw-TZ", "Swahili (Tanzania)", "Kiswahili (Tanzania)", "dd/MM/yyyy", "TZS",
+            "Africa/Dar_es_Salaam", ".", ",", TextDirection.Ltr, false, At(116, 9));
+        AddLocale("fr-FR", "French (France)", "Français (France)", "dd/MM/yyyy", "EUR", "Europe/Paris",
+            ",", " ", TextDirection.Ltr, false, At(114, 9));
+        AddLocale("ar-AE", "Arabic (United Arab Emirates)", "العربية (الإمارات)", "dd/MM/yyyy", "AED", "Asia/Dubai",
+            ".", ",", TextDirection.Rtl, false, At(112, 9));
+        AddLocale("pt-PT", "Portuguese (Portugal)", "Português (Portugal)", "dd/MM/yyyy", "EUR", "Europe/Lisbon",
+            ",", ".", TextDirection.Ltr, false, At(150, 9), At(45, 12));
 
         await db.SaveChangesAsync(ct);
     }

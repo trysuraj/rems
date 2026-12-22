@@ -26,6 +26,7 @@ using Rems.Modules.Marketing;
 using Rems.Modules.Workspace;
 using Rems.Modules.HelpDesk;
 using Rems.Modules.Reports;
+using Rems.Modules.Settings;
 using Rems.Modules.Procurement;
 using Rems.Modules.Properties;
 using Rems.Modules.Sales;
@@ -60,6 +61,7 @@ builder.Services.AddMarketingModule();
 builder.Services.AddWorkspaceModule();
 builder.Services.AddHelpDeskModule();
 builder.Services.AddReportsModule();
+builder.Services.AddSettingsModule();
 builder.Services.AddCore(
     typeof(PropertiesModule).Assembly,
     typeof(CrmModule).Assembly,
@@ -77,7 +79,8 @@ builder.Services.AddCore(
     typeof(MarketingModule).Assembly,
     typeof(WorkspaceModule).Assembly,
     typeof(HelpDeskModule).Assembly,
-    typeof(ReportsModule).Assembly);
+    typeof(ReportsModule).Assembly,
+    typeof(SettingsModule).Assembly);
 
 builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -145,6 +148,7 @@ app.MapMarketingEndpoints();
 app.MapWorkspaceEndpoints();
 app.MapHelpDeskEndpoints();
 app.MapReportsEndpoints();
+app.MapSettingsEndpoints();
 
 await using (var scope = app.Services.CreateAsyncScope())
 {

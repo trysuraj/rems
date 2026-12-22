@@ -6,7 +6,7 @@
 |---|---|
 | **Document ID** | REMS-BRD-001 |
 | **Title** | Business Requirements Document — Real Estate Management System |
-| **Version** | 2.2 |
+| **Version** | 2.3 |
 | **Status** | Baseline |
 | **Date** | 21 December 2026 |
 | **Product owner** | Product & Platform Office |
@@ -34,6 +34,7 @@
 | 2.0 | 18 Dec 2026 | Product Office | Workspace delivered; marketing and workspace role home dashboards enriched; scope, module map, requirements, rules, data model, seed and API surface updated |
 | 2.1 | 20 Dec 2026 | Product Office | Help Desk delivered; SLA-tracked tickets, knowledge base, CSAT and help desk role home dashboard; scope, module map, requirements, rules, data model, seed and API surface updated |
 | 2.2 | 21 Dec 2026 | Product Office | Reports delivered; KPI library, saved views with live preview and CSV/Excel export, scheduled exports, run history and reports role home dashboard; scope, module map, requirements, rules, data model, seed and API surface updated |
+| 2.3 | 21 Dec 2026 | Product Office | Settings delivered; lookup sets, number sequences, custom fields, localisation and settings role home dashboard; scope, module map, requirements, rules, data model, permissions, seed and API surface updated |
 
 ### Approval
 
@@ -98,16 +99,16 @@ manager and an auditor see different applications built from the same product.
     satisfaction capture and a help desk dashboard.
 18. **Reports** — live KPI library, saved views over whitelisted datasets with CSV/Excel export,
     scheduled exports, immutable run history and a reports dashboard.
-
-The remaining catalogue module — Settings — is registered in the module and permission
-catalogues and is deliberately routed to a roadmap screen until it is built. Its permissions can
-already be composed into roles.
+19. **Settings** — lookup sets and ordered options, number sequences with pattern previews,
+    custom field definitions with typed validation and options, locale settings with a single
+    default and formatting catalogue, and a settings dashboard.
 
 The business outcome is a single source of truth in which **every plot, quotation, contract,
 instalment, stock movement, capital movement, asset and maintenance change, leave and timesheet
 decision, document version and review decision, customer interaction, project, task, snag, site
 diary, ticket and SLA decision, knowledge article and CSAT response, KPI, saved view, export
-schedule and run, and access change is attributable, permissioned and audited**.
+schedule and run, lookup set, sequence, custom field and locale change, and access change is
+attributable, permissioned and audited**.
 
 ---
 
@@ -196,6 +197,7 @@ slow approvals, failed audits and no executive visibility.
 | Workspace | Projects, tasks, snags, site diaries, lifecycle workflows, workspace dashboard |
 | Help Desk | Support tickets, SLA tracking, ticket lifecycle workflow, knowledge base articles, customer satisfaction capture, help desk dashboard |
 | Reports | Live KPI library, saved views over whitelisted datasets with live preview and CSV/Excel export, scheduled exports, immutable run history, reports dashboard |
+| Settings | Lookup sets and ordered options, number sequences with pattern previews, custom field definitions with typed validation and options, locale settings with a single default and formatting catalogue, settings dashboard |
 | Security | Server-side module and permission enforcement, deny precedence, sensitive-field masking |
 | Audit | Hash-chained audit rows for every material change, with filters and verification |
 | UX | Responsive Blazor client, custom design system, white sidebar and card surfaces, teal/amber brand |
@@ -244,9 +246,10 @@ They are documented as roadmap items, not delivered behaviour.
 - Ticket attachments, email and portal ingestion, canned responses, agent routing and teams, SLA
   business calendars and escalation alerts, knowledge review/approval workflow and article
   feedback analytics, and automated CSAT survey dispatch for help desk.
-- Board pack assembly, email delivery of scheduled exports, a custom query builder, additional
-  ageing/variance datasets and a Settings module (lookups, sequences, custom fields,
-  localisation).
+- Board pack assembly, email delivery of scheduled exports, a custom query builder and additional
+  ageing/variance datasets.
+- Binding configured lookup sets, number sequences, custom fields and locale settings into the
+  transactional forms, document numbering and shell formatting of other modules.
 
 ### 3.3 Out of scope — all phases
 
@@ -277,6 +280,7 @@ They are documented as roadmap items, not delivered behaviour.
 | Workspace is a separate vertical-slice module | Owns projects, tasks, snags and site diaries behind a narrow contract; scheduling, cost integration, attachments, variations and contractor workflows can attach later without coupling other modules to delivery internals |
 | Help Desk is a separate vertical-slice module | Owns tickets, SLA deadlines, knowledge articles and CSAT responses behind a narrow contract; ticket attachments, email/portal ingestion, routing, escalations, article review workflow and survey dispatch can attach later without coupling other modules to service-desk internals |
 | Reports is a separate vertical-slice module | Owns KPI definitions, saved views, export schedules and run history behind a narrow contract; live metrics and datasets are evaluated through whitelisted, parameterised read-only SQL so reporting never references another module's assembly, and board packs, email dispatch and a query builder can attach later |
+| Settings is a separate vertical-slice module | Owns lookup sets, number sequences, custom field definitions and locale settings behind a narrow contract; module scopes reference the module catalogue by code and binding this configuration into other modules' forms, numbering and formatting can attach later without coupling Settings to their internals |
 
 ---
 
@@ -318,6 +322,7 @@ They are documented as roadmap items, not delivered behaviour.
 | **Workspace Manager** | Workspace | Run projects, tasks, snags and site diaries and monitor delivery performance |
 | **Help Desk Manager** | Help Desk | Log and progress support tickets against SLA targets, maintain the knowledge base and capture customer satisfaction |
 | **Reports Analyst** | Reports | Maintain the KPI library, save and run views over datasets, export CSV/Excel, schedule exports and review run history |
+| **Settings Administrator** | Settings | Maintain lookup sets and options, number sequences, custom field definitions and locale settings |
 | **Auditor** | Core (read) | Trace every change; verify hash chain; review access |
 | **System Administrator** | Core | Create users, compose roles, assign modules, configure branding |
 
@@ -339,6 +344,7 @@ They are documented as roadmap items, not delivered behaviour.
 | `workspace@rems.local` | Workspace Manager | Workspace only |
 | `helpdesk@rems.local` | Help Desk Manager | Help Desk only |
 | `reports@rems.local` | Reports Analyst | Reports only |
+| `settings@rems.local` | Settings Administrator | Settings only |
 | `care@rems.local` | Sales Representative with explicit allow-list | Customers only; sensitive fields masked by default |
 
 ---
@@ -379,7 +385,7 @@ financial agreement that binds the two.
 | 16 | Workspace | `workspace` | `workspace` | `/workspace` | Implemented |
 | 17 | Help Desk | `helpdesk` | `helpdesk` | `/helpdesk` | Implemented |
 | 18 | Reports | `reports` | `reports` | `/reports` | Implemented |
-| 19 | Settings | `settings` | future | `/settings` | Planned |
+| 19 | Settings | `settings` | `settings` | `/settings` | Implemented |
 
 ### 5.3 Architecture summary
 
@@ -390,9 +396,9 @@ Blazor WebAssembly client
 ASP.NET Core Web API (minimal APIs, JWT)
         │
         ├── Core (identity, access, audit, dispatcher, dashboard)
-        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing, Workspace, Help Desk, Reports)
+        ├── Modules (Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, HR, Documents, Messaging, Marketing, Workspace, Help Desk, Reports, Settings)
         ├── Infrastructure (EF Core, Dapper, migrations, seeding, interceptors)
-        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr, documents, messaging, marketing, workspace, helpdesk, reports)
+        └── SQL Server (schemas: core, audit, prop, crm, crx, sor, acc, prc, inv, ivs, bud, ast, hr, documents, messaging, marketing, workspace, helpdesk, reports, settings)
 ```
 
 - **Vertical slices**: each feature contains its command/query, validator, handler and DTOs.
@@ -1148,16 +1154,31 @@ dispatch are deferred.
 | FR-RPT-133 | The role-aware home dashboard prioritises a user with Reports and `reports.dashboard.read` when they do not have the marketing, workspace or help desk rich views: the reports home view shows four stat cards in one row (active KPIs, saved views, active schedules, runs this month), four charts (KPI category, KPI health, schedule frequency and line-first runs by month), priority KPI and recent run tables and latest activity. | Must | Implemented |
 | FR-RPT-134 | Seeded demo data covers ten KPIs (eight active with five on track and three off track; two archived), six saved views (four active and two archived; four shared), four schedules (three active and one paused) and nine runs (seven in December 2026 and two in November 2026) for the `reports@rems.local` Reports Analyst account. | Should | Implemented |
 
-### 6.21 Future modules
+### 6.21 Settings (`settings`)
 
-The remaining catalogue module (Settings) is represented in the catalogue with a name, short
-code, route, description and baseline permissions. Selecting it when granted routes to a roadmap
-screen. It will be delivered as a vertical-slice module with its own schema, contract and audit
-trail.
+Settings owns the platform's configuration catalogues: reusable lookup lists, document number
+patterns, custom field definitions per entity type and supported locales. Each catalogue is a
+separate aggregate behind its own permission family, and every change is audited.
 
-| Module | First-release intent (roadmap) |
-|---|---|
-| Settings | Lookups, sequences, custom fields, localisation |
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-SET-100 | A lookup set stores an uppercase code of 2–40 characters matching `^[A-Z][A-Z0-9_-]*$` (unique and immutable), a name of at most 100 characters, an optional description of at most 300 characters and a module code from the module catalogue; new lookup sets start Active. | Must | Implemented |
+| FR-SET-101 | A lookup set owns ordered options with an uppercase code of 2–40 characters (letters, digits, dashes or underscores; unique within the set and immutable), a label of at most 120 characters, a non-negative sort order and an active flag; options are ordered by sort order, then label, then code and can only be added or edited while the set is Active. | Must | Implemented |
+| FR-SET-102 | Lookup set lifecycle is Active ⇄ Archived; Archive is allowed only from Active and records the archived time; Restore is allowed only from Archived and clears it; archived sets are locked from editing sets or options with `settings.lookup.locked` ("Archived lookup sets must be restored before editing."). | Must | Implemented |
+| FR-SET-110 | A number sequence stores an uppercase code of 2–40 characters matching `^[A-Z][A-Z0-9_]*$` (unique and immutable), a name of at most 100 characters, an optional description of at most 300 characters, a module code from the module catalogue, a number pattern, a next number between 1 and 999,999,999 and a reset policy of Never, Yearly or Monthly; new sequences start Active. | Must | Implemented |
+| FR-SET-111 | Number patterns are normalised to upper case, 3–40 characters, start with a letter or digit, use only letters, digits, `-`, `_`, `/`, braces and `#`, allow each of the tokens `{YYYY}`, `{YY}` and `{MM}` at most once and exactly one number token of 2–6 `#` characters; invalid patterns fail with `settings.sequence.pattern`; the preview substitutes the current year and month and the zero-padded next number. | Must | Implemented |
+| FR-SET-112 | Number sequence lifecycle is Active ⇄ Archived; Archive is allowed only from Active, Restore only from Archived; archived sequences are locked from editing with `settings.sequence.locked` ("Archived number sequences must be restored before editing."). | Must | Implemented |
+| FR-SET-120 | A custom field stores an entity type from the fixed catalogue (Lead, Customer, Property, Contract, Ticket, Project, Employee, Asset), an uppercase field code of 2–40 characters matching `^[A-Z][A-Z0-9_]*$` (unique per entity type and immutable), a label of at most 120 characters, a data type (Text, Number, Date, Boolean or Select), an optional description of at most 300 characters, a required flag, a sort order between 0 and 9,999, optional type settings and an optional default value; new custom fields start Active. Entity type, field code and data type are fixed after creation. | Must | Implemented |
+| FR-SET-121 | Custom field type rules: Text fields store a maximum length defaulting to 200 and ranging from 1 to 2,000 and other types reject a maximum length; Select fields require 2–20 unique options of at most 60 characters without pipe characters or line breaks; the default must be no longer than the text maximum for Text, a valid invariant decimal for Number, `yyyy-MM-dd` for Date, `true` or `false` (normalised lower case) for Boolean and one of the configured options for Select. | Must | Implemented |
+| FR-SET-122 | Custom field lifecycle is Active ⇄ Archived; Archive is allowed only from Active, Restore only from Archived; archived fields are locked from editing with `settings.field.locked` ("Archived custom fields must be restored before editing."). | Must | Implemented |
+| FR-SET-130 | A locale stores a BCP-47 style code normalised to its canonical casing such as `en-GB` or `sw-TZ` (unique and immutable), a name and native name of at most 80 characters each, a date format from the catalogue (`dd/MM/yyyy`, `MM/dd/yyyy`, `yyyy-MM-dd`, `dd MMM yyyy`, `dd.MM.yyyy`), a currency from the catalogue (AED, EUR, GBP, KES, TZS, USD, ZAR), a time zone from the catalogue (UTC, Africa/Dar_es_Salaam, Africa/Nairobi, Africa/Kampala, Africa/Johannesburg, Europe/London, Europe/Paris, Europe/Lisbon, America/New_York, Asia/Dubai), a decimal separator of `.` or `,`, a thousand separator of `,`, `.`, space or none that differs from the decimal separator, and a direction of Ltr or Rtl; new locales start Active. | Must | Implemented |
+| FR-SET-131 | Exactly one active locale is the default: the first locale created becomes default automatically, Make default clears the previous default and promotes the target, the default flag cannot be cleared through update (`settings.locale.default_required`), the default locale cannot be archived (`settings.locale.cannot_archive`) and an archived locale cannot be made default (`settings.locale.cannot_default`). | Must | Implemented |
+| FR-SET-132 | Locale lifecycle is Active ⇄ Archived; Archive is allowed only from Active, Restore only from Archived; archived locales are locked from editing with `settings.locale.locked` ("Archived locales must be restored before editing."). | Must | Implemented |
+| FR-SET-140 | The settings dashboard derives live totals: lookup sets (total, active, archived), lookup options (total, active, inactive), sequences (total, active, archived), custom fields (total, active, archived, required) and locales (total, active, archived, RTL, default code and name); charts show active lookup sets by module, active custom fields by data type, active sequences by reset policy and active locales by direction; tables show five featured active lookup sets (most options first, then code) and five featured active sequences (module name, then name, then code) with their next preview; activity rows summarise lookup, sequence, field and locale state. | Must | Implemented |
+| FR-SET-141 | The `/settings` page has Overview, Lookups, Sequences, Custom fields and Localisation tabs; four stat cards sit on one row with non-wrapping values, overview cards use two per row, filter toolbars stay on one line and five-column tables with a View action fit without horizontal scrolling and paginate; detail modals support create, edit, archive and restore, inline lookup option add/edit, and locale Make default; archived records hide Edit and Archive and show Restore; forms validate in the browser and on the server. | Should | Implemented |
+| FR-SET-142 | Permissions are split per sub-area: `settings.lookups.*`, `settings.sequences.*` and `settings.fields.*` (each read, create, update, archive, restore), `settings.locales.*` (read, create, update, archive, restore, default) and `settings.dashboard.read`; the static form catalogue endpoint requires only the Settings module. | Must | Implemented |
+| FR-SET-143 | The role-aware home dashboard prioritises a user with Settings and `settings.dashboard.read` when they do not have the marketing, workspace, help desk or reports rich views: the settings home view shows four stat cards in one row (active lookup sets, number sequences, custom fields, active locales), four charts (lookup sets by module, custom fields by data type, sequences by reset policy and locales by direction), featured lookup set and sequence tables and latest activity. | Must | Implemented |
+| FR-SET-144 | Seeded demo data covers eight lookup sets (seven active and one archived) with 34 options (33 active and one inactive), eight number sequences (seven active and one archived), eight custom fields across all five data types with one required and one archived, and six locales (five active and one archived, one RTL and `en-GB` as the single default) for the `settings@rems.local` Settings Administrator account. | Should | Implemented |
 
 ### 6.22 User experience requirements
 
@@ -1658,6 +1679,77 @@ changes. Every approval step must capture actor, decision, time, comment and evi
     `reports.export.format`) and are surfaced to the client through the standard exception
     mapping.
 
+### 7.18 Settings rules
+
+1. Lookup set codes, sequence codes and field codes are trimmed and converted to upper case
+   before validation. Lookup set codes allow letters, digits, dashes and underscores (2–40);
+   sequence and field codes allow letters, digits and underscores only (2–40). Lookup set and
+   sequence codes are unique across the catalogue; field codes are unique per entity type.
+   Codes are immutable after creation.
+2. A lookup set's module and a number sequence's module must resolve to a code in the module
+   catalogue; the stored module is the catalogue code. Names are required (at most 100
+   characters) and descriptions are optional (at most 300 characters); blank descriptions are
+   stored as null.
+3. Lookup option codes are trimmed, upper-cased, unique within the set and immutable; labels
+   are required (at most 120 characters); sort order must be zero or more; options are returned
+   ordered by sort order, then label (case-insensitive), then code. Options can only be added or
+   edited while the parent set is Active.
+4. Lookup sets, number sequences, custom fields and locales share the Active ⇄ Archived
+   lifecycle: Archive requires Active and stores `ArchivedAt`; Restore requires Archived and
+   clears it; editing any archived record (including its options) fails with the catalogue's
+   locked error code (`settings.lookup.locked`, `settings.sequence.locked`,
+   `settings.field.locked`, `settings.locale.locked`).
+5. Number patterns are trimmed and upper-cased, 3–40 characters long, start with a letter or
+   digit and contain only letters, digits, `-`, `_`, `/` and tokens. `{YYYY}`, `{YY}` and `{MM}`
+   may each appear at most once, at most one number token such as `{####}` is allowed and it
+   must contain 2–6 `#` characters; unknown or malformed tokens and patterns without exactly one
+   number token fail with `settings.sequence.pattern`. Preview replaces the year and month
+   tokens using the current year and month and left-pads the next number with zeroes to the
+   number token length. Next number ranges from 1 to 999,999,999 and the reset policy is Never,
+   Yearly or Monthly.
+6. Custom field entity type (Lead, Customer, Property, Contract, Ticket, Project, Employee or
+   Asset, matched case-insensitively and stored in canonical casing), field code and data type
+   are fixed at creation and cannot be changed by update. Entity type and field code together
+   are unique. A maximum length is stored only for Text fields, defaulting to 200 and ranging
+   from 1 to 2,000; other data types reject it.
+7. Select field options are trimmed, blank entries removed, must number 2–20, be unique
+   (case-insensitive), at most 60 characters each and free of pipe characters and line breaks;
+   they are stored pipe-joined. Other data types reject options. Defaults are trimmed; Text
+   defaults are limited to the maximum length; Number defaults must parse as invariant decimals;
+   Date defaults must be `yyyy-MM-dd`; Boolean defaults accept `true`/`false` in any casing and
+   are stored lower case; Select defaults must match a configured option (stored with the
+   option's casing). Sort order ranges from 0 to 9,999.
+8. Locale codes follow BCP-47 style normalisation: underscores become dashes, the language is
+   lower case (2–3 letters), two-letter regions are upper case, four-letter scripts are title
+   case and other subtags are lower case; empty segments and invalid parts are rejected. Codes
+   are unique and immutable. Names and native names are required (at most 80 characters).
+   Date format, currency, time zone, decimal separator and direction must come from the
+   localisation catalogue; a non-empty thousand separator must differ from the decimal
+   separator. Blank thousand separators are stored as the empty string.
+9. Exactly one active locale is the default. Creating the first locale makes it default
+   automatically. Make default rejects an archived locale with `settings.locale.cannot_default`,
+   clears the previous default and saves it before promoting the target in a second save so the
+   unique default index is respected. Update cannot clear the default flag
+   (`settings.locale.default_required`) and Archive rejects the default locale
+   (`settings.locale.cannot_archive`).
+10. List endpoints order Active rows before Archived rows and support paginated search:
+    lookup sets and sequences by code within status; custom fields by entity type, sort order
+    and label; locales with the default first, then by code within status. Lookup lists filter
+    by module and status; sequences by module, reset policy and status; fields by entity type,
+    data type and status; locales by direction and status.
+11. Dashboard figures, charts and featured tables are derived live and never stored. Active
+    counts cover Active records; lookup option totals cover options of every set; chart series
+    cover all five field data types, all three reset policies and both text directions (including
+    zero values) and group active lookup sets by module ordered by count descending then module
+    name; RTL locales count active locales; featured lookup sets and sequences take five active
+    rows as specified in FR-SET-140. The as-of date is the current UTC date.
+12. Duplicate-code handlers reject collisions with the catalogue's `*.code` error ("…already
+    exists."; lookup options use `settings.lookup.option.duplicate`). Domain error codes are
+    prefixed `settings.lookup.*`, `settings.sequence.*`, `settings.field.*` and
+    `settings.locale.*` and are surfaced through the standard exception mapping. The Settings
+    module references only `Rems.SharedKernel` and `Rems.Core`, owns the `settings` schema and
+    does not write other modules' tables.
+
 ---
 
 ## 8. Data requirements
@@ -1685,6 +1777,7 @@ changes. Every approval step must capture actor, decision, time, comment and evi
 | `workspace` | Workspace | Delivery projects, tasks, snags and site diaries |
 | `helpdesk` | Help Desk | Support tickets, knowledge articles and CSAT responses |
 | `reports` | Reports | KPI definitions, saved views, export schedules and captured run history |
+| `settings` | Settings | Lookup sets and options, number sequences, custom field definitions, locale settings |
 
 No module writes another module's tables directly. Cross-module reads use Dapper projections or
 core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
@@ -1860,7 +1953,17 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 | `ReportSchedule` | Number, name, catalogue dataset code, format, frequency, normalised recipients, status, next run time, last run time |
 | `ReportRun` | Schedule reference, schedule number, schedule name, dataset, format, frequency, recipients, row count, run time, triggered-by (immutable snapshot) |
 
-### 8.20 Numbering
+### 8.20 Settings entities
+
+| Entity | Key attributes |
+|---|---|
+| `LookupSet` | Code, name, description, module code, status, archived time, ordered options |
+| `LookupOption` | Lookup set reference, code, label, sort order, active flag |
+| `NumberSequence` | Code, name, description, module code, pattern, next number, reset policy, status, archived time |
+| `CustomField` | Entity type, field code, label, data type, description, required flag, maximum length, pipe-joined select options, default value, sort order, status, archived time |
+| `LocaleSetting` | Code, name, native name, date format, currency code, time zone, decimal separator, thousand separator, direction, default flag, status, archived time |
+
+### 8.21 Numbering
 
 | Record | Format | Generation |
 |---|---|---|
@@ -1902,7 +2005,7 @@ core contracts (`ICustomerProvisioner`, `ISalesInventoryCoordinator`).
 
 Numbers are immutable, unique and never reused, including after cancellation.
 
-### 8.21 Audit and history
+### 8.22 Audit and history
 
 - Every change writes an audit row through a `SaveChangesInterceptor`.
 - Rows include `PrevHash` and `RowHash`; the next row's previous hash must equal the prior row's
@@ -1915,21 +2018,25 @@ Numbers are immutable, unique and never reused, including after cancellation.
   campaign lifecycle timestamps with cancellation reasons, project, task and snag lifecycle
   timestamps with cancellation, blocked and resolution reasons, and ticket lifecycle timestamps
   with SLA deadlines, pending, resolution and cancellation reasons, knowledge publish/archive
-  times and CSAT responses, and KPI, saved view, export schedule and captured run changes with
-  archive/restore times, next and last run times, and immutable run snapshots provide
-  business-level history in addition to the audit chain.
+  times and CSAT responses, KPI, saved view, export schedule and captured run changes with
+  archive/restore times, next and last run times, and immutable run snapshots, and lookup set,
+  lookup option, number sequence, custom field and locale setting changes with archive and
+  restore times and default-locale changes provide business-level history in addition to the
+  audit chain.
 
-### 8.22 Concurrency and integrity
+### 8.23 Concurrency and integrity
 
 - Aggregate roots carry a row version for optimistic concurrency.
-- Unique filtered indexes prevent a second live contract for the same plot.
+- Unique filtered indexes prevent a second live contract for the same plot and a second default
+  locale; lookup set, sequence and locale codes are uniquely indexed and field entity/code pairs
+  are unique.
 - Foreign keys and check-like domain validation protect referential and financial integrity.
 - Cross-module identifiers are stored as GUIDs without database foreign keys across schemas,
   preserving module independence.
 - Transactions cover multi-table writes (contract + lines, plan + instalments, payment +
   receipt).
 
-### 8.23 Sensitive data
+### 8.24 Sensitive data
 
 | Data | At rest | In API | In audit |
 |---|---|---|---|
@@ -1939,7 +2046,7 @@ Numbers are immutable, unique and never reused, including after cancellation.
 | Password | ASP.NET Core password hash | Never returned | Never logged |
 | JWT signing key | Configuration/secret store | Never returned | Never logged |
 
-### 8.24 Retention
+### 8.25 Retention
 
 - Business records (contracts, payments, KYC decisions, audit) are retained for the statutory
   period defined by the organisation, with legal hold support planned.
@@ -2100,13 +2207,15 @@ auditable.
 | Workspace dashboard | Total, planned, active, on-hold and completed projects, total and active project budget, total, open, blocked and completed tasks, total, open, resolved and critical snags, total and this-month site diaries, projects by status, tasks by status, open snags by severity, site diaries by month, recent projects, priority snags |
 | Help Desk dashboard | Total, open, new, in-progress, pending, resolved, closed and cancelled tickets, critical open tickets, open SLA breaches, SLA met/breached tickets, SLA compliance rate, knowledge articles (total, published, draft, archived), CSAT responses, average score, satisfied responses, satisfaction rate, tickets by status, tickets by priority, tickets created by month, CSAT by rating, recent tickets, priority tickets |
 | Reports dashboard | KPIs (total, active, archived, on track, off track, no target), saved views (total, active, archived, shared), schedules (total, active, paused), runs (total, this month), KPIs by category, KPI health, schedules by frequency, runs by month, priority KPIs, recent runs |
+| Settings dashboard | Lookup sets (total, active, archived) and options (total, active, inactive), sequences (total, active, archived), custom fields (total, active, archived, required), locales (total, active, archived, RTL, default), lookup sets by module, custom fields by data type, sequences by reset policy, locales by direction, featured lookup sets, featured sequences |
 
 The `/` home dashboard is role-aware: a user with Marketing and `marketing.dashboard.read`
 receives the marketing dashboard view, otherwise a user with Workspace and
 `workspace.dashboard.read` receives the workspace dashboard view, otherwise a user with Help Desk
 and `helpdesk.dashboard.read` receives the help desk dashboard view, otherwise a user with Reports
-and `reports.dashboard.read` receives the reports dashboard view, and every other user keeps the
-generic platform dashboard. All home views show four stat cards in one row.
+and `reports.dashboard.read` receives the reports dashboard view, otherwise a user with Settings
+and `settings.dashboard.read` receives the settings dashboard view, and every other user keeps
+the generic platform dashboard. All home views show four stat cards in one row.
 
 ### 11.2 KPI definitions (Phase 1)
 
@@ -2427,7 +2536,17 @@ generic platform dashboard. All home views show four stat cards in one row.
 - [x] A reports analyst can use Reports while help desk, workspace and other module APIs return 403; the home dashboard shows the reports rich view when marketing, workspace and help desk do not apply, with four stat cards in one row.
 - [x] The audit trail records KPI, saved view, export schedule and run changes and lifecycle transitions.
 
-### 16.16 Non-functional exit criteria
+### 16.16 Settings
+
+- [x] Lookup sets validate code, name, description and module, enforce unique codes, manage ordered options with unique codes and active flags, and archive and restore with archived edits blocked by `settings.lookup.locked`.
+- [x] Number sequences validate pattern tokens, next number and reset policy, preview zero-padded numbers with the current year and month, enforce unique codes and block edits while archived with `settings.sequence.locked`.
+- [x] Custom fields validate entity type, field code, data type, required flag, text maximum length, select options and typed defaults, keep entity type, field code and data type immutable, enforce one field code per entity and block edits while archived with `settings.field.locked`.
+- [x] Locale settings normalise BCP-47 codes, validate catalogue date formats, currencies, time zones, separators and direction, maintain a single default that cannot be cleared or archived, and block edits while archived with `settings.locale.locked`.
+- [x] The settings dashboard shows lookup, sequence, custom field and locale totals, four charts, featured lookup sets and sequences and latest activity; the `/settings` page has Overview, Lookups, Sequences, Custom fields and Localisation tabs with four stat cards in one row, single-line toolbars and five-column paged tables with View actions.
+- [x] A settings administrator can use Settings while reports, CRM and help desk APIs return 403; other role accounts receive 403 on Settings with no Settings navigation link; the home dashboard shows the settings rich view when marketing, workspace, help desk and reports do not apply; and administration branding at `/admin/settings` remains available to the platform administrator.
+- [x] The audit trail records lookup set, lookup option, number sequence, custom field and locale setting changes and lifecycle transitions.
+
+### 16.17 Non-functional exit criteria
 
 - [ ] Load test confirms p95 latency targets at the agreed working set.
 - [ ] Penetration test confirms no module or permission bypass.
@@ -2443,10 +2562,10 @@ generic platform dashboard. All home views show four stat cards in one row.
 
 | Phase | Scope | Exit |
 |---|---|---|
-| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, Documents, Messaging, Marketing, Workspace, Help Desk, Reports, audit | Implemented and smoke-verified |
+| **Phase 1 — Foundation and revenue core** (current) | Platform, Properties, CRM, Customers, Sales, Accounting, Procurement, Inventory, Investment, Budgeting, Assets, People / HR, Documents, Messaging, Marketing, Workspace, Help Desk, Reports, Settings, audit | Implemented and smoke-verified; nineteen-module suite complete |
 | **Phase 2 — Money and evidence** | Revenue schedules, credit notes and period close, document generation/e-signature, approval routing, retention destruction, live notification gateways, discount threshold engine, amendments, cancellations/refunds, handover/title transfer | Sales-to-cash reconciled with accounting |
 | **Phase 3 — Operate** | RFQs and supplier invoices, statutory payroll and attendance, project scheduling, cost integration and field attachments | Project cost, people and operations integrated |
-| **Phase 4 — Grow** | Settings, marketing automation and journey orchestration, campaign publishing integrations and messaging analytics | Full nineteen-module suite |
+| **Phase 4 — Grow** | Configuration binding into transactional module forms, document numbering and shell formatting, marketing automation and journey orchestration, campaign publishing integrations and messaging analytics | Growth extensions delivered after the nineteen-module baseline |
 
 Each phase must preserve the access model, audit chain and module boundaries. No phase may
 introduce a repository layer or a monetised runtime dependency.
@@ -2484,13 +2603,18 @@ introduce a repository layer or a monetised runtime dependency.
 | **Investor** | Individual or institution that commits capital to a vehicle |
 | **KYC** | Know-your-customer identity verification |
 | **Knowledge article** | Guidance article with a generated `KB-` number and a Draft, Published or Archived lifecycle |
+| **Custom field** | A named definition extending one entity type with a typed value, optional select options, default and required flag |
 | **KPI** | A tracked definition in the KPI library with a generated `KPI-` number, a catalogue metric, direction, optional target and live On track, Off track or No target health |
+| **Locale setting** | A supported locale with a BCP-47 code, display names, date/number formatting, currency, time zone, text direction and default flag |
+| **Lookup set** | A configurable option list attached to a module, identified by an immutable code and owning ordered active or inactive options |
+| **Number sequence** | A document numbering pattern with an immutable code, next number and reset policy (Never, Yearly or Monthly) and a derived next-number preview |
 | **Saved view** | A named reusable query over one whitelisted dataset with a generated `RPT-` number, owner, sharing flag and Active or Archived status |
 | **Dataset** | A whitelisted, read-only report query (code, name, source and column metadata) evaluated live against the owning module's tables |
 | **Schedule** | A scheduled export definition with a generated `EXP-` number, dataset, format, frequency, recipients and Active or Paused status |
 | **Run** | An immutable snapshot captured when a schedule is run, recording the schedule details, row count, run time and triggered-by |
 | **Reports** | The reporting module covering the KPI library, saved views with live preview and CSV/Excel export, scheduled exports, run history and the reports dashboard |
 | **SLA** | Service-level agreement; the stored response and resolution deadlines derived from ticket priority and used to derive On track, Breached, Met or Closed state |
+| **Settings** | The configuration module covering lookup sets and options, number sequences, custom field definitions, locale settings and the settings dashboard |
 | **Ticket** | A support request with a generated `TKT-` number, priority, channel, SLA deadlines and a New, In progress, Pending, Resolved, Closed or Cancelled lifecycle |
 | **Leave request** | An employee's dated request for annual, sick, unpaid or other leave, counted in working days |
 | **Maintenance record** | A preventive, corrective or inspection job scheduled against an asset |
@@ -2527,7 +2651,7 @@ introduce a repository layer or a monetised runtime dependency.
 | Dashboard | `GET /api/v1/core/dashboard` |
 | Users | `GET/POST /api/v1/core/users`, `GET/PUT /api/v1/core/users/{id}/access` |
 | Roles | `GET/POST /api/v1/core/roles`, `GET /api/v1/core/permissions`, `GET /api/v1/core/modules` |
-| Settings | `GET/PUT /api/v1/core/settings/profile` |
+| Branding & settings (core) | `GET/PUT /api/v1/core/settings/profile` |
 | Audit | `GET /api/v1/core/audit`, `GET /api/v1/core/audit/verify` |
 | Properties | `/api/v1/properties/developments`, `/plots`, `/plots/{id}/price`, `/reservations`, `/reservations/{id}/extend`, `/reservations/{id}/cancel` |
 | CRM | `/api/v1/crm/leads`, `/leads/{id}`, `/leads/{id}/status`, `/leads/{id}/convert`, `/leads/{id}/activities`, `/activities/{id}/complete`, `/opportunities` |
@@ -2552,6 +2676,7 @@ introduce a repository layer or a monetised runtime dependency.
 | Workspace | `GET /api/v1/workspace/dashboard`, `GET/POST /projects`, `GET /projects/options`, `GET/PUT /projects/{id}`, `POST /projects/{id}/activate`, `/hold`, `/resume`, `/complete`, `/cancel`, `GET/POST /tasks`, `GET/PUT /tasks/{id}`, `POST /tasks/{id}/start`, `/block`, `/unblock`, `/complete`, `/reopen`, `GET/POST /snags`, `GET/PUT /snags/{id}`, `POST /snags/{id}/start`, `/resolve`, `/close`, `/reopen`, `GET/POST /diaries`, `GET/PUT/DELETE /diaries/{id}` |
 | Help Desk | `GET /api/v1/helpdesk/dashboard`, `GET/POST /tickets`, `GET/PUT /tickets/{id}`, `POST /tickets/{id}/start`, `/pend`, `/resume`, `/resolve`, `/close`, `/reopen`, `/cancel`, `GET/POST /knowledge`, `GET/PUT /knowledge/{id}`, `POST /knowledge/{id}/publish`, `/archive`, `GET/POST /csat`, `GET /csat/eligible-tickets` |
 | Reports | `GET /api/v1/reports/dashboard`, `GET /datasets`, `GET /kpis/catalog`, `GET/POST /kpis`, `GET/PUT /kpis/{id}`, `POST /kpis/{id}/archive`, `/reactivate`, `GET/POST /views`, `GET/PUT /views/{id}`, `POST /views/{id}/archive`, `/restore`, `GET /views/{id}/result`, `GET /views/{id}/export?format=csv|excel`, `GET/POST /schedules`, `GET/PUT /schedules/{id}`, `POST /schedules/{id}/pause`, `/resume`, `/run`, `GET /runs`, `GET /runs/{id}` |
+| Settings | `GET /api/v1/settings/dashboard`, `GET /catalog`, `GET/POST /lookups`, `GET/PUT /lookups/{id}`, `POST /lookups/{id}/archive`, `/restore`, `POST /lookups/{id}/options`, `PUT /lookups/{id}/options/{optionId}`, `GET/POST /sequences`, `GET/PUT /sequences/{id}`, `POST /sequences/{id}/archive`, `/restore`, `GET/POST /fields`, `GET/PUT /fields/{id}`, `POST /fields/{id}/archive`, `/restore`, `GET/POST /locales`, `GET/PUT /locales/{id}`, `POST /locales/{id}/archive`, `/restore`, `/default` |
 | Health | `GET /health` |
 | Documentation | `GET /openapi/v1.json`, `GET /scalar/v1` |
 
@@ -2698,6 +2823,15 @@ ReportSchedule: Active ⇄ Paused
 
 ReportRun: Captured once per run from the schedule (immutable snapshot; no edit or delete path)
 
+LookupSet: Active ⇄ Archived (Archive stores archived time; Archived locked from editing sets and options)
+
+NumberSequence: Active ⇄ Archived (Archive stores archived time; Archived locked from editing)
+
+CustomField: Active ⇄ Archived (Archive stores archived time; Archived locked from editing; entity, code and data type fixed)
+
+LocaleSetting: Active ⇄ Archived (Archive stores archived time only for non-default locales; Archived locked from editing)
+               Exactly one Active locale is Default; Make default moves the flag; default cannot be cleared
+
 Plot:        Available → Reserved → Sold → HandedOver
                     ↘ Blocked     ↘ Allocated
               Any non-terminal → Withdrawn
@@ -2727,7 +2861,7 @@ Plot:        Available → Reserved → Sold → HandedOver
 | `investment` | investors (read/create/update); investments (read/create/update); commitments (read/create/withdraw); calls (read/create/issue/settle); distributions (read/create/approve/pay); reports (read); dashboard (read) |
 | `helpdesk` | tickets (read/create/update/start/pend/resume/resolve/close/reopen/cancel); knowledge (read/create/update/publish/archive); csat (read/record); dashboard (read) |
 | `reports` | kpis (read/create/update/archive/reactivate); views (read/create/update/archive/restore/export); schedules (read/create/update/pause/resume/run); runs (read); dashboard (read) |
-| Future module (Settings) | Baseline permissions so roles can be composed before implementation: Settings lookups (read/create/update/delete/export/configure) |
+| `settings` | lookups (read/create/update/archive/restore); sequences (read/create/update/archive/restore); fields (read/create/update/archive/restore); locales (read/create/update/archive/restore/default); dashboard (read) |
 
 Sensitivity flag: `customers.sensitive.read` is marked sensitive, as are other resources whose
 payload contains restricted data.
@@ -2754,6 +2888,7 @@ All demo accounts use the password `Admin#12345` unless stated otherwise.
 | `workspace@rems.local` | Workspace Manager | Workspace only |
 | `helpdesk@rems.local` | Help Desk Manager | Help Desk only |
 | `reports@rems.local` | Reports Analyst | Reports only |
+| `settings@rems.local` | Settings Administrator | Settings only |
 | `care@rems.local` | Sales Representative, explicit allow-list | Customers only (`Care#12345`) |
 
 Seed data includes:
@@ -2817,6 +2952,11 @@ Seed data includes:
   two archived, four shared), four export schedules (`EXP-2026-0001` to `EXP-2026-0004`: three
   active and one paused) and nine captured runs (seven in December 2026 and two in November 2026)
   for the reports module.
+- Eight lookup sets (seven active and one archived) with 34 options (33 active and one inactive),
+  eight number sequences (seven active and one archived), eight custom fields across Lead,
+  Customer, Property, Contract, Ticket, Employee and Asset covering all five data types (seven
+  active, one archived and one required) and six locales (five active and one archived, one RTL
+  and `en-GB` as the single default) for the settings module.
 
 The seeder is idempotent: it upserts catalogue, roles, profile and demo users, adds missing access
 rows for existing users, removes obsolete permission codes (and their role and user grants) that
@@ -2847,6 +2987,7 @@ are no longer in the permission catalogue, and never deletes audit history.
 | Workspace | `Rems.Modules.Workspace` (`WorkspaceModule`, domain, project/task/snag/diary/dashboard features, number generation and cancelled-project guard), `workspace` schema |
 | Help Desk | `Rems.Modules.HelpDesk` (`HelpDeskModule`, domain, ticket/knowledge/csat/dashboard features, SLA policy, state derivation and number generation), `helpdesk` schema |
 | Reports | `Rems.Modules.Reports` (`ReportsModule`, domain, KPI/view/schedule/run/dashboard/export features, metric and dataset catalogues, Dapper `ReportQueryRunner`, in-house CSV/XLSX exporters), `reports` schema |
+| Settings | `Rems.Modules.Settings` (`SettingsModule`, domain, lookup/sequence/field/locale/catalog/dashboard features, `NumberPattern` and `LocalisationOptions`), `settings` schema |
 | Cross-module safety | `ICustomerProvisioner`, `ISalesInventoryCoordinator`, `SalesDirectory`, Dapper |
 | Client | `Rems.Web` (pages, `ApiClient`, `Models`, design system in `wwwroot/css/app.css`) |
 | Quality | `Rems.UnitTests` (domain invariants), `Rems.ArchitectureTests` (layering and boundaries) |
@@ -2874,6 +3015,7 @@ are no longer in the permission catalogue, and never deletes audit history.
 | OD-15 | Project scheduling, cost integration, snag attachments and field evidence policy for Workspace | Workspace Manager / Engineering / Product | Phase 3 workspace extensions and contractor collaboration |
 | OD-16 | Ticket intake channels (email/portal), agent routing and teams, SLA business calendars and escalation alerts, knowledge review/approval and CSAT survey dispatch policy | Help Desk Manager / Engineering / Product | Phase 2/3 help desk extensions and service-desk automation |
 | OD-17 | Email delivery channel and template for scheduled report exports, board-pack assembly, custom query builder and additional ageing/variance datasets | Reports Analyst / Managing Director / Engineering | Reports phase 2 extensions and scheduled delivery |
+| OD-18 | Binding configured lookups, custom fields, number sequences and locale settings into transactional module forms, document numbering and shell formatting | Settings Administrator / Engineering / Product | Runtime consumption of Settings configuration across modules |
 
 ---
 

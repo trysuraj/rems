@@ -2485,3 +2485,184 @@ select {
 }
 
 .reports-stat-grid .stat-value { white-space: nowrap; }
+
+/* ----- Settings ---------------------------------------------------------- */
+.settings-toolbar > select {
+    flex: 1 1 96px;
+    min-width: 0;
+    max-width: 150px;
+}
+
+.settings-toolbar .search {
+    flex: 1 1 150px;
+    min-width: 96px;
+}
+
+.settings-toolbar .settings-new {
+    margin-left: auto;
+}
+
+.settings-table {
+    table-layout: fixed;
+}
+
+.settings-table thead th,
+.settings-table tbody td {
+    padding-top: .55rem;
+    padding-bottom: .55rem;
+    padding-left: .6rem;
+    padding-right: .6rem;
+}
+
+.settings-table th,
+.settings-table td {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.settings-table td > div {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.settings-table .actions-cell .btn {
+    padding-left: .4rem;
+    padding-right: .4rem;
+}
+
+.settings-table .primary-cell {
+    display: flex;
+    align-items: center;
+    gap: .35rem;
+    min-width: 0;
+}
+
+.settings-table .primary-cell .badge {
+    flex: 0 0 auto;
+}
+
+.settings-lookups-table th:nth-child(1) { width: 32%; }
+.settings-lookups-table th:nth-child(2) { width: 20%; }
+.settings-lookups-table th:nth-child(3) { width: 18%; }
+.settings-lookups-table th:nth-child(4) { width: 16%; }
+.settings-lookups-table th:nth-child(5) { width: 14%; }
+
+.settings-sequences-table th:nth-child(1) { width: 32%; }
+.settings-sequences-table th:nth-child(2) { width: 18%; }
+.settings-sequences-table th:nth-child(3) { width: 24%; }
+.settings-sequences-table th:nth-child(4) { width: 12%; }
+.settings-sequences-table th:nth-child(5) { width: 14%; }
+
+.settings-fields-table th:nth-child(1) { width: 34%; }
+.settings-fields-table th:nth-child(2) { width: 13%; }
+.settings-fields-table th:nth-child(3) { width: 20%; }
+.settings-fields-table th:nth-child(4) { width: 19%; }
+.settings-fields-table th:nth-child(5) { width: 14%; }
+
+.settings-locales-table th:nth-child(1) { width: 34%; }
+.settings-locales-table th:nth-child(2) { width: 20%; }
+.settings-locales-table th:nth-child(3) { width: 11%; }
+.settings-locales-table th:nth-child(4) { width: 21%; }
+.settings-locales-table th:nth-child(5) { width: 14%; }
+
+.settings-cell-value { color: var(--ink); font-weight: 600; }
+.settings-cell-code { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.settings-stat-grid .stat-value { white-space: nowrap; }
+
+.settings-mini { vertical-align: top; }
+.settings-mini .badge { white-space: nowrap; }
+
+.settings-mini-list { table-layout: fixed; }
+.settings-mini-list th,
+.settings-mini-list td { padding-left: .3rem; padding-right: .3rem; }
+.settings-mini-list th:last-child,
+.settings-mini-list td:last-child { width: 128px; text-align: right; }
+.settings-mini-list td:first-child > div {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.settings-modal-foot { flex-wrap: wrap; }
+
+.settings-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.settings-options-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    margin-top: 1.1rem;
+    margin-bottom: .5rem;
+}
+
+.settings-options-head h3 {
+    margin: 0;
+    font-size: .95rem;
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+}
+
+.settings-option-table { table-layout: fixed; }
+.settings-option-table th:nth-child(1) { width: 52%; }
+.settings-option-table th:nth-child(2) { width: 12%; }
+.settings-option-table th:nth-child(3) { width: 18%; }
+.settings-option-table th:nth-child(4) { width: 18%; }
+.settings-option-table td { vertical-align: middle; }
+
+.settings-option-editor { margin-top: .85rem; }
+
+.settings-editor-title {
+    font-weight: 650;
+    font-size: .85rem;
+    margin-bottom: .55rem;
+}
+
+.settings-editor-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: .5rem;
+    margin-top: .65rem;
+}
+
+.form-grid.settings-option-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 110px 92px;
+    align-items: end;
+}
+
+.settings-check input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    min-height: 18px;
+    margin-top: 10px;
+    padding: 0;
+}
+
+.settings-check-row {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    min-height: 38px;
+}
+
+.settings-check-row input[type="checkbox"] {
+    margin-top: 0;
+}
+
+.settings-unit-hint {
+    display: inline-flex;
+    align-items: center;
+    min-height: 38px;
+    font-size: .85rem;
+    color: var(--ink-soft);
+}
+
+.settings-option-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem;
+}
